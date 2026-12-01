@@ -1,5 +1,5 @@
 ﻿import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { CheckCircle, CheckCheck, XCircle, Clock, Home, RefreshCw, Gift, Search, Eye, Briefcase, ChevronLeft, ChevronRight, X, Download } from 'lucide-react';
+import { CheckCircle, CheckCheck, XCircle, Clock, Home, RefreshCw, Gift, Search, Eye, Briefcase, ChevronLeft, ChevronRight, X, Download, LogOut } from 'lucide-react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
@@ -12,6 +12,7 @@ import usePolling from '../hooks/usePolling';
 import { LEAVE_APPROVALS_BASE, APPROVALS_TABS } from './moreservices/operationsWorkspaces';
 import { setWorkspaceBadges, clearWorkspaceBadges } from '../utils/workspaceBadges';
 import { useFormat, formatTime, formatHoursDuration } from '../utils/datetime';
+import ExitInterviewModal from './moreservices/employeeinfo/ExitInterviewModal';
 
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
@@ -249,6 +250,33 @@ const saveSeen = (obj) => {
   try { localStorage.setItem(SEEN_KEY, JSON.stringify(obj)); } catch (_) {}
 };
 
+// Phase 3B.1 — Exit Interview approver tasks. A separate, self-contained
+// section: it has its own fetch, its own state, and its own modal, and
+// never touches the data/tab/queue state above or the KIND_META-driven
+// merged list below. GET /exit-interview/my-pending-tasks is itself the
+// authorization (assigned_approver_id on a real, still-pending stage) —
+// nothing here re-derives access from role membership.
+const EXIT_STAGE_LABELS = {
+  reporting_authority: 'Reporting Authority Review', handover: 'Handover', no_dues: 'Division Head / No Dues',
+  handover_signoff: 'Handover — your sign-off (Handing Over)', handover_takeover_signoff: 'Handover — your sign-off (Taking Over)',
+  handover_hr_signoff: 'Handover — your sign-off (HR)',
+  // 8-stage restructuring (v2) — every v2 "my task" row already carries its
+  // real stage key (no synthetic non-stage keys the way v1's handover
+  // sign-offs needed — see exitTaskStageFor below), so these are a plain
+  // label lookup, nothing more.
+  tl_review: 'TL Review', taking_over_associate: 'Taking-Over Associate',
+  reporting_authority_review_v2: 'Reporting Authority Review', handover_v2: 'Handover',
+  hr_approval: 'HR Approval', division_head_final: 'Division Head / Final Approval',
+};
+const HANDOVER_SUBTASK_KEYS = ['handover_signoff', 'handover_takeover_signoff', 'handover_hr_signoff'];
+// None of the three handover_*_signoff keys is a real stage key — they're
+// the three handover sign-offs that aren't tied to a stage-level
+// assigned_approver_id (Handing-Over = the employee, Taking-Over = whoever
+// the Reporting Authority picked, HR = any admin/hr_admin once it's their
+// turn), all living inside the real 'handover' stage/tab, so that's what
+// the modal needs to open on. v2 needs no such mapping — identity passthrough.
+const exitTaskStageFor = (stageKey) => (HANDOVER_SUBTASK_KEYS.includes(stageKey) ? 'handover' : stageKey);
+
 /* `embedded` renders this inside Operations -> Leave Tracker, where the page
  * already has its own heading and back button. Same component either way — a
  * second copy for the tab would be the thing that drifts. */
@@ -351,6 +379,23 @@ export default function Approvals({ embedded = false }) {
   const [detailWfh, setDetailWfh] = useState(null);
   const [detailCompOff, setDetailCompOff] = useState(null);
   const [detailOnDuty, setDetailOnDuty] = useState(null);
+
+  // Phase 3B.1 — Exit Interview approver tasks (reporting_authority/handover
+  // only; no_dues item-level tasks for Division Head arrive with Stage 5's
+  // own UI in Phase 3C). Independent fetch/state/modal — see EXIT_STAGE_LABELS.
+  const [exitTasks, setExitTasks] = useState([]);
+  const [exitTasksLoading, setExitTasksLoading] = useState(true);
+  const [exitModalTarget, setExitModalTarget] = useState(null); // { employeeId, employeeName } | null
+  const loadExitTasks = () => {
+    api.get('/exit-interview/my-pending-tasks')
+      .then(r => setExitTasks(r.data.data || []))
+      .catch(() => setExitTasks([]))
+      .finally(() => setExitTasksLoading(false));
+  };
+  useEffect(() => {
+    loadExitTasks();
+  }, []);
+
   const [editing, setEditing] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState('');
@@ -722,6 +767,37 @@ export default function Approvals({ embedded = false }) {
           </div>
         ))}
       </div>
+
+      {/* ── Exit Interview approver tasks (Phase 3B.1) — separate from the
+          leave/regularization/WFH/on-duty/comp-off queue above and below;
+          its own fetch, its own modal, nothing shared. Only renders once
+          loaded and only if GET /my-pending-tasks actually returned
+          something for this user — never a role-based guess. ── */}
+      {!exitTasksLoading && exitTasks.length > 0 && (
+        <section className="bg-white rounded-2xl border border-[#ececf2] shadow-[0_10px_26px_-22px_rgba(23,17,61,.25)] overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#efeff4]">
+            <h2 className="text-[15px] font-semibold text-[#17113d]">Exit Interview — waiting on you</h2>
+            <p className="text-[12.5px] text-[#8a8a98] mt-0.5">Stages and no-dues items assigned to you as Reporting Authority or Division Head.</p>
+          </div>
+          <div className="divide-y divide-[#f4f4f8]">
+            {exitTasks.map(t => (
+              <button key={`${t.reportId}-${t.stageKey}`}
+                onClick={() => setExitModalTarget({ employeeId: t.employeeId, employeeName: `${t.employeeFirstName} ${t.employeeLastName}`.trim(), stageKey: exitTaskStageFor(t.stageKey) })}
+                className="w-full flex items-center gap-4 px-5 py-4 text-left hover:bg-[#f6f7fa]">
+                <span className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 bg-[#fdf4e3] text-[#a06a0a]"><LogOut size={16} /></span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13.5px] font-semibold text-[#17113d]">{t.employeeFirstName} {t.employeeLastName}</p>
+                  <p className="text-[12.5px] text-[#8a8a98] mt-0.5">
+                    {EXIT_STAGE_LABELS[t.stageKey] || t.stageKey}
+                    {t.pendingSince && <> · Pending since {new Date(t.pendingSince).toLocaleDateString('en-GB')}</>}
+                  </p>
+                </div>
+                <span className="text-[12.5px] font-semibold text-[#2a2260] flex-shrink-0">Open →</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
         {/* Tabs — drawn by the navy bar instead when under Operations. */}
@@ -1414,6 +1490,20 @@ export default function Approvals({ embedded = false }) {
         formats={['XLS', 'XLSX', 'CSV']}
         fileStub={`Team_Approvals_${MONTHS[sumMonth - 1]}_${sumYear}`}
       />
+
+      {/* Exit Interview task modal (Phase 3B.1) — the same component Employees.jsx
+          and Dashboard.jsx already open; initialStage lands the approver on the
+          exact stage their task was about, not whichever stage the report's
+          own currentStage happens to point at. */}
+      {exitModalTarget && (
+        <ExitInterviewModal
+          employeeId={exitModalTarget.employeeId}
+          employeeName={exitModalTarget.employeeName}
+          initialStage={exitModalTarget.stageKey}
+          onClose={() => { setExitModalTarget(null); loadExitTasks(); }}
+          onCompleted={() => { setExitModalTarget(null); loadExitTasks(); }}
+        />
+      )}
     </div>
   );
 }

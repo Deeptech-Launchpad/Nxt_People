@@ -172,6 +172,16 @@ const ORDER = [
   'migrate_late_checkin_compensate.js',  // attendance.late_checkin_action / late_checkin_reason
   'migrate_late_checkin_leave_link.js',  // attendance.late_checkin_leave_id -> leaves(id)
 
+  'migrate_exit_interview.js',           // exit_interview_reports, exit_interview_stage_approvals — HR-initiated exit workflow, separate from exit_requests
+  'migrate_exit_interview_v2.js',        // same workflow — survey/sensitive-flag/handover/no-dues/document data model per the spec doc, additive only
+  'migrate_exit_interview_v3.js',        // Phase 2.1 gap closure — HR panel (V2), separation_type skip path (V14), per-document completion states (V13)
+  'migrate_exit_interview_v4.js',        // Final readiness check — V1 (resignation_date, last_working_day bounds)
+  'migrate_exit_interview_v5.js',        // Phase 4A — encrypt interview/panel-note/signature fields at rest
+  'migrate_exit_interview_v6.js',        // Phase 4D-B — exit_document folder/stored_name/is_encrypted (real file storage)
+  'migrate_exit_interview_v7.js',        // 8-stage restructuring — workflow_version, tl_id, taking_over_associate_id, original_certificates_returned, exit_project_summary, exit_benefit_closure (additive, v1 reports untouched)
+  'migrate_exit_interview_v8.js',        // UAT fixes — separate TL vs Reporting Authority rating/rehire/project-summary data (tl_performance_rating etc., exit_project_summary.perspective)
+  'migrate_exit_interview_v9.js',        // UAT data cleanup, v2-only — drop the 4 excluded No-Dues items from pre-existing v2 reports, rename their FORM_16 doc requirement to PAYSLIP
+
   'migrate_indexes.js',                  // perf indexes — run last
 ];
 

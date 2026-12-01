@@ -32,6 +32,7 @@ import toast from 'react-hot-toast';
 import PhotoCropperModal from '../components/PhotoCropperModal';
 import { ImgWithFallback } from '../components/ui';
 import { PAYROLL_ENABLED, TIME_TRACKER_ENABLED } from '../config/features';
+import ExitInterviewModal from './moreservices/employeeinfo/ExitInterviewModal';
 
 /* Same wording LeaveCalendar.jsx and Leave.jsx already use for a leave
  * type's name. Permission is deliberately absent — it is hours within a
@@ -485,7 +486,92 @@ export default function Dashboard() {
   const [searchParams] = useSearchParams();
   useEffect(() => {
     if (searchParams.get('section') === 'marking' && canMark) setActiveTab('marking');
+    // Exit Interview notifications link here with `/?section=exit` — the
+    // cards below render on the Activities tab, so land there too.
+    if (searchParams.get('section') === 'exit') setActiveTab('activities');
   }, [searchParams, canMark]);
+
+  /* ─ Pending Exit Interview task — surfaces whenever HR has started the
+   * exit process for this employee and the "Employee Exit Interview" stage
+   * is the one currently waiting on them. The employee has no other way to
+   * reach this form: /employees is admin/hr_admin/director only, so this
+   * card (and the modal it opens) is the only entry point for self-service
+   * on the HR-initiated workflow (routes/exit-interview.js). */
+  const [myExitTask, setMyExitTask] = useState(null);
+  const [exitTaskModalOpen, setExitTaskModalOpen] = useState(false);
+  const loadMyExitTask = () => {
+    if (!user?._id) return;
+    api.get(`/exit-interview/by-employee/${user._id}`)
+      .then(r => {
+        const report = r.data.data;
+        // 8-stage restructuring (v2) — the employee's own stage is a
+        // different key than v1's 'employee_interview'; without this, a
+        // v2 report's task card never matched and silently never appeared.
+        const empStageKey = report?.workflowVersion === 2 ? 'employee_exit_interview_v2' : 'employee_interview';
+        const stage = report?.stages?.find(s => s.stageKey === empStageKey);
+        if (!report || report.overallStatus !== 'in_progress' || stage?.status !== 'pending') { setMyExitTask(null); return; }
+        // Task disappears once the employee has explicitly submitted their
+        // section — unless HR rejected it back for rework since (the stage
+        // re-unlocks, which bumps unlockedAt past the old submission time).
+        const submittedAt = report.interview?.employeeSubmittedAt ? new Date(report.interview.employeeSubmittedAt) : null;
+        const unlockedAt = stage.unlockedAt ? new Date(stage.unlockedAt) : null;
+        const alreadySubmitted = !!submittedAt && (!unlockedAt || submittedAt >= unlockedAt);
+        setMyExitTask(alreadySubmitted ? null : report);
+      })
+      .catch(() => {});
+  };
+  useEffect(loadMyExitTask, [user?._id]);
+
+  /* Exit Interview tasks waiting on this person as an APPROVER (Reporting
+   * Authority, Handover taker, or Division Head via a pending No-Dues
+   * item) — same GET /exit-interview/my-pending-tasks the Approvals page's
+   * "Exit Interview — waiting on you" section already uses; the query
+   * itself is the authorization (no role check), so this is never shown
+   * to someone who isn't actually assigned anything. Surfaced here too
+   * because /approvals has no link pointing at it anywhere in the nav for
+   * a team_member-role approver — Dashboard's own "View all approvals"
+   * action goes to /team/approvals, which excludes that role entirely. */
+  const [approverExitTasks, setApproverExitTasks] = useState([]);
+  const [approverExitModalTarget, setApproverExitModalTarget] = useState(null);
+  const loadApproverExitTasks = () => {
+    if (!user?._id) return;
+    api.get('/exit-interview/my-pending-tasks')
+      .then(r => setApproverExitTasks(r.data.data || []))
+      .catch(() => setApproverExitTasks([]));
+  };
+  useEffect(loadApproverExitTasks, [user?._id]);
+
+  /* Update B — "Active Exit Interviews & Stage Progress" tracker. HR/Admin
+   * sees every in-progress exit; a Division Head sees the ones they're the
+   * Division Head on; the exiting employee sees their own. Backend
+   * (GET /exit-interview/active-summary) already enforces this scoping —
+   * no role check needed here, the same pattern /my-pending-tasks uses. */
+  const [activeExitSummary, setActiveExitSummary] = useState([]);
+  const [activeExitModalTarget, setActiveExitModalTarget] = useState(null);
+  const loadActiveExitSummary = () => {
+    if (!user?._id) return;
+    api.get('/exit-interview/active-summary')
+      .then(r => setActiveExitSummary(r.data.data || []))
+      .catch(() => setActiveExitSummary([]));
+  };
+  useEffect(loadActiveExitSummary, [user?._id]);
+  const EXIT_APPROVER_STAGE_LABELS = {
+    reporting_authority: 'Reporting Authority Review', handover: 'Handover', no_dues: 'Division Head / No Dues',
+    handover_signoff: 'Handover — your sign-off (Handing Over)', handover_takeover_signoff: 'Handover — your sign-off (Taking Over)',
+    handover_hr_signoff: 'Handover — your sign-off (HR)',
+    // 8-stage restructuring (v2) — real stage keys, no synthetic mapping needed.
+    tl_review: 'TL Review', taking_over_associate: 'Taking-Over Associate',
+    reporting_authority_review_v2: 'Reporting Authority Review', handover_v2: 'Handover',
+    hr_approval: 'HR Approval', division_head_final: 'Division Head / Final Approval',
+  };
+  const HANDOVER_SUBTASK_KEYS = ['handover_signoff', 'handover_takeover_signoff', 'handover_hr_signoff'];
+  // None of the three handover_*_signoff keys is a real stage key — they're
+  // this endpoint's labels for the three handover sign-offs that aren't tied
+  // to a stage-level assigned_approver_id (Handing-Over = the employee,
+  // Taking-Over = whoever the Reporting Authority picked, HR = any
+  // admin/hr_admin once it's their turn), all of which live inside the
+  // real 'handover' stage/tab, so that's what the modal needs to open on.
+  const exitTaskStageFor = (stageKey) => (HANDOVER_SUBTASK_KEYS.includes(stageKey) ? 'handover' : stageKey);
 
   /* ─ Dropdown state ─ */
   const [showPayrollMore, setShowPayrollMore] = useState(false);
@@ -1333,6 +1419,103 @@ export default function Dashboard() {
                         core + soft glow, swapped for a moon overnight. */}
                     <AnimatedTimeOfDayIcon size={96} />
                   </div>
+
+                  {/* Pending Exit Interview task card — rendered here, as a
+                      sibling of the greeting banner, so it always shows on
+                      the Activities tab. */}
+                  {myExitTask && (() => {
+                    const empStageKey = myExitTask.workflowVersion === 2 ? 'employee_exit_interview_v2' : 'employee_interview';
+                    const stage = myExitTask.stages?.find(s => s.stageKey === empStageKey);
+                    const returned = !!stage?.comments; // set whenever HR has rejected this stage before (first creation never sets it)
+                    return (
+                      <div className={`border rounded-xl p-4 flex items-center justify-between gap-4 shadow-sm ${returned ? 'bg-rose-50 border-rose-200' : 'bg-amber-50 border-amber-200'}`}>
+                        <div className="min-w-0">
+                          <p className={`text-[14px] font-bold ${returned ? 'text-rose-800' : 'text-amber-800'}`}>
+                            {returned ? 'Returned for correction: Exit Interview' : 'Pending: Exit Interview'}
+                          </p>
+                          <p className={`text-[13px] mt-0.5 ${returned ? 'text-rose-700' : 'text-amber-700'}`}>
+                            {user?.firstName} {user?.lastName} · Submission status: {returned ? 'sent back by HR' : 'not yet submitted'}
+                            {myExitTask.proposedRelievingDate && (
+                              <> · Proposed relieving date {new Date(myExitTask.proposedRelievingDate).toLocaleDateString('en-GB')}</>
+                            )}
+                          </p>
+                          {returned && <p className="text-[13px] text-rose-700 mt-1"><strong>Reason:</strong> {stage.comments}</p>}
+                        </div>
+                        <button onClick={() => setExitTaskModalOpen(true)}
+                          className={`flex-shrink-0 text-white px-4 py-2 rounded-lg text-[13.5px] font-medium ${returned ? 'bg-rose-600 hover:bg-rose-500' : 'bg-amber-600 hover:bg-amber-500'}`}>
+                          Open / Continue
+                        </button>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Exit Interview tasks waiting on this person as Reporting
+                      Authority, Handover taker, or Division Head — same
+                      "Open / Continue" pattern as the employee's own card
+                      above, one row per task since a single person can have
+                      more than one. */}
+                  {approverExitTasks.length > 0 && (
+                    <div className="border border-indigo-200 bg-indigo-50 rounded-xl overflow-hidden shadow-sm">
+                      <div className="px-4 pt-3 pb-2">
+                        <p className="text-[14px] font-bold text-indigo-900">Exit Interview — waiting on you</p>
+                        <p className="text-[12.5px] text-indigo-700 mt-0.5">Stages and No-Dues items assigned to you as Reporting Authority, Handover or Division Head.</p>
+                      </div>
+                      <div className="divide-y divide-indigo-100 bg-white">
+                        {approverExitTasks.map(t => (
+                          <div key={`${t.reportId}-${t.stageKey}`} className="flex items-center justify-between gap-4 px-4 py-3">
+                            <div className="min-w-0">
+                              <p className="text-[13.5px] font-semibold text-slate-800">{t.employeeFirstName} {t.employeeLastName}</p>
+                              <p className="text-[12.5px] text-slate-500 mt-0.5">
+                                {EXIT_APPROVER_STAGE_LABELS[t.stageKey] || t.stageKey}
+                                {t.pendingSince && <> · Pending since {new Date(t.pendingSince).toLocaleDateString('en-GB')}</>}
+                              </p>
+                            </div>
+                            <button
+                              onClick={() => setApproverExitModalTarget({ employeeId: t.employeeId, employeeName: `${t.employeeFirstName} ${t.employeeLastName}`.trim(), stageKey: exitTaskStageFor(t.stageKey) })}
+                              className="flex-shrink-0 text-white bg-indigo-600 hover:bg-indigo-500 px-4 py-2 rounded-lg text-[13.5px] font-medium">
+                              Open / Continue
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Update B — Active Exit Interviews & Stage Progress
+                      tracker. Stays visible until Final Approval completes
+                      the report, even while the current waiting step
+                      belongs to someone else — this card is just progress
+                      visibility, not an action queue, for HR/Admin, Division
+                      Head and the exiting employee. */}
+                  {activeExitSummary.length > 0 && (
+                    <div className="border border-slate-200 bg-white rounded-xl overflow-hidden shadow-sm">
+                      <div className="px-4 pt-3 pb-2">
+                        <p className="text-[14px] font-bold text-slate-800">Active Exit Interviews & Stage Progress</p>
+                        <p className="text-[12.5px] text-slate-500 mt-0.5">Exit processes currently in progress, until Final Approval completes them.</p>
+                      </div>
+                      <div className="divide-y divide-slate-100">
+                        {activeExitSummary.map(s => (
+                          <div key={s.reportId} className="flex items-center justify-between gap-4 px-4 py-3">
+                            <div className="min-w-0">
+                              <p className="text-[13.5px] font-semibold text-slate-800">
+                                {s.employeeName} <span className="text-slate-400 font-normal">#{s.reportId.slice(0, 8)}</span>
+                              </p>
+                              <p className="text-[12.5px] text-slate-500 mt-0.5">
+                                {s.lastWorkingDay && <>Last working day {new Date(s.lastWorkingDay).toLocaleDateString('en-GB')} · </>}
+                                {s.stagesApproved} / {s.stagesTotal} stages approved
+                                {s.currentStages.length > 0 && <> · In progress: {s.currentStages.join(', ')}</>}
+                              </p>
+                            </div>
+                            <button
+                              onClick={() => setActiveExitModalTarget({ employeeId: s.employeeId, employeeName: s.employeeName })}
+                              className="flex-shrink-0 text-white bg-slate-700 hover:bg-slate-600 px-4 py-2 rounded-lg text-[13.5px] font-medium">
+                              View / Continue
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* ─ Announcements card — surfaces unread + urgent + recent ─ */}
                   {announcements.length > 0 && (
@@ -2401,6 +2584,34 @@ export default function Dashboard() {
          <AnnouncementDetailModal
            announcement={readingAnnouncement}
            onClose={() => setReadingAnnouncement(null)}
+         />
+       )}
+
+       {exitTaskModalOpen && myExitTask && (
+         <ExitInterviewModal
+           employeeId={user._id}
+           employeeName={`${user?.firstName || ''} ${user?.lastName || ''}`.trim()}
+           onClose={() => { setExitTaskModalOpen(false); loadMyExitTask(); }}
+           onCompleted={() => { setExitTaskModalOpen(false); setMyExitTask(null); }}
+         />
+       )}
+
+       {approverExitModalTarget && (
+         <ExitInterviewModal
+           employeeId={approverExitModalTarget.employeeId}
+           employeeName={approverExitModalTarget.employeeName}
+           initialStage={approverExitModalTarget.stageKey}
+           onClose={() => { setApproverExitModalTarget(null); loadApproverExitTasks(); }}
+           onCompleted={() => { setApproverExitModalTarget(null); loadApproverExitTasks(); }}
+         />
+       )}
+
+       {activeExitModalTarget && (
+         <ExitInterviewModal
+           employeeId={activeExitModalTarget.employeeId}
+           employeeName={activeExitModalTarget.employeeName}
+           onClose={() => { setActiveExitModalTarget(null); loadActiveExitSummary(); }}
+           onCompleted={() => { setActiveExitModalTarget(null); loadActiveExitSummary(); }}
          />
        )}
      </div>

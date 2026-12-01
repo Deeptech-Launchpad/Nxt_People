@@ -71,6 +71,7 @@ import EmpBasicDetails from './empinfo/BasicDetails';
 import EmpStatuses from './empinfo/EmployeeStatuses';
 import EmpIdRules from './empinfo/EmployeeIdRules';
 import EmpStreams from './empinfo/Streams';
+import EmpExitInterviewSettings from './empinfo/ExitInterviewSettings';
 import { KnowledgeBase as EmpKnowledgeBase, Faqs as EmpFaqs } from './empinfo/Resources';
 import { Forms as EmpForms, CustomButton as EmpCustomButton, WebForms as EmpWebForms } from './empinfo/ExtendService';
 import EmpApprovals from './empinfo/Approvals';
@@ -89,6 +90,7 @@ const SECTION_SCREENS = {
   'employee-information.configuration.employee-id': EmpIdRules,
   'employee-information.configuration.employee-status': EmpStatuses,
   'employee-information.configuration.streams': EmpStreams,
+  'employee-information.configuration.exit-interview': EmpExitInterviewSettings,
   'employee-information.configuration.knowledge-base': EmpKnowledgeBase,
   'employee-information.configuration.faq': EmpFaqs,
   'employee-information.extend-service.forms': EmpForms,

@@ -341,6 +341,7 @@ app.use('/api/performance',      require('./routes/performance'));
 app.use('/api/feedback',         require('./routes/feedback'));
 app.use('/api/documents',        require('./routes/documents'));
 app.use('/api/exit',             require('./routes/exit'));
+app.use('/api/exit-interview',   require('./routes/exit-interview'));
 app.use('/api/roster',           require('./routes/roster'));
 app.use('/api/payroll',                       require('./routes/payroll'));
 app.use('/api/payroll/increments',            require('./routes/payroll-increments'));

@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { isFullAccess, roleLabel } from '../utils/roles';
 import AppAccessPicker from '../components/AppAccessPicker';
 import SortableTh from '../components/table/SortableTh';
+import ExitInterviewModal from './moreservices/employeeinfo/ExitInterviewModal';
 
 // Options will be fetched dynamically from the database
 
@@ -126,6 +127,11 @@ export default function Employees() {
     statusReason: '', rehireEligibility: '', isBlacklisted: false,
   });
   const [statusSaving, setStatusSaving] = useState(false);
+  // Resigning is not a status flip — it opens the staged Exit Interview
+  // workflow instead. Neither status select below is allowed to carry
+  // 'resigned' through to form.status / statusForm.status / the PUT below;
+  // see the onChange handlers that open this.
+  const [exitModalEmp, setExitModalEmp] = useState(null); // { _id, name } | null
 
   const openStatus = (emp) => {
     setStatusModal(emp);
@@ -1002,13 +1008,31 @@ export default function Employees() {
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="block text-sm font-medium text-slate-600 mb-1.5">Status</label>
-                      <select value={form.status} onChange={e=>setForm({...form,status:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400">
+                      <select value={form.status} onChange={e=>{
+                        const next = e.target.value;
+                        // Resigning must go through the Exit Interview process,
+                        // not a direct status flip on this form. Leaving
+                        // form.status untouched means Cancel — or just never
+                        // finishing the exit process — keeps the employee's
+                        // real status exactly as it was.
+                        if (next === 'resigned' && form.status !== 'resigned') {
+                          setExitModalEmp({ _id: editEmp._id, name: `${editEmp.firstName || ''} ${editEmp.lastName || ''}`.trim() });
+                          return;
+                        }
+                        setForm({...form,status:next});
+                      }} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400">
                         <option value="active">Active (Current Employee)</option>
                         <option value="notice_period">Notice Period</option>
                         <option value="resigned">Resigned</option>
                         <option value="terminated">Terminated</option>
                         <option value="inactive">Inactive</option>
                       </select>
+                      {form.status === 'resigned' && (
+                        <button type="button" onClick={()=>setExitModalEmp({ _id: editEmp._id, name: `${editEmp.firstName || ''} ${editEmp.lastName || ''}`.trim() })}
+                          className="mt-1.5 text-[13px] text-brand-600 hover:text-brand-500">
+                          View Exit Interview report
+                        </button>
+                      )}
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-slate-600 mb-1.5">Employment Type</label>
@@ -1157,7 +1181,16 @@ export default function Employees() {
             <form onSubmit={(e)=>{e.preventDefault();handleStatusSave();}} className="p-6 space-y-4 overflow-y-auto flex-1">
               <div>
                 <label className="block text-sm font-medium text-slate-600 mb-1.5">New Status</label>
-                <select value={statusForm.status} onChange={e=>setStatusForm({...statusForm,status:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400">
+                <select value={statusForm.status} onChange={e=>{
+                  const next = e.target.value;
+                  if (next === 'resigned' && statusForm.status !== 'resigned') {
+                    const emp = statusModal;
+                    setStatusModal(null);
+                    setExitModalEmp({ _id: emp._id, name: `${emp.firstName || ''} ${emp.lastName || ''}`.trim() });
+                    return;
+                  }
+                  setStatusForm({...statusForm,status:next});
+                }} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400">
                   {STATUS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
                 <p className="text-[13px] text-slate-400 mt-1">
@@ -1435,6 +1468,15 @@ export default function Employees() {
             </div>
           </div>
         </div>
+      )}
+
+      {exitModalEmp && (
+        <ExitInterviewModal
+          employeeId={exitModalEmp._id}
+          employeeName={exitModalEmp.name}
+          onClose={() => setExitModalEmp(null)}
+          onCompleted={() => { setExitModalEmp(null); setModal(false); setStatusModal(null); load(); }}
+        />
       )}
     </div>
   );

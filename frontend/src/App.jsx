@@ -80,6 +80,7 @@ const LeavePayrollExport = lazy(() => import('./pages/reports/LeavePayrollExport
 const LeaveEncashmentDetails = lazy(() => import('./pages/reports/LeaveEncashmentDetails'));
 const Diversity          = lazy(() => import('./pages/reports/Diversity'));
 const ExperienceExit     = lazy(() => import('./pages/reports/ExperienceExit'));
+const ExitInterviewAnalytics = lazy(() => import('./pages/reports/ExitInterviewAnalytics'));
 const MusterRoll         = lazy(() => import('./pages/reports/MusterRoll'));
 const AttendanceDailyStatus = lazy(() => import('./pages/reports/AttendanceDailyStatus'));
 const EarlyLateCheckInOut   = lazy(() => import('./pages/reports/EarlyLateCheckInOut'));
@@ -308,6 +309,7 @@ const AppRoutes = () => {
           <Route path="reports/employee/distribution"    element={<ProtectedRoute roles={['admin','director','hr_admin','manager']}><Distribution/></ProtectedRoute>}/>
           <Route path="reports/employee/diversity"       element={<ProtectedRoute roles={['admin','director','hr_admin','manager']}><Diversity/></ProtectedRoute>}/>
           <Route path="reports/employee/experience-exit" element={<ProtectedRoute roles={['admin','director','hr_admin','manager']}><ExperienceExit/></ProtectedRoute>}/>
+          <Route path="reports/employee/exit-interview-analytics" element={<ProtectedRoute roles={['admin','director','hr_admin','manager','team_incharge','team_member']}><ExitInterviewAnalytics/></ProtectedRoute>}/>
 
           {/* ── Reports catalog — Leave Tracker ─────────────────────────── */}
           <Route path="reports/leave/daily-status"        element={<ProtectedRoute roles={['admin','director','hr_admin','manager']}><DailyLeaveStatus/></ProtectedRoute>}/>

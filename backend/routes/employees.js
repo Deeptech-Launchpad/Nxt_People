@@ -765,6 +765,23 @@ router.put('/:id', authorize('admin', 'director', 'hr_admin'), async (req, res) 
       return res.status(400).json({ success: false, message: 'An employee cannot be their own approving authority.' });
     }
 
+    // Resigning an employee must go through the Exit Interview workflow
+    // (routes/exit-interview.js) — HR Initiation, the Employee Interview,
+    // Reporting Authority, Handover, Division Head/No Dues and finally HR
+    // approval, in that order. This route is a generic column allowlist, so
+    // without this guard a direct PUT could set status='resigned' and skip
+    // every one of those steps. Only block the forward transition — an
+    // already-resigned record can still be edited here for everything else.
+    if (status !== undefined && status === 'resigned') {
+      const current = await pool.query('SELECT status FROM employees WHERE id = $1', [req.params.id]);
+      if (current.rows[0] && current.rows[0].status !== 'resigned') {
+        return res.status(400).json({
+          success: false,
+          message: 'Setting an employee to Resigned must go through the Exit Interview process (Employees → Edit Employee → Employment Status → Resigned), not a direct update.',
+        });
+      }
+    }
+
     // Uniqueness guard if admin is changing employee_id. Unique index would
     // also catch it, but a friendly message is better.
     if (employeeId !== undefined && employeeId !== '' && employeeId !== null) {

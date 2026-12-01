@@ -11,6 +11,8 @@ const app     = require('./app');   // ← single source of truth for all routes
 const pool    = require('./db');
 const logger  = require('./logger');
 const { deliverDueTaskReminders } = require('./utils/taskReminders');
+const { applyRelievedIfDue } = require('./routes/exit-interview');
+const { createNotification } = require('./routes/notifications');
 const chatWs  = require('./ws-chat');
 const permissions = require('./utils/permissions');
 const { sweepDateWorkflows } = require('./utils/workflowEngine');
@@ -27,7 +29,7 @@ const { sweepMonthlyApprovalReminder } = require('./utils/monthlyApprovalReminde
 // defined" and sent nothing.
 const automationConfig = require('./utils/automationConfig');
 const { isNonWorkingDay } = require('./utils/workingDays');
-const { sendCheckInReminderEmail, sendCheckOutReminderEmail } = require('./utils/mailer');
+const { sendCheckInReminderEmail, sendCheckOutReminderEmail, sendMail } = require('./utils/mailer');
 const { DEFAULT_TZ } = require('./utils/timezone');
 
 // Process-level safety nets. Without these, an unhandled promise rejection
@@ -844,5 +846,129 @@ cron.schedule('0 9 27 * *', async () => {
     }
   } catch (err) {
     logger.error({ err: err.message }, 'Monthly approval reminder sweep failed');
+  }
+}, cronOpts);
+
+// Phase 4E — duplicate-send protection for the two Exit Interview cron jobs
+// below. Both re-scan every currently-matching row on every run, so without
+// this guard a second run on the same day (a backend restart mid-window, a
+// manual re-trigger while testing) would re-notify the same still-pending
+// task or still-open stage all over again. notifications has no resource_id
+// column to key a "has this fired already" check on directly, so the check
+// is keyed off a short reference tag embedded in the message text of the
+// notification this same guard protects — no new table, no new column.
+async function exitAlreadyNotifiedToday(employeeId, dedupTag) {
+  const r = await pool.query(
+    `SELECT 1 FROM notifications WHERE employee_id = $1 AND message LIKE $2 AND created_at > NOW() - INTERVAL '20 hours' LIMIT 1`,
+    [employeeId, `%${dedupTag}%`]
+  );
+  return r.rows.length > 0;
+}
+// The email half of these same two jobs' §9 rows (both "Email" only, no
+// in-app required, but the existing in-app calls are kept too — strictly
+// more visible, never less compliant). Logs failure instead of swallowing
+// it, same as Phase 4E's other new email call sites.
+async function exitNotifyEmailOnce(employeeId, subject, text) {
+  try {
+    const r = await pool.query('SELECT email FROM employees WHERE id = $1', [employeeId]);
+    const email = r.rows[0]?.email;
+    if (email) await sendMail({ to: email, subject, text });
+  } catch (err) {
+    logger.error({ err: err.message }, 'Exit Interview notification email failed');
+  }
+}
+
+// Exit Interview — daily last-working-day job (00:30 IST, section 9). The
+// ONE other call site of applyRelievedIfDue besides Stage 6's own approve
+// handler — covers a final approval that happened early, waiting for the
+// day itself to arrive. If the day has arrived but the process is NOT yet
+// COMPLETED, this never touches employees.status; it only alerts HR.
+cron.schedule('30 0 * * *', async () => {
+  try {
+    const due = await pool.query(
+      `SELECT id, employee_id, overall_status FROM exit_interview_reports
+        WHERE final_relieving_date = CURRENT_DATE AND overall_status IN ('in_progress', 'completed')`
+    );
+    for (const row of due.rows) {
+      if (row.overall_status === 'completed') {
+        const result = await applyRelievedIfDue(row.id);
+        if (result.applied) logger.info({ exitReportId: row.id, employeeId: row.employee_id }, 'Exit Interview: employee marked Relieved on last working day');
+      } else {
+        const hh = await pool.query(`SELECT id FROM employees WHERE role IN ('director','admin') AND status='active' ORDER BY (role='director') DESC, created_at ASC LIMIT 1`);
+        const dedupTag = `(ref: ${String(row.id).slice(0, 8)})`;
+        if (hh.rows[0]?.id && !(await exitAlreadyNotifiedToday(hh.rows[0].id, dedupTag))) {
+          await createNotification(hh.rows[0].id, 'alert', 'Exit process incomplete on last working day',
+            `An employee's last working day has arrived but their Exit Interview process is not yet complete. ${dedupTag}`, '/?section=exit');
+          exitNotifyEmailOnce(hh.rows[0].id, 'Exit process incomplete on last working day',
+            'An employee\'s last working day has arrived but their Exit Interview process is not yet complete. Please review it in NxtPeople.');
+        }
+        logger.warn({ exitReportId: row.id, employeeId: row.employee_id }, 'Exit Interview: last working day reached but process not completed');
+      }
+    }
+  } catch (err) {
+    logger.error({ err: err.message }, 'Exit Interview last-working-day job failed');
+  }
+}, cronOpts);
+
+// Exit Interview — daily reminder/escalation sweep (08:00 IST, section 9).
+// Any stage sitting 'pending' for more than 2 working days reminds its own
+// assignee; past 4 days it also escalates to HR. Separately, flags any exit
+// whose last working day is within 7 days while stages are still open.
+cron.schedule('0 8 * * *', async () => {
+  try {
+    const stale = await pool.query(
+      `SELECT sa.report_id, sa.stage_key, sa.assigned_approver_id, sa.unlocked_at,
+              EXTRACT(DAY FROM NOW() - sa.unlocked_at)::int AS days_pending
+         FROM exit_interview_stage_approvals sa
+         JOIN exit_interview_reports r ON r.id = sa.report_id
+        WHERE sa.status = 'pending' AND r.overall_status = 'in_progress'
+          AND sa.unlocked_at IS NOT NULL AND sa.unlocked_at < NOW() - INTERVAL '2 days'`
+    );
+    let hrHeadId = null;
+    for (const row of stale.rows) {
+      const dedupTag = `(ref: ${String(row.report_id).slice(0, 8)}:${row.stage_key})`;
+      if (row.assigned_approver_id && !(await exitAlreadyNotifiedToday(row.assigned_approver_id, dedupTag))) {
+        await createNotification(row.assigned_approver_id, 'alert', 'Exit Interview task pending',
+          `A task on an exit interview has been pending for ${row.days_pending} day(s). Please action it. ${dedupTag}`, '/?section=exit');
+        exitNotifyEmailOnce(row.assigned_approver_id, 'Exit Interview task pending',
+          `A task on an exit interview has been pending for ${row.days_pending} day(s). Please action it in NxtPeople.`);
+      }
+      if (row.days_pending >= 4) {
+        if (hrHeadId === null) {
+          const hh = await pool.query(`SELECT id FROM employees WHERE role IN ('director','admin') AND status='active' ORDER BY (role='director') DESC, created_at ASC LIMIT 1`);
+          hrHeadId = hh.rows[0]?.id || false;
+        }
+        if (hrHeadId && !(await exitAlreadyNotifiedToday(hrHeadId, dedupTag))) {
+          await createNotification(hrHeadId, 'alert', 'Exit Interview task overdue',
+            `A task on an exit interview has been pending ${row.days_pending} day(s) with no action. ${dedupTag}`, '/?section=exit');
+          exitNotifyEmailOnce(hrHeadId, 'Exit Interview task overdue',
+            `A task on an exit interview has been pending ${row.days_pending} day(s) with no action. Please review it in NxtPeople.`);
+        }
+      }
+    }
+
+    const atRisk = await pool.query(
+      `SELECT r.id, r.employee_id FROM exit_interview_reports r
+        WHERE r.overall_status = 'in_progress' AND r.final_relieving_date = CURRENT_DATE + INTERVAL '7 days'`
+    );
+    for (const row of atRisk.rows) {
+      const ra = await pool.query(`SELECT reporting_manager_id FROM employees WHERE id = $1`, [row.employee_id]);
+      const targets = [ra.rows[0]?.reporting_manager_id].filter(Boolean);
+      if (hrHeadId === null) {
+        const hh = await pool.query(`SELECT id FROM employees WHERE role IN ('director','admin') AND status='active' ORDER BY (role='director') DESC, created_at ASC LIMIT 1`);
+        hrHeadId = hh.rows[0]?.id || false;
+      }
+      if (hrHeadId) targets.push(hrHeadId);
+      const dedupTag = `(ref: ${String(row.id).slice(0, 8)}:atrisk)`;
+      for (const t of targets) {
+        if (await exitAlreadyNotifiedToday(t, dedupTag)) continue;
+        await createNotification(t, 'alert', 'At-risk exit — 7 days to last working day',
+          `An exit process has open stages with only 7 days left until the last working day. ${dedupTag}`, '/?section=exit');
+        exitNotifyEmailOnce(t, 'At-risk exit — 7 days to last working day',
+          'An exit process has open stages with only 7 days left until the last working day. Please review it in NxtPeople.');
+      }
+    }
+  } catch (err) {
+    logger.error({ err: err.message }, 'Exit Interview reminder sweep failed');
   }
 }, cronOpts);
