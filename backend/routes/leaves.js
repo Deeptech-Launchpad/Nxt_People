@@ -627,6 +627,13 @@ router.post('/', [
         const { createFeedEntry } = require('./feeds');
         const startLabel = new Date(startDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
         const empName = `${req.user.firstName} ${req.user.lastName}`;
+        // Bug fix — HR/Admin filing on somebody else's behalf (resolveFilingSubject's
+        // onBehalf case) made every approver-facing notification/email say the
+        // FILER's name ("HR Admin requested leave") instead of whose leave it
+        // actually is. subjectName is what approvers and the email template see;
+        // empName/msg below (the subject's own activity-feed entry) deliberately
+        // keep saying who filed it — "HR Admin applied leave for you" is correct there.
+        const subjectName = subject.onBehalf ? (subject.name || empName) : empName;
         const msg = `${req.user.firstName} applied ${leaveType} leave from ${startLabel} for ${totalDays} day(s).`;
 
         await createFeedEntry(subjectId, 'leave', 'Leave Applied', msg, '📅');
@@ -665,8 +672,8 @@ router.post('/', [
 
         const notifTitle = leaveType === 'permission' ? 'Permission Approval Required' : 'Leave Approval Required';
         const notifMsg = leaveType === 'permission'
-          ? `${empName} requested permission on ${startLabel} (${permStartTime}–${permEndTime}).`
-          : `${empName} requested ${leaveType} leave from ${startLabel} (${totalDays} day${totalDays !== 1 ? 's' : ''}).`;
+          ? `${subjectName} requested permission on ${startLabel} (${permStartTime}–${permEndTime}).`
+          : `${subjectName} requested ${leaveType} leave from ${startLabel} (${totalDays} day${totalDays !== 1 ? 's' : ''}).`;
         /* Approvals, not the Leave Tracker. This pointed at
          * /more-services/operations/leave-tracker?openId=..., which reads a
          * `tab` parameter but has never read `openId` — so the id was dropped
@@ -698,7 +705,7 @@ router.post('/', [
           approverEmails: allRecipients.map(a => a.email).filter(Boolean),
           employeeId: subjectId,
           vars: {
-            EmployeeName: empName, LeaveType: leaveTypeDisplay,
+            EmployeeName: subjectName, LeaveType: leaveTypeDisplay,
             FromDate: startDate, ToDate: endDateVal, Days: totalDays,
             Reason: reason || '', Link: approvalLink,
             // The seeded templates say ${requestType}; without it the phrase
@@ -719,7 +726,7 @@ router.post('/', [
         await Promise.all(mail.to.map(address =>
           sendLeaveApprovalEmail({
             to: address,
-            employeeName: empName,
+            employeeName: subjectName,
             leaveType: leaveTypeDisplay,
             // Drives the email's heading/accent colour — resolved live
             // from leave_types.color (Settings → Leave Tracker →
