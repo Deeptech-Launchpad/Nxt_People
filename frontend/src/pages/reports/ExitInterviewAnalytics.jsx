@@ -39,7 +39,7 @@ const STAGE_LABEL = (k) => ({
   hr_initiation_v2: 'HR Initiation', employee_exit_interview_v2: 'Employee Exit Interview',
   tl_review: 'TL Review', taking_over_associate: 'Taking-Over Associate',
   reporting_authority_review_v2: 'Reporting Authority', handover_v2: 'Handover',
-  hr_approval: 'HR Approval', division_head_final: 'Division Head / Final Approval',
+  hr_approval: 'HR Approval', division_head_final: 'BUH / Final Approval',
 }[k] || CATEGORY_LABEL(k));
 
 function StatTile({ label, value, hint }) {

@@ -71,6 +71,10 @@ const HANDOVER_CATEGORY_LABELS = {
   CONTRACTS: 'Contracts', MANUALS: 'Manuals', LIBRARY: 'Library', DOCUMENTATION_REPOS: 'Documentation / Repositories',
 };
 const HANDOVER_CATEGORIES_NEEDING_DETAILS = new Set(['HARDWARE', 'SOFTWARE']);
+// UAT fix — v2 only: these 2 of the 11 Handover checklist categories block
+// Stage 6 (Done + Details required, Not Applicable not allowed); the rest
+// are informational and may stay Pending indefinitely.
+const HANDOVER_MANDATORY_CATEGORIES_V2 = new Set(['HARDWARE', 'SOFTWARE']);
 const ACCESS_TRANSFER_LABELS = {
   SHARED_ACCOUNT_OWNERSHIP: 'Shared Account Ownership', EMAIL_FORWARD_AUTOREPLY: 'Email Forward / Autoreply',
   VAULT_CREDENTIAL_ROTATION: 'Vault Credential Rotation', REPO_OWNERSHIP: 'Repository Ownership',
@@ -101,7 +105,7 @@ const STAGE_LABELS_V2 = {
   hr_initiation_v2: 'HR Initiation', employee_exit_interview_v2: 'Employee Exit Interview',
   tl_review: 'TL Review', taking_over_associate: 'Taking-Over Associate',
   reporting_authority_review_v2: 'Reporting Authority', handover_v2: 'Handover',
-  hr_approval: 'HR Approval', division_head_final: 'Division Head / Final Approval',
+  hr_approval: 'HR Approval', division_head_final: 'BUH / Final Approval',
 };
 // hr_initiation_v2 unlocks employee_exit_interview_v2 AND reporting_
 // authority_review_v2 in parallel — the only two stages that run alongside
@@ -431,7 +435,7 @@ export default function ExitInterviewModal({ employeeId, employeeName, onClose, 
             <div className="min-w-0">
               <h3 className="font-semibold text-[#17113d] text-[18px]">Exit Interview Process</h3>
               <p className="text-[13px] text-[#8a8a98] truncate">
-                {employeeName}{report ? ` · Report #${String(report._id).slice(0, 8)}` : ''}
+                {report?.employeeCode ? `${report.employeeCode} - ${employeeName}` : employeeName}
               </p>
             </div>
           </div>
@@ -592,6 +596,16 @@ function HrInitiationCreateForm({ employeeId, people, onCreated, onClose }) {
   const [creating, setCreating] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
 
+  // UAT polish fix — auto-resolve and pre-select the current BUH (Business
+  // Unit Head) so HR doesn't have to pick them by hand every time; the
+  // dropdown below still lets HR override it before submitting.
+  useEffect(() => {
+    api.get('/exit-interview/default-buh')
+      .then(r => { if (r.data.data?.id) setForm(f => (f.divisionHeadId ? f : { ...f, divisionHeadId: r.data.data.id })); })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const hrCandidates = useMemo(() => people.filter(p => p.role === 'admin' || p.role === 'hr_admin'), [people]);
   const dateWarning = v1Warning(form.resignationDate, form.proposedRelievingDate);
   const skipEligible = SKIP_ELIGIBLE_SEPARATION_TYPES.has(form.separationType);
@@ -683,7 +697,7 @@ function HrInitiationCreateForm({ employeeId, people, onCreated, onClose }) {
 
             <div className="grid grid-cols-2 gap-4 pt-2 border-t border-[#f1f1f5]">
               <div>
-                <label className={label}>Division Head (optional override)</label>
+                <label className={label}>BUH (Business Unit Head)</label>
                 <select className={input} value={form.divisionHeadId} onChange={e => setForm(f => ({ ...f, divisionHeadId: e.target.value }))}>
                   <option value="">Auto-resolve from department</option>
                   {people.map(p => <option key={p._id} value={p._id}>{p.firstName} {p.lastName}</option>)}
@@ -907,6 +921,30 @@ function StageActionBar({ stageKey, stage, canAct, approveStage, rejectStage, ap
               Reject / Send back
             </button>
           </div>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+// UAT fix — moves the Edit/Update/Cancel actions for every v2 stage that
+// uses the Edit -> Update draft flow down to a footer bar at the bottom of
+// the stage's content, instead of the top-right corner of its first panel,
+// so editing a field lower down doesn't mean scrolling back up to save it.
+// Only rendered when `show` is true (mirrors each stage's own `full`/
+// `canEditItems` gate) so a read-only viewer never sees it at all.
+function EditUpdateFooter({ show, editing, saving, onEdit, onUpdate, onCancel, updateLabel = 'Update' }) {
+  if (!show) return null;
+  return (
+    <Panel>
+      <div className="p-4 flex justify-end">
+        {editing ? (
+          <div className="flex gap-2">
+            <button onClick={onUpdate} disabled={saving} className={btnPrimary}>{saving ? 'Saving…' : updateLabel}</button>
+            <button onClick={onCancel} disabled={saving} className={btnGhost}>Cancel</button>
+          </div>
+        ) : (
+          <button onClick={onEdit} className={btnGhost}>Edit</button>
         )}
       </div>
     </Panel>
@@ -2323,16 +2361,7 @@ function HrInitiationViewV2({ report, people, panel, user, patchHrInitiation, sa
 
   return (
     <div className="space-y-4">
-      <Panel title="HR Initiation" subtitle="Approved automatically when the process was started." right={full && (
-        editing ? (
-          <div className="flex gap-2">
-            <button onClick={saveEdit} disabled={saving} className={btnPrimary}>{saving ? 'Saving…' : 'Update'}</button>
-            <button onClick={cancelEdit} disabled={saving} className={btnGhost}>Cancel</button>
-          </div>
-        ) : (
-          <button onClick={startEdit} className={btnGhost}>Edit</button>
-        )
-      )}>
+      <Panel title="HR Initiation" subtitle="Approved automatically when the process was started.">
         <div className="p-5 space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div>
@@ -2376,7 +2405,7 @@ function HrInitiationViewV2({ report, people, panel, user, patchHrInitiation, sa
           </div>
           <div className="grid grid-cols-3 gap-4 pt-2 border-t border-[#f1f1f5]">
             <div>
-              <label className={label}>Division Head</label>
+              <label className={label}>BUH (Business Unit Head)</label>
               {editing ? (
                 <select className={input} value={draft.divisionHeadId} onChange={e => setDraft(d => ({ ...d, divisionHeadId: e.target.value }))}>
                   <option value="">Not resolved — pick one</option>
@@ -2443,6 +2472,8 @@ function HrInitiationViewV2({ report, people, panel, user, patchHrInitiation, sa
           )}
         </div>
       </Panel>
+
+      <EditUpdateFooter show={full} editing={editing} saving={saving} onEdit={startEdit} onUpdate={saveEdit} onCancel={cancelEdit} />
     </div>
   );
 }
@@ -2590,15 +2621,27 @@ function EmployeeInterviewStageV2({ report, user, stage, surveyQuestions, patchS
   };
 
   const submit = async () => {
+    // UAT fix — every Stage 2 decision/feedback question is mandatory for
+    // v2 (N/A is no longer an option on the 1-5 ratings either — see the
+    // rating check below, which no longer accepts notApplicable).
     if (!sectionB.primaryReason) return toast.error('Primary reason is required');
-    if (sectionB.enpsScore == null || sectionB.enpsScore === '') return toast.error('eNPS score (0-10) is required');
+    if (!sectionB.destinationType) return toast.error('"Where are you headed?" is required');
+    if (!sectionB.consideredLeavingSince) return toast.error('"Considered leaving since" is required');
+    if (!sectionB.couldHaveRetainedText?.trim()) return toast.error('"What could have made you stay?" is required');
+    if (!sectionB.wouldReconsider) return toast.error('"Would reconsider leaving?" is required');
     if (!sectionB.wouldRejoin) return toast.error('"Would rejoin" is required');
+    if (!sectionB.wouldRecommendServices) return toast.error('"Would recommend our services?" is required');
+    if (sectionB.enpsScore == null || sectionB.enpsScore === '') return toast.error('eNPS score (0-10) is required');
+    for (const [field, lbl] of DECISION_TEXT_FIELDS_V2) {
+      if (!String(sectionB[field] || '').trim()) return toast.error(`"${lbl}" is required`);
+    }
+    if (!sectionB.employeeSignatureName?.trim()) return toast.error('Employee signature name is required');
     if (!sectionB.consentAck) return toast.error('Consent is required to submit');
     const unanswered = visibleQuestions.filter(q => {
       const a = answers[q._id];
-      return !a || (a.rating == null && !a.notApplicable);
+      return !a || a.rating == null;
     });
-    if (unanswered.length > 0) return toast.error(`${unanswered.length} question(s) still need a rating or N/A`);
+    if (unanswered.length > 0) return toast.error(`${unanswered.length} question(s) still need a rating`);
 
     setSubmitting(true);
     try {
@@ -2668,15 +2711,10 @@ function EmployeeInterviewStageV2({ report, user, stage, surveyQuestions, patchS
                   const a = answers[q._id] || {};
                   return (
                     <div key={q._id} className="px-5 py-4 space-y-2">
-                      <p className="text-[13.5px] text-[#17113d]">{q.text}</p>
+                      <p className="text-[13.5px] text-[#17113d]">{q.text} <span className="text-rose-500">*</span></p>
                       <div className="flex flex-wrap items-center gap-3">
-                        <PillSelect options={[1, 2, 3, 4, 5]} value={a.notApplicable ? null : a.rating}
+                        <PillSelect options={[1, 2, 3, 4, 5]} value={a.rating}
                           disabled={!canEditField} onChange={v => saveAnswer(q._id, { rating: v, notApplicable: false })} />
-                        <label className="flex items-center gap-1.5 text-[12px] text-[#6b6b7b] cursor-pointer">
-                          <input type="checkbox" disabled={!canEditField} checked={!!a.notApplicable}
-                            onChange={e => saveAnswer(q._id, { notApplicable: e.target.checked, rating: e.target.checked ? null : a.rating })}
-                            className="w-3.5 h-3.5 rounded accent-[#2a2260]" /> N/A
-                        </label>
                         <SaveIndicator state={qSaveState[q._id]} />
                       </div>
                       <input className={input} placeholder="Comment (optional)" disabled={!canEditField} defaultValue={a.comment || ''}
@@ -2716,7 +2754,7 @@ function EmployeeInterviewStageV2({ report, user, stage, surveyQuestions, patchS
               )}
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className={label}>Where are you headed? (optional)</label>
+                  <label className={label}>Where are you headed? <span className="text-rose-500">*</span></label>
                   <select className={input} disabled={!canEditField} value={sectionB.destinationType || ''}
                     onChange={e => saveSectionB('destinationType', e.target.value)}>
                     <option value="">Choose…</option>
@@ -2724,7 +2762,7 @@ function EmployeeInterviewStageV2({ report, user, stage, surveyQuestions, patchS
                   </select>
                 </div>
                 <div>
-                  <label className={label}>Considered leaving since (optional)</label>
+                  <label className={label}>Considered leaving since <span className="text-rose-500">*</span></label>
                   <select className={input} disabled={!canEditField} value={sectionB.consideredLeavingSince || ''}
                     onChange={e => saveSectionB('consideredLeavingSince', e.target.value)}>
                     <option value="">—</option>
@@ -2733,13 +2771,13 @@ function EmployeeInterviewStageV2({ report, user, stage, surveyQuestions, patchS
                 </div>
               </div>
               <div>
-                <label className={label}>What could have made you stay? (optional)</label>
+                <label className={label}>What could have made you stay? <span className="text-rose-500">*</span></label>
                 <textarea className={textarea('h-16')} disabled={!canEditField} defaultValue={sectionB.couldHaveRetainedText || ''}
                   onBlur={e => saveSectionB('couldHaveRetainedText', e.target.value)} />
               </div>
               <div className="grid grid-cols-3 gap-4">
                 <div>
-                  <label className={label}>Would reconsider leaving?</label>
+                  <label className={label}>Would reconsider leaving? <span className="text-rose-500">*</span></label>
                   <PillSelect options={YES_MAYBE_NO} value={sectionB.wouldReconsider} disabled={!canEditField} onChange={v => saveSectionB('wouldReconsider', v)} />
                 </div>
                 <div>
@@ -2747,7 +2785,7 @@ function EmployeeInterviewStageV2({ report, user, stage, surveyQuestions, patchS
                   <PillSelect options={YES_MAYBE_NO} value={sectionB.wouldRejoin} disabled={!canEditField} onChange={v => saveSectionB('wouldRejoin', v)} />
                 </div>
                 <div>
-                  <label className={label}>Would recommend our services?</label>
+                  <label className={label}>Would recommend our services? <span className="text-rose-500">*</span></label>
                   <PillSelect options={YES_MAYBE_NO} value={sectionB.wouldRecommendServices} disabled={!canEditField} onChange={v => saveSectionB('wouldRecommendServices', v)} />
                 </div>
               </div>
@@ -2757,14 +2795,14 @@ function EmployeeInterviewStageV2({ report, user, stage, surveyQuestions, patchS
               </div>
               {DECISION_TEXT_FIELDS_V2.map(([field, lbl]) => (
                 <div key={field}>
-                  <label className={label}>{lbl} (optional)</label>
+                  <label className={label}>{lbl} <span className="text-rose-500">*</span></label>
                   <textarea className={textarea('h-14')} disabled={!canEditField} defaultValue={sectionB[field] || ''}
                     onBlur={e => saveSectionB(field, e.target.value)} />
                 </div>
               ))}
               <div className="grid grid-cols-2 gap-4 pt-2 border-t border-[#f1f1f5]">
                 <div>
-                  <label className={label}>Employee signature name</label>
+                  <label className={label}>Employee signature name <span className="text-rose-500">*</span></label>
                   <input className={input} disabled={!employeeCanEdit} defaultValue={sectionB.employeeSignatureName || ''}
                     onBlur={e => saveSectionB('employeeSignatureName', e.target.value)} />
                 </div>
@@ -2789,7 +2827,7 @@ function EmployeeInterviewStageV2({ report, user, stage, surveyQuestions, patchS
               )}
               {isSelf && alreadySubmitted && (
                 <p className="text-[13px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
-                  Submitted {submittedAt.toLocaleString()}.
+                  Submitted {submittedAt.toLocaleDateString('en-GB')}.
                 </p>
               )}
             </div>
@@ -2862,16 +2900,7 @@ function TlReportingAuthorityStageV2({ report, people, user, stage, stageKey, pa
 
       <ProjectSummaryPanel report={report} canEdit={canEdit} title="Project Summary" perspective={isTl ? 'EMPLOYEE_TL' : 'RA'} />
 
-      <Panel title="Performance &amp; rehire eligibility" right={canEdit && (
-        editing ? (
-          <div className="flex gap-2">
-            <button onClick={saveEdit} disabled={saving} className={btnPrimary}>{saving ? 'Saving…' : 'Update'}</button>
-            <button onClick={cancelEdit} disabled={saving} className={btnGhost}>Cancel</button>
-          </div>
-        ) : (
-          <button onClick={startEdit} className={btnGhost}>Edit</button>
-        )
-      )}>
+      <Panel title="Performance &amp; rehire eligibility">
         <div className="p-5 space-y-4">
           <div>
             <label className={label}>Performance rating (1-5) <span className="text-rose-500">*</span></label>
@@ -2920,6 +2949,8 @@ function TlReportingAuthorityStageV2({ report, people, user, stage, stageKey, pa
           </div>
         </Panel>
       )}
+
+      <EditUpdateFooter show={canEdit} editing={editing} saving={saving} onEdit={startEdit} onUpdate={saveEdit} onCancel={cancelEdit} />
 
       <StageActionBar stageKey={stageKey} stage={stage} canAct={canAct} approveStage={approveStage} rejectStage={rejectStage} />
     </div>
@@ -3004,11 +3035,21 @@ function HandoverStageV2({ report, user, stage, approveStage, rejectStage, canAc
   };
   const cancelEdit = () => setEditing(false);
   const saveEdit = async () => {
+    // UAT fix — Hardware and Software are the only 2 of the 11 checklist
+    // items Stage 6 requires; block Update itself with a clear message
+    // instead of letting a bad save round-trip to the server first.
+    for (const it of draftItems) {
+      if (!HANDOVER_MANDATORY_CATEGORIES_V2.has(it.category)) continue;
+      if (it.status !== 'DONE' || !String(it.details || '').trim()) {
+        toast.error(`${HANDOVER_CATEGORY_LABELS[it.category] || it.category} must be Done with Details filled in`);
+        return;
+      }
+    }
     setSaving(true);
     try {
       await Promise.all([
-        ...draftItems.map(it => api.put(`/exit-interview/${report._id}/handover-items/${it._id}`, { status: it.status, details: it.details, remarks: it.remarks })),
-        ...draftAccess.map(a => api.put(`/exit-interview/${report._id}/access-transfers/${a._id}`, { systemName: a.systemName, isDone: a.isDone })),
+        ...draftItems.map(it => api.put(`/exit-interview/${report._id}/handover-items/${it._id}`, { status: it.status, details: it.details })),
+        ...draftAccess.map(a => api.put(`/exit-interview/${report._id}/access-transfers/${a._id}`, { systemName: a.systemName, isDone: a.isDone, isNotApplicable: a.isNotApplicable })),
         ...draftNoDues.map(it => api.put(`/exit-interview/${report._id}/no-dues-items/${it._id}`, { status: it.status, amount: it.amount, remarks: it.remarks })),
       ]);
       toast.success('Saved');
@@ -3029,16 +3070,7 @@ function HandoverStageV2({ report, user, stage, approveStage, rejectStage, canAc
 
   return (
     <div className="space-y-4">
-      <Panel title="Handover" subtitle="Owned by HR and IT Support." right={canEditItems && (
-        editing ? (
-          <div className="flex gap-2">
-            <button onClick={saveEdit} disabled={saving} className={btnPrimary}>{saving ? 'Saving…' : 'Update'}</button>
-            <button onClick={cancelEdit} disabled={saving} className={btnGhost}>Cancel</button>
-          </div>
-        ) : (
-          <button onClick={startEdit} className={btnGhost}>Edit</button>
-        )
-      )}>
+      <Panel title="Handover" subtitle="Owned by HR and IT Support.">
         <div className="p-5 space-y-3">
           <div className="flex items-center gap-3">
             <StatusPill status={stage.status} />
@@ -3055,20 +3087,19 @@ function HandoverStageV2({ report, user, stage, approveStage, rejectStage, canAc
       <Panel title="Handover checklist">
         <div className="divide-y divide-[#f4f4f8]">
           {itemsView.map(it => {
-            const needsDetails = HANDOVER_CATEGORIES_NEEDING_DETAILS.has(it.category);
+            const mandatory = HANDOVER_MANDATORY_CATEGORIES_V2.has(it.category);
             return (
               <div key={it._id} className="px-5 py-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-3">
-                  <p className="text-[13.5px] font-medium text-[#17113d]">{HANDOVER_CATEGORY_LABELS[it.category] || enumLabel(it.category)}</p>
-                  <PillSelect options={['PENDING', 'DONE', 'NOT_APPLICABLE']} value={it.status} disabled={!editing}
+                  <p className="text-[13.5px] font-medium text-[#17113d]">
+                    {HANDOVER_CATEGORY_LABELS[it.category] || enumLabel(it.category)}
+                    {mandatory && <span className="text-rose-500"> *</span>}
+                  </p>
+                  <PillSelect options={mandatory ? ['PENDING', 'DONE'] : ['PENDING', 'DONE', 'NOT_APPLICABLE']} value={it.status} disabled={!editing}
                     onChange={v => updateDraftItem(it._id, { status: v })} />
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input className={input} placeholder={needsDetails ? 'Asset tag or licence (required for Done)' : 'Details (optional)'}
-                    disabled={!editing} value={it.details || ''} onChange={e => updateDraftItem(it._id, { details: e.target.value })} />
-                  <input className={input} placeholder="Remarks (optional)" disabled={!editing} value={it.remarks || ''}
-                    onChange={e => updateDraftItem(it._id, { remarks: e.target.value })} />
-                </div>
+                <input className={input} placeholder={mandatory ? 'Asset tag or licence (required for Done)' : 'Details (optional)'}
+                  disabled={!editing} value={it.details || ''} onChange={e => updateDraftItem(it._id, { details: e.target.value })} />
               </div>
             );
           })}
@@ -3109,16 +3140,30 @@ function HandoverStageV2({ report, user, stage, approveStage, rejectStage, canAc
           {accessView.map(a => (
             <div key={a._id} className="px-5 py-3.5 grid grid-cols-12 gap-2 items-center">
               <p className="col-span-4 text-[13.5px] font-medium text-[#17113d]">{ACCESS_TRANSFER_LABELS_V2[a.accessType] || enumLabel(a.accessType)}</p>
-              <input className={`${input} col-span-5`} placeholder="Details / system name" disabled={!editing} value={a.systemName || ''}
+              <input className={`${input} ${a.accessType === 'NC_SERVER_DETAILS' ? 'col-span-3' : 'col-span-5'}`} placeholder="Details / system name"
+                disabled={!editing || !!a.isNotApplicable} value={a.systemName || ''}
                 onChange={e => updateDraftAccess(a._id, { systemName: e.target.value })} />
               <label className="col-span-3 flex items-center gap-1.5 text-[12.5px] text-[#6b6b7b] cursor-pointer">
-                <input type="checkbox" disabled={!editing} checked={!!a.isDone}
+                <input type="checkbox" disabled={!editing || !!a.isNotApplicable} checked={!!a.isDone}
                   onChange={e => updateDraftAccess(a._id, { isDone: e.target.checked })} className="w-4 h-4 rounded accent-[#2a2260]" /> Done
               </label>
+              {/* UAT fix — NC Server Details is the only access-transfer item
+                  that can be marked Not Applicable (some exits genuinely
+                  have no NC server to hand over); toggling it clears/locks
+                  Details and Done, and satisfies Stage 6 completion. */}
+              {a.accessType === 'NC_SERVER_DETAILS' && (
+                <label className="col-span-2 flex items-center gap-1.5 text-[12.5px] text-[#6b6b7b] cursor-pointer">
+                  <input type="checkbox" disabled={!editing} checked={!!a.isNotApplicable}
+                    onChange={e => updateDraftAccess(a._id, { isNotApplicable: e.target.checked, isDone: e.target.checked ? false : a.isDone })}
+                    className="w-4 h-4 rounded accent-[#2a2260]" /> N/A
+                </label>
+              )}
             </div>
           ))}
         </div>
       </Panel>
+
+      <EditUpdateFooter show={canEditItems} editing={editing} saving={saving} onEdit={startEdit} onUpdate={saveEdit} onCancel={cancelEdit} />
 
       <StageActionBar stageKey="handover_v2" stage={stage} canAct={canAct} approveStage={approveStage} rejectStage={rejectStage} />
     </div>
@@ -3191,20 +3236,9 @@ function HrApprovalStage({ report, user, stage, patchStage, saveState, approveSt
       toast.success('Saved');
     } finally { setSaving(false); }
   };
-  const EditUpdateButtons = full && (
-    editing ? (
-      <div className="flex gap-2">
-        <button onClick={saveEdit} disabled={saving} className={btnPrimary}>{saving ? 'Saving…' : 'Update'}</button>
-        <button onClick={cancelEdit} disabled={saving} className={btnGhost}>Cancel</button>
-      </div>
-    ) : (
-      <button onClick={startEdit} className={btnGhost}>Edit</button>
-    )
-  );
-
   return (
     <div className="space-y-4">
-      <Panel title="HR Approval" right={EditUpdateButtons}>
+      <Panel title="HR Approval">
         <div className="p-5 space-y-4">
           <div className="flex items-center gap-3">
             <StatusPill status={stage.status} />
@@ -3316,7 +3350,7 @@ function HrApprovalStage({ report, user, stage, patchStage, saveState, approveSt
                 <div key={dt} className="px-5 py-3.5 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-[13.5px] font-medium text-[#17113d]">{enumLabel(dt)}</p>
-                    {d.markedAt && <p className="text-[11.5px] text-[#9a9aa8] mt-0.5">Marked {d.status} {new Date(d.markedAt).toLocaleString()}</p>}
+                    {d.markedAt && <p className="text-[11.5px] text-[#9a9aa8] mt-0.5">Marked {d.status} {new Date(d.markedAt).toLocaleDateString('en-GB')}</p>}
                   </div>
                   <PillSelect options={['PENDING', 'GENERATED', 'NOT_APPLICABLE']} value={d.status} disabled={!full}
                     onChange={v => v !== 'PENDING' && markDoc(dt, v)} />
@@ -3357,6 +3391,8 @@ function HrApprovalStage({ report, user, stage, patchStage, saveState, approveSt
         )}
       </Panel>
 
+      <EditUpdateFooter show={full} editing={editing} saving={saving} onEdit={startEdit} onUpdate={saveEdit} onCancel={cancelEdit} />
+
       <StageActionBar stageKey="hr_approval" stage={stage} canAct={canAct} approveStage={approveStage} rejectStage={rejectStage} />
     </div>
   );
@@ -3364,6 +3400,110 @@ function HrApprovalStage({ report, user, stage, patchStage, saveState, approveSt
 
 /* ── Stage 8 v2 — Division Head / Final Approval: no inputs, a read-only
  * summary of every earlier stage, and one Final Approve action. ── */
+// UAT fix — Stage 8's "Print Exit Report" button. Builds a self-contained,
+// clean single-column print document from the same `summary` the page
+// already has loaded (GET .../final-summary — full item-level detail, not
+// just the counts the on-screen cards show), opened in a new window and
+// handed straight to the browser's print dialog. No server round-trip, no
+// PDF library — @media print plus a plain table layout is enough, and it
+// means nothing here can ever drift from what's actually on Stage 8.
+const printDate = (d) => (d ? new Date(d).toLocaleDateString('en-GB') : '—');
+const printEsc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function buildExitReportPrintHtml(report, summary) {
+  const header = report.employeeCode ? `${printEsc(report.employeeCode)} - ${printEsc(report.employeeDisplayName || '')}` : printEsc(report.employeeDisplayName || '');
+  const projectRows = (list) => (list || []).length
+    ? list.map(p => `<tr><td>${printEsc(p.projectName)}</td><td>${printEsc(p.specialInterest)}</td><td>${printEsc(p.remarks)}</td></tr>`).join('')
+    : '<tr><td colspan="3" class="muted">None listed.</td></tr>';
+  const handoverRows = (summary.handover.items || []).map(it =>
+    `<tr><td>${printEsc(HANDOVER_CATEGORY_LABELS[it.category] || enumLabel(it.category))}</td><td>${printEsc(enumLabel(it.status))}</td><td>${printEsc(it.details)}</td></tr>`
+  ).join('');
+  const accessRows = (summary.handover.accessTransfers || []).map(a =>
+    `<tr><td>${printEsc(ACCESS_TRANSFER_LABELS_V2[a.accessType] || enumLabel(a.accessType))}</td><td>${printEsc(a.systemName)}</td><td>${a.isNotApplicable ? 'Not Applicable' : (a.isDone ? 'Done' : 'Pending')}</td></tr>`
+  ).join('');
+  const noDuesRows = (summary.handover.noDuesItems || []).map(it =>
+    `<tr><td>${printEsc(it.particular)}</td><td>${printEsc(enumLabel(it.status))}</td><td>${it.amount ? printEsc(it.amount) : ''}</td></tr>`
+  ).join('');
+  const docRows = (summary.hrApproval.documentRequirements || []).map(d =>
+    `<tr><td>${printEsc(enumLabel(d.docType))}</td><td>${printEsc(enumLabel(d.status))}</td></tr>`
+  ).join('');
+  const benefitRows = (summary.hrApproval.benefitClosure || [])
+    .filter(b => BENEFIT_CLOSURE_KEYS_V2.includes(b.benefitKey))
+    .map(b => `<tr><td>${printEsc(enumLabel(b.benefitKey))}</td><td>${printEsc(enumLabel(b.status))}</td></tr>`).join('');
+
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Exit Report — ${header}</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #17113d; margin: 32px; font-size: 13px; }
+  h1 { font-size: 19px; margin: 0 0 2px; }
+  h2 { font-size: 14px; margin: 22px 0 6px; border-bottom: 1px solid #ccc; padding-bottom: 3px; }
+  .meta { color: #666; font-size: 12px; margin-bottom: 18px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 4px; }
+  td, th { border: 1px solid #ddd; padding: 5px 8px; text-align: left; vertical-align: top; }
+  th { background: #f4f4f8; font-weight: 600; }
+  .kv td:first-child { width: 220px; font-weight: 600; background: #fafafa; }
+  .muted { color: #999; }
+  @media print { body { margin: 14mm; } h2 { page-break-after: avoid; } table { page-break-inside: avoid; } }
+</style></head><body>
+  <h1>Exit Interview Report</h1>
+  <p class="meta">${header} &nbsp;·&nbsp; Printed ${printDate(new Date())}</p>
+
+  <h2>1. HR Initiation</h2>
+  <table class="kv">
+    <tr><td>Reason for leaving</td><td>${printEsc(summary.hrInitiation.reasonForLeaving) || '—'}</td></tr>
+    <tr><td>Proposed relieving date</td><td>${printDate(summary.hrInitiation.proposedRelievingDate)}</td></tr>
+    <tr><td>Separation type</td><td>${printEsc(enumLabel(summary.hrInitiation.separationType))}</td></tr>
+    <tr><td>TL</td><td>${printEsc(summary.hrInitiation.tlName) || '—'}</td></tr>
+    <tr><td>BUH</td><td>${printEsc(summary.divisionHeadName) || '—'}</td></tr>
+  </table>
+
+  <h2>2. Employee Exit Interview</h2>
+  <table class="kv">
+    <tr><td>Primary reason</td><td>${printEsc(enumLabel(summary.employeeExitInterview?.primaryReason)) || '—'}</td></tr>
+    <tr><td>Would rejoin</td><td>${printEsc(enumLabel(summary.employeeExitInterview?.wouldRejoin)) || '—'}</td></tr>
+    <tr><td>Submitted</td><td>${summary.employeeExitInterview?.employeeSubmittedAt ? printDate(summary.employeeExitInterview.employeeSubmittedAt) : '—'}</td></tr>
+  </table>
+
+  <h2>3. TL Review</h2>
+  <table class="kv">
+    <tr><td>Performance rating</td><td>${summary.tlReview.performanceRating ?? '—'} / 5</td></tr>
+    <tr><td>Rehire eligibility</td><td>${printEsc(enumLabel(summary.tlReview.rehireEligibility)) || '—'}</td></tr>
+  </table>
+  <table><tr><th>Project</th><th>Special interest</th><th>Remarks</th></tr>${projectRows(summary.tlReview.projectSummary)}</table>
+
+  <h2>4. Taking-Over Associate</h2>
+  <table class="kv"><tr><td>Name</td><td>${printEsc(summary.takingOverAssociate.name) || '—'}</td></tr></table>
+
+  <h2>5. Reporting Authority Review</h2>
+  <table class="kv">
+    <tr><td>Reporting Authority</td><td>${printEsc(summary.reportingAuthority.name) || '—'} — ${summary.reportingAuthority.approved ? 'Approved' : 'Not yet approved'}</td></tr>
+    <tr><td>Performance rating</td><td>${summary.reportingAuthority.performanceRating ?? '—'} / 5</td></tr>
+    <tr><td>Rehire eligibility</td><td>${printEsc(enumLabel(summary.reportingAuthority.rehireEligibility)) || '—'}</td></tr>
+  </table>
+  <table><tr><th>Project</th><th>Special interest</th><th>Remarks</th></tr>${projectRows(summary.reportingAuthority.projectSummary)}</table>
+
+  <h2>6. Handover</h2>
+  <table><tr><th>Item</th><th>Status</th><th>Details</th></tr>${handoverRows}</table>
+  <table><tr><th>Access transfer</th><th>System / details</th><th>Status</th></tr>${accessRows}</table>
+  <table><tr><th>No-Dues item</th><th>Status</th><th>Amount</th></tr>${noDuesRows}</table>
+
+  <h2>7. HR Approval</h2>
+  <table class="kv">
+    <tr><td>Final Relieving Date</td><td>${printDate(summary.hrApproval.finalRelievingDate)}</td></tr>
+    <tr><td>F&amp;F Status</td><td>${printEsc(enumLabel(summary.hrApproval.fnfStatus)) || '—'}</td></tr>
+    <tr><td>Original certificates returned</td><td>${printEsc(enumLabel(summary.hrApproval.originalCertificatesReturned)) || '—'}</td></tr>
+  </table>
+  <table><tr><th>Document</th><th>Status</th></tr>${docRows}</table>
+  <table><tr><th>Benefit</th><th>Status</th></tr>${benefitRows}</table>
+
+  <h2>8. BUH / Final Approval</h2>
+  <table class="kv">
+    <tr><td>BUH</td><td>${printEsc(summary.divisionHeadName) || '—'}</td></tr>
+    <tr><td>Overall status</td><td>${printEsc(enumLabel(report.overallStatus))}</td></tr>
+    <tr><td>Final relieving date</td><td>${printDate(report.finalRelievingDate)}</td></tr>
+  </table>
+</body></html>`;
+}
+
 function DivisionHeadFinalStage({ report, user, stage, approveStage, rejectStage, canAct }) {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -3375,9 +3515,21 @@ function DivisionHeadFinalStage({ report, user, stage, approveStage, rejectStage
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [report._id]);
 
+  const printReport = () => {
+    if (!summary) return;
+    const win = window.open('', '_blank');
+    if (!win) { toast.error('Please allow pop-ups to print this report'); return; }
+    win.document.write(buildExitReportPrintHtml(report, summary));
+    win.document.close();
+    win.focus();
+    win.print();
+  };
+
   return (
     <div className="space-y-4">
-      <Panel title="Division Head / Final Approval">
+      <Panel title="BUH / Final Approval" right={summary && (
+        <button onClick={printReport} className={btnGhost}>Print Exit Report</button>
+      )}>
         <div className="p-5 space-y-3">
           <div className="flex items-center gap-3">
             <StatusPill status={stage.status} />
@@ -3409,9 +3561,8 @@ function DivisionHeadFinalStage({ report, user, stage, approveStage, rejectStage
           <Panel title="2. Employee Exit Interview">
             <div className="p-5 grid grid-cols-2 gap-4 text-[13.5px] text-[#17113d]">
               <div><span className={label}>Primary reason</span><p>{enumLabel(summary.employeeExitInterview?.primaryReason) || '—'}</p></div>
-              <div><span className={label}>eNPS</span><p>{summary.employeeExitInterview?.enpsScore ?? '—'}</p></div>
               <div><span className={label}>Would rejoin</span><p>{enumLabel(summary.employeeExitInterview?.wouldRejoin) || '—'}</p></div>
-              <div><span className={label}>Submitted</span><p>{summary.employeeExitInterview?.employeeSubmittedAt ? new Date(summary.employeeExitInterview.employeeSubmittedAt).toLocaleString() : '—'}</p></div>
+              <div><span className={label}>Submitted</span><p>{summary.employeeExitInterview?.employeeSubmittedAt ? new Date(summary.employeeExitInterview.employeeSubmittedAt).toLocaleDateString('en-GB') : '—'}</p></div>
             </div>
           </Panel>
           {/* UAT fix (rule 8) — TL's and Reporting Authority's ratings/

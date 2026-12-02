@@ -266,7 +266,7 @@ const EXIT_STAGE_LABELS = {
   // label lookup, nothing more.
   tl_review: 'TL Review', taking_over_associate: 'Taking-Over Associate',
   reporting_authority_review_v2: 'Reporting Authority Review', handover_v2: 'Handover',
-  hr_approval: 'HR Approval', division_head_final: 'Division Head / Final Approval',
+  hr_approval: 'HR Approval', division_head_final: 'BUH / Final Approval',
 };
 const HANDOVER_SUBTASK_KEYS = ['handover_signoff', 'handover_takeover_signoff', 'handover_hr_signoff'];
 // None of the three handover_*_signoff keys is a real stage key — they're
@@ -786,7 +786,9 @@ export default function Approvals({ embedded = false }) {
                 className="w-full flex items-center gap-4 px-5 py-4 text-left hover:bg-[#f6f7fa]">
                 <span className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 bg-[#fdf4e3] text-[#a06a0a]"><LogOut size={16} /></span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-[13.5px] font-semibold text-[#17113d]">{t.employeeFirstName} {t.employeeLastName}</p>
+                  <p className="text-[13.5px] font-semibold text-[#17113d]">
+                    {t.employeeCode ? `${t.employeeCode} - ${t.employeeFirstName} ${t.employeeLastName}` : `${t.employeeFirstName} ${t.employeeLastName}`}
+                  </p>
                   <p className="text-[12.5px] text-[#8a8a98] mt-0.5">
                     {EXIT_STAGE_LABELS[t.stageKey] || t.stageKey}
                     {t.pendingSince && <> · Pending since {new Date(t.pendingSince).toLocaleDateString('en-GB')}</>}

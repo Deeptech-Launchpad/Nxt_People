@@ -168,7 +168,7 @@ const STAGE_LABELS_V2 = {
   hr_initiation_v2: 'HR Initiation', employee_exit_interview_v2: 'Employee Exit Interview',
   tl_review: 'TL Review', taking_over_associate: 'Taking-Over Associate',
   reporting_authority_review_v2: 'Reporting Authority', handover_v2: 'Handover',
-  hr_approval: 'HR Approval', division_head_final: 'Division Head / Final Approval',
+  hr_approval: 'HR Approval', division_head_final: 'BUH / Final Approval',
 };
 // Mirrors v1's SELF_RETURN_STAGES — every reworkable v2 stage except
 // hr_initiation_v2 (auto-approved) sends itself back to 'pending' on reject,
@@ -226,6 +226,10 @@ const ACCESS_TRANSFER_TYPES_V2 = ['EMAIL_PASSWORD_ACCESS', 'ASSETS', 'NC_SERVER_
 const HANDOVER_CATEGORIES_V2 = HANDOVER_CATEGORIES.filter(
   c => !['POLICY_FILES', 'PENDING_CORRESPONDENCE', 'PROJECT_HANDOVER_STATUS'].includes(c)
 );
+// UAT fix — only these 2 of the 11 v2 Handover checklist categories block
+// Stage 6 approval (DONE + non-empty details required); the rest are
+// informational and may stay PENDING indefinitely.
+const HANDOVER_MANDATORY_CATEGORIES_V2 = new Set(['HARDWARE', 'SOFTWARE']);
 // Which stage-key list/labels a report uses — the one switch nearly every
 // STAGES.includes()/STAGES.map() call site below is updated to use instead.
 const stageListFor = (report) => (report?.workflow_version === 2 ? STAGES_V2 : STAGES);
@@ -842,6 +846,16 @@ function redactForV2Viewer(role, serialized) {
 // redaction above instead.
 async function buildReportResponse(req, report, stages) {
   const serialized = serializeReport(report, stages);
+  // UAT polish fix — "<EMPLOYEE CODE> - <NAME>" header format needs the
+  // employee's human-readable code (employees.employee_id, e.g.
+  // "ANXT2600150"), which exit_interview_reports never stores. One cheap
+  // lookup here means every caller (ExitInterviewModal's header, etc.)
+  // gets it without a separate fetch of its own. Survives the redaction
+  // functions below — they're delete-based, not an allowlist.
+  const empRow = await pool.query('SELECT employee_id AS code, first_name, last_name FROM employees WHERE id = $1', [report.employee_id]);
+  const emp = empRow.rows[0] || {};
+  serialized.employeeCode = emp.code || null;
+  serialized.employeeDisplayName = `${emp.first_name || ''} ${emp.last_name || ''}`.trim() || null;
   if (report.workflow_version === 2) {
     const role = await resolveV2ViewerRole(req.user, report, stages);
     // Sent back so the frontend can decide which single stage tab to show
@@ -906,8 +920,8 @@ router.get('/by-employee/:employeeId', async (req, res) => {
 router.get('/my-pending-tasks', async (req, res) => {
   try {
     const r = await pool.query(
-      `SELECT "reportId", "employeeId", "employeeFirstName", "employeeLastName", "stageKey", "pendingSince", "separationType" FROM (
-         SELECT r.id AS "reportId", r.employee_id AS "employeeId", e.first_name AS "employeeFirstName", e.last_name AS "employeeLastName",
+      `SELECT "reportId", "employeeId", "employeeCode", "employeeFirstName", "employeeLastName", "stageKey", "pendingSince", "separationType" FROM (
+         SELECT r.id AS "reportId", r.employee_id AS "employeeId", e.employee_id AS "employeeCode", e.first_name AS "employeeFirstName", e.last_name AS "employeeLastName",
                 sa.stage_key AS "stageKey", sa.unlocked_at AS "pendingSince", r.separation_type AS "separationType"
            FROM exit_interview_stage_approvals sa
            JOIN exit_interview_reports r ON r.id = sa.report_id
@@ -926,14 +940,14 @@ router.get('/my-pending-tasks', async (req, res) => {
             AND sa.stage_key IN ('reporting_authority', 'handover', 'tl_review', 'taking_over_associate', 'reporting_authority_review_v2', 'division_head_final')
             AND r.overall_status = 'in_progress'
          UNION ALL
-         SELECT r.id AS "reportId", r.employee_id AS "employeeId", e.first_name AS "employeeFirstName", e.last_name AS "employeeLastName",
+         SELECT r.id AS "reportId", r.employee_id AS "employeeId", e.employee_id AS "employeeCode", e.first_name AS "employeeFirstName", e.last_name AS "employeeLastName",
                 'no_dues' AS "stageKey", MIN(sa.unlocked_at) AS "pendingSince", r.separation_type AS "separationType"
            FROM exit_no_dues_item nd
            JOIN exit_interview_reports r ON r.id = nd.exit_process_id
            JOIN employees e ON e.id = r.employee_id
            JOIN exit_interview_stage_approvals sa ON sa.report_id = r.id AND sa.stage_key = 'no_dues'
           WHERE nd.assigned_approver_id = $1 AND nd.status = 'PENDING' AND r.overall_status = 'in_progress'
-          GROUP BY r.id, r.employee_id, e.first_name, e.last_name, r.separation_type
+          GROUP BY r.id, r.employee_id, e.employee_id, e.first_name, e.last_name, r.separation_type
          UNION ALL
          -- The exiting employee's own Handing-Over Associate sign-off (V9 —
          -- always first in SIGNOFF_ORDER, so if it's unsigned it's always
@@ -942,7 +956,7 @@ router.get('/my-pending-tasks', async (req, res) => {
          -- the Reporting Authority, never the employee, so this sign-off —
          -- the one thing on Handover that genuinely belongs to the exiting
          -- employee — never appeared in either branch above.
-         SELECT r.id AS "reportId", r.employee_id AS "employeeId", e.first_name AS "employeeFirstName", e.last_name AS "employeeLastName",
+         SELECT r.id AS "reportId", r.employee_id AS "employeeId", e.employee_id AS "employeeCode", e.first_name AS "employeeFirstName", e.last_name AS "employeeLastName",
                 'handover_signoff' AS "stageKey", sa.unlocked_at AS "pendingSince", r.separation_type AS "separationType"
            FROM exit_interview_reports r
            JOIN employees e ON e.id = r.employee_id
@@ -959,7 +973,7 @@ router.get('/my-pending-tasks', async (req, res) => {
          -- Over sign-off already being done (V9's fixed order: TAKING_OVER
          -- is 2nd) so this never shows up before it's actually this person's
          -- turn.
-         SELECT r.id AS "reportId", r.employee_id AS "employeeId", e.first_name AS "employeeFirstName", e.last_name AS "employeeLastName",
+         SELECT r.id AS "reportId", r.employee_id AS "employeeId", e.employee_id AS "employeeCode", e.first_name AS "employeeFirstName", e.last_name AS "employeeLastName",
                 'handover_takeover_signoff' AS "stageKey", sa.unlocked_at AS "pendingSince", r.separation_type AS "separationType"
            FROM exit_interview_reports r
            JOIN employees e ON e.id = r.employee_id
@@ -982,7 +996,7 @@ router.get('/my-pending-tasks', async (req, res) => {
     // gated on the first three sign-offs already being done.
     if (isHrOrSuperAdmin(req.user.role)) {
       const hr = await pool.query(
-        `SELECT r.id AS "reportId", r.employee_id AS "employeeId", e.first_name AS "employeeFirstName", e.last_name AS "employeeLastName",
+        `SELECT r.id AS "reportId", r.employee_id AS "employeeId", e.employee_id AS "employeeCode", e.first_name AS "employeeFirstName", e.last_name AS "employeeLastName",
                 'handover_hr_signoff' AS "stageKey", sa.unlocked_at AS "pendingSince", r.separation_type AS "separationType"
            FROM exit_interview_reports r
            JOIN employees e ON e.id = r.employee_id
@@ -1007,7 +1021,7 @@ router.get('/my-pending-tasks', async (req, res) => {
     // isHrOrHrHead, so this guard matches it exactly.
     if (isHrOrSuperAdmin(req.user.role) || isHrHead(req.user.role)) {
       const v2Hr = await pool.query(
-        `SELECT r.id AS "reportId", r.employee_id AS "employeeId", e.first_name AS "employeeFirstName", e.last_name AS "employeeLastName",
+        `SELECT r.id AS "reportId", r.employee_id AS "employeeId", e.employee_id AS "employeeCode", e.first_name AS "employeeFirstName", e.last_name AS "employeeLastName",
                 sa.stage_key AS "stageKey", sa.unlocked_at AS "pendingSince", r.separation_type AS "separationType"
            FROM exit_interview_reports r
            JOIN employees e ON e.id = r.employee_id
@@ -1025,7 +1039,7 @@ router.get('/my-pending-tasks', async (req, res) => {
     // covers it there).
     if (!isHrOrSuperAdmin(req.user.role) && !isHrHead(req.user.role) && await isItSupportMember(req.user._id)) {
       const v2It = await pool.query(
-        `SELECT r.id AS "reportId", r.employee_id AS "employeeId", e.first_name AS "employeeFirstName", e.last_name AS "employeeLastName",
+        `SELECT r.id AS "reportId", r.employee_id AS "employeeId", e.employee_id AS "employeeCode", e.first_name AS "employeeFirstName", e.last_name AS "employeeLastName",
                 sa.stage_key AS "stageKey", sa.unlocked_at AS "pendingSince", r.separation_type AS "separationType"
            FROM exit_interview_reports r
            JOIN employees e ON e.id = r.employee_id
@@ -1066,7 +1080,7 @@ router.get('/active-summary', async (req, res) => {
     const params = isHrLike ? [] : [uid];
     const scopeClause = isHrLike ? '' : 'AND (r.division_head_id = $1 OR r.employee_id = $1)';
     const r = await pool.query(
-      `SELECT r.id, r.employee_id AS "employeeId", e.first_name AS "employeeFirstName", e.last_name AS "employeeLastName",
+      `SELECT r.id, r.employee_id AS "employeeId", e.employee_id AS "employeeCode", e.first_name AS "employeeFirstName", e.last_name AS "employeeLastName",
               r.workflow_version AS "workflowVersion", r.final_relieving_date AS "finalRelievingDate",
               r.proposed_relieving_date AS "proposedRelievingDate"
          FROM exit_interview_reports r
@@ -1097,6 +1111,7 @@ router.get('/active-summary', async (req, res) => {
       return {
         reportId: row.id,
         employeeId: row.employeeId,
+        employeeCode: row.employeeCode,
         employeeName: `${row.employeeFirstName || ''} ${row.employeeLastName || ''}`.trim(),
         lastWorkingDay: row.finalRelievingDate || row.proposedRelievingDate || null,
         stagesApproved: approvedCount,
@@ -1105,6 +1120,27 @@ router.get('/active-summary', async (req, res) => {
       };
     });
     res.json({ success: true, data });
+  } catch (err) { handleErr(res, err); }
+});
+
+// GET /default-buh — UAT polish fix. Stage 1's BUH (Business Unit Head)
+// picker pre-selects whoever currently holds that role, resolved dynamically
+// (designation ILIKE '%Business Unit Head%', falling back to the
+// 'Business Operations' department) so this works on any database without a
+// hardcoded employee id — dev and live can each have a different person in
+// the role. The picker itself stays a normal dropdown; this only supplies
+// the starting value. Registered before the '/:reportId' wildcard below.
+router.get('/default-buh', async (req, res) => {
+  try {
+    const r = await pool.query(
+      `SELECT id, first_name AS "firstName", last_name AS "lastName" FROM employees
+        WHERE COALESCE(status, 'active') = 'active' AND (
+          designation ILIKE '%Business Unit Head%' OR department ILIKE '%Business Operations%'
+        )
+        ORDER BY (designation ILIKE '%Business Unit Head%') DESC, created_at ASC
+        LIMIT 1`
+    );
+    res.json({ success: true, data: r.rows[0] || null });
   } catch (err) { handleErr(res, err); }
 });
 
@@ -1347,11 +1383,11 @@ router.post('/', requireHrOrHrHead, async (req, res) => {
     if (resolvedDivisionHeadId && String(resolvedDivisionHeadId) !== String(resolvedReportingAuthorityId)) {
       await createNotification(
         resolvedDivisionHeadId, 'alert', 'Exit Interview started',
-        `${employee.first_name} ${employee.last_name}'s exit process has started. You are the Division Head on this exit.`,
+        `${employee.first_name} ${employee.last_name}'s exit process has started. You are the BUH on this exit.`,
         '/?section=exit'
       );
       notifyEmail(resolvedDivisionHeadId, 'Exit process started in your division',
-        `${employee.first_name} ${employee.last_name}'s exit process has started. You are the Division Head on this exit and will have the Final Approval once every earlier stage is complete.`);
+        `${employee.first_name} ${employee.last_name}'s exit process has started. You are the BUH on this exit and will have the Final Approval once every earlier stage is complete.`);
     }
 
     const stages = await loadStages(report.id);
@@ -2009,12 +2045,22 @@ async function missingFieldsForStage(stageKey, report) {
         || (it.status === 'RECOVERY_REQUIRED' && Number(it.amount) > 0);
       if (!ok) missing.push(`"${it.particular}" must be Cleared, Not Applicable, or Recovery Required with an amount`);
     }
-    const hItems = await pool.query('SELECT category, status FROM exit_handover_item WHERE exit_process_id = $1', [report.id]);
+    // UAT fix — only Hardware and Software are mandatory on the Handover
+    // checklist (DONE + non-empty Details; Not Applicable does not bypass
+    // them). The other 9 categories are informational only and never block
+    // Stage 6, however they're left (PENDING included).
+    const hItems = await pool.query('SELECT category, status, details FROM exit_handover_item WHERE exit_process_id = $1', [report.id]);
     for (const it of hItems.rows) {
-      if (it.status !== 'DONE' && it.status !== 'NOT_APPLICABLE') missing.push(`"${it.category.replace(/_/g, ' ')}" must be Done or Not Applicable`);
+      if (!HANDOVER_MANDATORY_CATEGORIES_V2.has(it.category)) continue;
+      if (it.status !== 'DONE' || !String(it.details || '').trim()) {
+        missing.push(`"${it.category.replace(/_/g, ' ')}" must be Done with Details filled in`);
+      }
     }
-    const atRows = await pool.query('SELECT access_type, is_done FROM exit_access_transfer WHERE exit_process_id = $1', [report.id]);
+    // UAT fix — NC Server Details may be marked Not Applicable instead of
+    // Done; the other two access-transfer items are unchanged.
+    const atRows = await pool.query('SELECT access_type, is_done, is_not_applicable FROM exit_access_transfer WHERE exit_process_id = $1', [report.id]);
     for (const row of atRows.rows) {
+      if (row.access_type === 'NC_SERVER_DETAILS' && row.is_not_applicable) continue;
       if (!row.is_done) missing.push(`"${row.access_type.replace(/_/g, ' ')}" access transfer must be marked done`);
     }
   } else if (stageKey === 'hr_approval') {
@@ -2680,6 +2726,23 @@ router.post('/:reportId/survey/submit', async (req, res) => {
     if ((primaryReason === 'OTHER' || secondary.includes('OTHER')) && !reasonOtherText) {
       fieldErrors.push({ name: 'reasonOtherText', error: 'required when a reason is OTHER' });
     }
+    // UAT fix — every Stage 2 decision/feedback question is mandatory for
+    // v2 (v1 keeps all of these optional, exactly as before).
+    if (isV2) {
+      if (!destinationType) fieldErrors.push({ name: 'destinationType', error: 'required' });
+      if (!consideredLeavingSince) fieldErrors.push({ name: 'consideredLeavingSince', error: 'required' });
+      if (!String(couldHaveRetainedText || '').trim()) fieldErrors.push({ name: 'couldHaveRetainedText', error: 'required' });
+      if (!wouldReconsider) fieldErrors.push({ name: 'wouldReconsider', error: 'required' });
+      if (!wouldRecommendServices) fieldErrors.push({ name: 'wouldRecommendServices', error: 'required' });
+      for (const [field, value] of [
+        ['complaintThemeText', complaintThemeText], ['policyImprovementText', policyImprovementText],
+        ['roleModelText', roleModelText], ['likedMostText', likedMostText],
+        ['changeFirstText', changeFirstText], ['otherRemarksText', otherRemarksText],
+      ]) {
+        if (!String(value || '').trim()) fieldErrors.push({ name: field, error: 'required' });
+      }
+      if (!String(employeeSignatureName || '').trim()) fieldErrors.push({ name: 'employeeSignatureName', error: 'required' });
+    }
     // v2 drops the COMPENSATION_HR survey section entirely (replaced by
     // Project Summary in Stages 2/3/5) — excluded from both the completeness
     // count and the config list a v2 report's own GET /exit-config/survey-
@@ -2694,9 +2757,13 @@ router.post('/:reportId/survey/submit', async (req, res) => {
       [report.id]
     );
     const activeCount = await pool.query(`SELECT COUNT(*)::int AS n FROM exit_survey_question q WHERE q.is_active = true ${categoryFilter}`);
-    const incomplete = answersCheck.rows.some(r => r.rating == null && !r.not_applicable);
+    // UAT fix — v2 drops N/A as an escape hatch on the 1-5 ratings; every
+    // active question needs an actual rating. v1 keeps the N/A allowance.
+    const incomplete = isV2
+      ? answersCheck.rows.some(r => r.rating == null)
+      : answersCheck.rows.some(r => r.rating == null && !r.not_applicable);
     if (answersCheck.rows.length < activeCount.rows[0].n || incomplete) {
-      fieldErrors.push({ name: 'answers', error: 'all questions must be answered or marked N/A' });
+      fieldErrors.push({ name: 'answers', error: isV2 ? 'every question must have a 1-5 rating' : 'all questions must be answered or marked N/A' });
     }
     if (fieldErrors.length) {
       return res.status(400).json({ success: false, code: 'EXIT_SURVEY_INCOMPLETE', message: 'The exit interview is not yet complete.', fields: fieldErrors });
@@ -2911,7 +2978,7 @@ router.get('/:reportId/handover-items', async (req, res) => {
     const [items, projects, accessTransfers, signoffs] = await Promise.all([
       pool.query(`SELECT id AS "_id", category, details, status, remarks, taken_over_by AS "takenOverBy", updated_at AS "updatedAt" FROM exit_handover_item WHERE exit_process_id = $1 ORDER BY category`, [report.id]),
       pool.query(`SELECT id AS "_id", project_name AS "projectName", planned_progress_pct AS "plannedProgressPct", actual_progress_pct AS "actualProgressPct", handed_over_to AS "handedOverTo", status, remarks FROM exit_handover_project WHERE exit_process_id = $1 ORDER BY created_at`, [report.id]),
-      pool.query(`SELECT id AS "_id", access_type AS "accessType", system_name AS "systemName", new_owner_id AS "newOwnerId", is_done AS "isDone", done_by AS "doneBy", done_at AS "doneAt" FROM exit_access_transfer WHERE exit_process_id = $1 ORDER BY access_type`, [report.id]),
+      pool.query(`SELECT id AS "_id", access_type AS "accessType", system_name AS "systemName", new_owner_id AS "newOwnerId", is_done AS "isDone", is_not_applicable AS "isNotApplicable", done_by AS "doneBy", done_at AS "doneAt" FROM exit_access_transfer WHERE exit_process_id = $1 ORDER BY access_type`, [report.id]),
       pool.query(`SELECT id AS "_id", signoff_role AS "signoffRole", signed_by AS "signedBy", confirmation_text AS "confirmationText", signed_at AS "signedAt" FROM exit_handover_signoff WHERE exit_process_id = $1`, [report.id]),
     ]);
     const order = SIGNOFF_ORDER;
@@ -2939,6 +3006,13 @@ router.put('/:reportId/handover-items/:itemId', async (req, res) => {
     const effectiveDetails = details !== undefined ? details : row.details;
     if (status === 'DONE' && HANDOVER_CATEGORIES_NEEDING_DETAILS.has(row.category) && !effectiveDetails) {
       return res.status(400).json({ success: false, message: 'Details (asset tag or licence) are required to mark this item Done.' });
+    }
+    // UAT fix — Hardware and Software can't be bypassed with Not Applicable
+    // for v2 (they're the only 2 of the 11 checklist items Stage 6 actually
+    // requires; v1's own use of HANDOVER_CATEGORIES_NEEDING_DETAILS is
+    // unchanged — this extra restriction is v2-only).
+    if (isV2 && status === 'NOT_APPLICABLE' && HANDOVER_MANDATORY_CATEGORIES_V2.has(row.category)) {
+      return res.status(400).json({ success: false, message: 'This item must be marked Done with Details — Not Applicable is not allowed here.' });
     }
     const r = await pool.query(
       `UPDATE exit_handover_item SET status = COALESCE($1,status), details = COALESCE($2,details), remarks = COALESCE($3,remarks), taken_over_by = COALESCE($4,taken_over_by), updated_at = NOW()
@@ -3165,7 +3239,7 @@ router.get('/:reportId/final-summary', async (req, res) => {
       pool.query(`SELECT project_name AS "projectName", special_interest AS "specialInterest", remarks FROM exit_project_summary WHERE exit_process_id = $1 AND perspective = 'EMPLOYEE_TL' ORDER BY display_order`, [report.id]),
       pool.query(`SELECT project_name AS "projectName", special_interest AS "specialInterest", remarks FROM exit_project_summary WHERE exit_process_id = $1 AND perspective = 'RA' ORDER BY display_order`, [report.id]),
       pool.query(`SELECT category, status, details, remarks FROM exit_handover_item WHERE exit_process_id = $1 ORDER BY category`, [report.id]),
-      pool.query(`SELECT access_type AS "accessType", system_name AS "systemName", is_done AS "isDone" FROM exit_access_transfer WHERE exit_process_id = $1 ORDER BY access_type`, [report.id]),
+      pool.query(`SELECT access_type AS "accessType", system_name AS "systemName", is_done AS "isDone", is_not_applicable AS "isNotApplicable" FROM exit_access_transfer WHERE exit_process_id = $1 ORDER BY access_type`, [report.id]),
       pool.query(`SELECT particular, status, amount, remarks FROM exit_no_dues_item WHERE exit_process_id = $1 ORDER BY sl_no`, [report.id]),
       pool.query(`SELECT benefit_key AS "benefitKey", status FROM exit_benefit_closure WHERE exit_process_id = $1 ORDER BY benefit_key`, [report.id]),
       pool.query(`SELECT doc_type AS "docType", status FROM exit_document_requirement WHERE exit_process_id = $1 ORDER BY doc_type`, [report.id]),
@@ -3233,25 +3307,33 @@ router.put('/:reportId/access-transfers/:id', async (req, res) => {
     if (!existing.rows.length) return res.status(404).json({ success: false, message: 'Access transfer row not found' });
     const row = existing.rows[0];
 
-    const { systemName, newOwnerId, isDone } = req.body;
+    const { systemName, newOwnerId, isDone, isNotApplicable } = req.body;
     const effectiveOwner = newOwnerId !== undefined ? newOwnerId : row.new_owner_id;
     // Refinement 2 — v2's 3 new access-transfer fields don't require a new
     // owner before marking Done (HR/IT Support fill details and mark Done
     // directly); v1's "new owner required" rule (V8) stays enforced for v1
     // reports' own 6 fields.
     if (!isV2 && isDone === true && !effectiveOwner) return res.status(400).json({ success: false, message: 'A new owner is required before marking this done.' });
+    // UAT fix — Not Applicable is only meaningful for NC Server Details
+    // (some exits genuinely have no NC server to hand over); the other two
+    // v2 access-transfer types, and every v1 one, keep the existing
+    // Done-only completion rule.
+    if (isNotApplicable === true && row.access_type !== 'NC_SERVER_DETAILS') {
+      return res.status(400).json({ success: false, message: 'Not Applicable is only available for NC Server Details.' });
+    }
 
     const r = await pool.query(
       `UPDATE exit_access_transfer SET
          system_name = COALESCE($1, system_name), new_owner_id = COALESCE($2, new_owner_id),
          is_done = COALESCE($3, is_done),
+         is_not_applicable = COALESCE($6, is_not_applicable),
          done_by = CASE WHEN $3 = true THEN $4 ELSE done_by END,
          done_at = CASE WHEN $3 = true THEN NOW() ELSE done_at END,
          updated_at = NOW()
-       WHERE id = $5 RETURNING *`,
-      [systemName ?? null, newOwnerId || null, isDone === undefined ? null : isDone, req.user._id, req.params.id]
+       WHERE id = $5 RETURNING id, access_type AS "accessType", system_name AS "systemName", new_owner_id AS "newOwnerId", is_done AS "isDone", is_not_applicable AS "isNotApplicable", done_by AS "doneBy", done_at AS "doneAt"`,
+      [systemName ?? null, newOwnerId || null, isDone === undefined ? null : isDone, req.user._id, req.params.id, isNotApplicable === undefined ? null : isNotApplicable]
     );
-    await logAudit(req, { action: 'EXIT_ACCESS_TRANSFER_UPDATE', resource: 'ExitAccessTransfer', resourceId: req.params.id, changes: { summary: `${row.access_type} -> isDone=${r.rows[0].is_done}`, fields: [] } });
+    await logAudit(req, { action: 'EXIT_ACCESS_TRANSFER_UPDATE', resource: 'ExitAccessTransfer', resourceId: req.params.id, changes: { summary: `${row.access_type} -> isDone=${r.rows[0].isDone}`, fields: [] } });
     res.json({ success: true, data: r.rows[0] });
   } catch (err) { handleErr(res, err); }
 });

@@ -181,6 +181,7 @@ const ORDER = [
   'migrate_exit_interview_v7.js',        // 8-stage restructuring — workflow_version, tl_id, taking_over_associate_id, original_certificates_returned, exit_project_summary, exit_benefit_closure (additive, v1 reports untouched)
   'migrate_exit_interview_v8.js',        // UAT fixes — separate TL vs Reporting Authority rating/rehire/project-summary data (tl_performance_rating etc., exit_project_summary.perspective)
   'migrate_exit_interview_v9.js',        // UAT data cleanup, v2-only — drop the 4 excluded No-Dues items from pre-existing v2 reports, rename their FORM_16 doc requirement to PAYSLIP
+  'migrate_exit_interview_v10.js',       // UAT polish fix — exit_access_transfer.is_not_applicable (NC Server Details can be marked N/A)
 
   'migrate_indexes.js',                  // perf indexes — run last
 ];

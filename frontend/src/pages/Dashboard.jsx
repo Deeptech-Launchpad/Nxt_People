@@ -562,7 +562,7 @@ export default function Dashboard() {
     // 8-stage restructuring (v2) — real stage keys, no synthetic mapping needed.
     tl_review: 'TL Review', taking_over_associate: 'Taking-Over Associate',
     reporting_authority_review_v2: 'Reporting Authority Review', handover_v2: 'Handover',
-    hr_approval: 'HR Approval', division_head_final: 'Division Head / Final Approval',
+    hr_approval: 'HR Approval', division_head_final: 'BUH / Final Approval',
   };
   const HANDOVER_SUBTASK_KEYS = ['handover_signoff', 'handover_takeover_signoff', 'handover_hr_signoff'];
   // None of the three handover_*_signoff keys is a real stage key — they're
@@ -1464,7 +1464,9 @@ export default function Dashboard() {
                         {approverExitTasks.map(t => (
                           <div key={`${t.reportId}-${t.stageKey}`} className="flex items-center justify-between gap-4 px-4 py-3">
                             <div className="min-w-0">
-                              <p className="text-[13.5px] font-semibold text-slate-800">{t.employeeFirstName} {t.employeeLastName}</p>
+                              <p className="text-[13.5px] font-semibold text-slate-800">
+                                {t.employeeCode ? `${t.employeeCode} - ${t.employeeFirstName} ${t.employeeLastName}` : `${t.employeeFirstName} ${t.employeeLastName}`}
+                              </p>
                               <p className="text-[12.5px] text-slate-500 mt-0.5">
                                 {EXIT_APPROVER_STAGE_LABELS[t.stageKey] || t.stageKey}
                                 {t.pendingSince && <> · Pending since {new Date(t.pendingSince).toLocaleDateString('en-GB')}</>}
@@ -1498,7 +1500,7 @@ export default function Dashboard() {
                           <div key={s.reportId} className="flex items-center justify-between gap-4 px-4 py-3">
                             <div className="min-w-0">
                               <p className="text-[13.5px] font-semibold text-slate-800">
-                                {s.employeeName} <span className="text-slate-400 font-normal">#{s.reportId.slice(0, 8)}</span>
+                                {s.employeeCode ? `${s.employeeCode} - ${s.employeeName}` : s.employeeName}
                               </p>
                               <p className="text-[12.5px] text-slate-500 mt-0.5">
                                 {s.lastWorkingDay && <>Last working day {new Date(s.lastWorkingDay).toLocaleDateString('en-GB')} · </>}
