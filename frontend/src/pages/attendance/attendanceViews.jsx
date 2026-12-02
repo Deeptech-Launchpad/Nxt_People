@@ -54,15 +54,25 @@ export const STATUS_PILL = {
  * separate "Late" colour competing with it. */
 const pillKeyFor = (status) => (status === 'late' ? 'present' : status);
 
-/* Shared by the Timeline and List views below -- whether this day's Absent
- * (literal or implied by an empty row) should give way to its leave or
- * permission entry instead. Present/Late/Half-day are never affected: this
- * only ever fires when the day's own attendance signal would otherwise read
- * as Absent, same rule LeaveCalendar.jsx (My Space -> Calendar) and the
- * Calendar view below already use. */
+/* Shared by the Timeline, List and Calendar views below -- whether this
+ * day's own attendance-derived display should give way to its specific
+ * leave/permission entry instead. Present/Late/Half-day are never affected.
+ *
+ * Covers two attendance.status values, not only 'absent': a day with no
+ * punch and no attendance row at all defaults to 'absent' here, same as
+ * before -- but a day a backfill (see backfillMissingLeaveDays in
+ * backend/utils/attendanceReprocess.js) already turned into an attendance
+ * row reads 'leave', not 'absent'. That backfill only ever writes the
+ * generic status classifyDay() can produce -- it has no notion of Casual vs
+ * Sick vs LOP -- so leaving 'leave' out of this check meant a day already
+ * backfilled fell through to the generic "On Leave" pill (or, on Timeline,
+ * the blank punch-free bar) instead of ever reaching the specific label
+ * below, while the exact same leave on a day with no backfilled row yet
+ * (status defaults to 'absent') showed correctly. Both are "no real work
+ * happened this day" states, so both give way to the specific entry. */
 function leaveSuppressesAbsent(day) {
   const status = day?.record?.status || 'absent';
-  return status === 'absent' && !!(day?.leave || day?.permission || day?.halfDayLeave);
+  return (status === 'absent' || status === 'leave') && !!(day?.leave || day?.permission || day?.halfDayLeave);
 }
 
 // "09:30:00" -> 570. Permission's start_time/end_time are plain TIME
@@ -573,11 +583,14 @@ export function AttendanceCalendarMonth({ year, month, days, onDayClick, title }
           } else if (d?.record) {
             const isAbsent = d.record.status === 'absent';
             // A leave or permission entry means the day is accounted for --
-            // it must not sit next to an Absent pill on the same cell, same
-            // rule LeaveCalendar.jsx (My Space -> Calendar) already applies.
+            // it must not sit next to an Absent (or generic "On Leave")
+            // pill on the same cell, same rule leaveSuppressesAbsent above
+            // applies to Timeline/List -- shared here rather than a second,
+            // narrower copy that only covered 'absent' and missed a day a
+            // backfill had already turned into a generic 'leave' row.
             // Present/Late/Half-day are unaffected: they still show exactly
             // as before, leave/permission or not.
-            if (!(isAbsent && (d.leave || d.permission || d.halfDayLeave))) {
+            if (!leaveSuppressesAbsent(d)) {
               const isLate = d.record.status === 'late';
               const label = STATUS_PILL[pillKeyFor(d.record.status)]?.label || d.record.status;
               statusPill = (
