@@ -176,6 +176,62 @@ function buildDays(period, rows, calendar) {
   return out;
 }
 
+/* Same per-day leave/permission/half-day-leave expansion MyAttendance.jsx
+ * (My Attendance -> self) already does from /leaves/my -- reproduced here
+ * against /leaves?employeeId=, the admin/manager-scoped equivalent, so a
+ * reportee's Timeline/List/Calendar show "Casual Leave"/"LOP"/"Permission"
+ * the same way their own My Attendance does instead of falling back to a
+ * blank/Absent day. Kept as its own copy rather than importing
+ * MyAttendance.jsx's (self-view, no employeeId notion) -- this way a change
+ * here can never alter the already-correct self view's behavior. */
+const HALF_DAY_LEAVE_MINUTES = { first_half: 4 * 60, second_half: 4 * 60 + 30 };
+const LEAVE_TYPE_LABELS = {
+  casual: 'Casual Leave',
+  comp_off: 'Compensatory Off',
+  unpaid: 'Leave Without Pay',
+};
+function minutesOfTimeStr(t) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(t || ''));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+function buildLeaveEventsByDate(leaveRows, { shiftStartMinutes, shiftEndMinutes, weekendShape }) {
+  const isWeekendDate = (d) => weekendShape.get(toYmd(d))?.kind === 'weekend';
+  const leaveMap = {};
+  (leaveRows || []).forEach(l => {
+    if (l.leaveType === 'permission') {
+      const ds = (l.startDate || '').slice(0, 10);
+      if (!ds) return;
+      if (!leaveMap[ds]) leaveMap[ds] = {};
+      leaveMap[ds].permission = { text: 'Permission', startTime: l.startTime || null, endTime: l.endTime || null };
+      return;
+    }
+    if (l.isHalfDay) {
+      const ds = (l.startDate || '').slice(0, 10);
+      if (!ds) return;
+      if (!leaveMap[ds]) leaveMap[ds] = {};
+      let interval = null;
+      if (l.halfDayType === 'first_half' || l.halfDayType === 'second_half') {
+        const dur = HALF_DAY_LEAVE_MINUTES[l.halfDayType];
+        interval = l.halfDayType === 'first_half'
+          ? { startMinutes: shiftStartMinutes, endMinutes: shiftStartMinutes + dur }
+          : { startMinutes: shiftEndMinutes - dur, endMinutes: shiftEndMinutes };
+      }
+      leaveMap[ds].halfDayLeave = { label: 'Half Day Leave', halfDayType: l.halfDayType || null, interval };
+      return;
+    }
+    const start = new Date((l.startDate || '').slice(0, 10) + 'T00:00:00');
+    const end = new Date((l.endDate || '').slice(0, 10) + 'T00:00:00');
+    if (!isFinite(start) || !isFinite(end)) return;
+    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+      if (isWeekendDate(d)) continue; // a multi-day leave doesn't consume weekend days
+      const ds = toYmd(d);
+      if (!leaveMap[ds]) leaveMap[ds] = {};
+      leaveMap[ds].leave = { type: l.leaveType, label: LEAVE_TYPE_LABELS[l.leaveType] || l.leaveType || 'Leave' };
+    }
+  });
+  return leaveMap;
+}
+
 /* The hours a day is worth right now. A day still open counts the stretch
  * being worked, which is why a person who checked in this morning no longer
  * reads 00:00 while they are sitting at their desk. */
@@ -348,6 +404,7 @@ function AttendanceSummaryTab({ employee, onGoTo, canManage = true }) {
   const [anchor, setAnchor] = useState(() => new Date());
   const [rows, setRows] = useState(null);
   const [calendar, setCalendar] = useState([]);
+  const [leaveEventsByDate, setLeaveEventsByDate] = useState({});
   const [view, setView] = useState('timeline');
   const [request, setRequest] = useState(null);   // { type: 'regularization' | 'onduty', date }
   const [showAudit, setShowAudit] = useState(false);
@@ -369,8 +426,24 @@ function AttendanceSummaryTab({ employee, onGoTo, canManage = true }) {
       return api.get(`/attendance/my?month=${m}&year=${y}&employeeId=${employee._id}`);
     }))
       .then(res => {
+        const cal = res.flatMap(r => r.data.calendar || []);
         setRows(res.flatMap(r => r.data.data || []));
-        setCalendar(res.flatMap(r => r.data.calendar || []));
+        setCalendar(cal);
+
+        /* Same source MyAttendance.jsx reads for the self view (just scoped
+         * to this employee instead of the caller) -- /leaves already accepts
+         * employeeId and is scoped by reportsScope, the same guard the rest
+         * of this screen relies on, so a manager still only ever sees a
+         * direct report's leave here. Chained off the attendance fetch so
+         * the weekend shape it builds from is this period's, not a stale
+         * one left over from whichever period was showing before. */
+        return api.get(`/leaves?employeeId=${employee._id}&status=approved&startDate=${period.start}&endDate=${period.end}&limit=500`)
+          .then(r => setLeaveEventsByDate(buildLeaveEventsByDate(r.data?.data || [], {
+            shiftStartMinutes: minutesOfTimeStr(employee.shift?.startTime) ?? minutesOfTimeStr('09:30'),
+            shiftEndMinutes: minutesOfTimeStr(employee.shift?.endTime) ?? minutesOfTimeStr('18:00'),
+            weekendShape: new Map(cal.map(c => [c.date, c])),
+          })))
+          .catch(() => setLeaveEventsByDate({}));
       })
       .catch(err => { toast.error(err.response?.data?.message || 'Could not load attendance'); setRows([]); setCalendar([]); });
   }, [employee._id, period.start, period.end, period.month, period.year, reload]);
@@ -382,24 +455,30 @@ function AttendanceSummaryTab({ employee, onGoTo, canManage = true }) {
    * for its own week, so a reportee's timeline, list and calendar are pixel
    * for pixel what they would see of themselves. */
   const todayYmd = toYmd(new Date());
-  const sharedDays = useMemo(() => days.map(d => ({
-    date: d.date,
-    isToday: d.date === todayYmd,
-    isFuture: d.isFuture,
-    isLoaded: true,
-    off: d.kind === 'holiday' ? { kind: 'holiday', label: d.holidayName || 'Holiday' }
-       : d.kind === 'weekend' ? { kind: 'weekend', label: 'Weekend' }
-       : null,
-    record: d.att ? {
-      checkIn: d.att.checkIn, checkOut: d.att.checkOut, sessions: d.att.sessions,
-      workingHours: d.att.workingHours, lateMinutes: d.att.lateMinutes,
-      sessionStartedAt: d.att.sessionStartedAt, status: d.att.status,
-      checkInLocation: d.att.checkInLocation, checkOutLocation: d.att.checkOutLocation,
-      checkInLat: d.att.checkInLat, checkInLng: d.att.checkInLng,
-      checkOutLat: d.att.checkOutLat, checkOutLng: d.att.checkOutLng,
-      source: d.att.source,
-    } : null,
-  })), [days, todayYmd]);
+  const sharedDays = useMemo(() => days.map(d => {
+    const leaveEvents = leaveEventsByDate[d.date] || null;
+    return {
+      date: d.date,
+      isToday: d.date === todayYmd,
+      isFuture: d.isFuture,
+      isLoaded: true,
+      off: d.kind === 'holiday' ? { kind: 'holiday', label: d.holidayName || 'Holiday' }
+         : d.kind === 'weekend' ? { kind: 'weekend', label: 'Weekend' }
+         : null,
+      leave: leaveEvents?.leave || null,
+      permission: leaveEvents?.permission || null,
+      halfDayLeave: leaveEvents?.halfDayLeave || null,
+      record: d.att ? {
+        checkIn: d.att.checkIn, checkOut: d.att.checkOut, sessions: d.att.sessions,
+        workingHours: d.att.workingHours, lateMinutes: d.att.lateMinutes,
+        sessionStartedAt: d.att.sessionStartedAt, status: d.att.status,
+        checkInLocation: d.att.checkInLocation, checkOutLocation: d.att.checkOutLocation,
+        checkInLat: d.att.checkInLat, checkInLng: d.att.checkInLng,
+        checkOutLat: d.att.checkOutLat, checkOutLng: d.att.checkOutLng,
+        source: d.att.source,
+      } : null,
+    };
+  }), [days, todayYmd, leaveEventsByDate]);
 
   const [rowRequest, setRowRequest] = useState(null); // { date, buttonRect } -- the hover Add Request popup
 

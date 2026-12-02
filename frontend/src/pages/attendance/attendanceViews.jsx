@@ -471,7 +471,7 @@ export function AttendanceListTable({ days, timeFormat, sortId, onRowClick, onQu
                 <td className="px-5 py-3">
                   {d.off
                     ? (<div><StatusPill status={d.off.kind} />{d.off.kind === 'holiday' && d.off.label !== 'Holiday' && <div className="text-[12px] text-slate-500 mt-0.5">{d.off.label}</div>}</div>)
-                    : (d.isFuture || !d.isLoaded)
+                    : ((d.isFuture && !(d.leave || d.permission || d.halfDayLeave)) || !d.isLoaded)
                       ? <span className="text-slate-400 text-[13px]">—</span>
                       : (
                         <div className="flex flex-col items-start gap-1">
