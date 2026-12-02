@@ -54,7 +54,7 @@ function minutesOfTimeStr(t) {
 
 const LEAVE_TYPE_LABELS = {
   casual: 'Casual Leave',
-  comp_off: 'Compensatory Off',
+  compoff: 'Compensatory Off',
   unpaid: 'Leave Without Pay',
 };
 

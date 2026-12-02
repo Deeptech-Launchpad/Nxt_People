@@ -187,7 +187,7 @@ function buildDays(period, rows, calendar) {
 const HALF_DAY_LEAVE_MINUTES = { first_half: 4 * 60, second_half: 4 * 60 + 30 };
 const LEAVE_TYPE_LABELS = {
   casual: 'Casual Leave',
-  comp_off: 'Compensatory Off',
+  compoff: 'Compensatory Off',
   unpaid: 'Leave Without Pay',
 };
 function minutesOfTimeStr(t) {

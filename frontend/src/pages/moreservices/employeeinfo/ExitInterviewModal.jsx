@@ -362,7 +362,7 @@ export default function ExitInterviewModal({ employeeId, employeeName, onClose, 
     try {
       const r = await api.post(`/exit-interview/${report._id}/stage/${stageKey}/approve`);
       setReport(r.data.data);
-      toast.success(`${STAGE_LABELS[stageKey]} approved`);
+      toast.success(`${STAGE_LABELS_V2[stageKey] || STAGE_LABELS[stageKey] || stageKey} approved`);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not approve this stage');
     }

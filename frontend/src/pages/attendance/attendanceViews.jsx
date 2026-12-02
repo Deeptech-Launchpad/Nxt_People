@@ -56,23 +56,53 @@ const pillKeyFor = (status) => (status === 'late' ? 'present' : status);
 
 /* Shared by the Timeline, List and Calendar views below -- whether this
  * day's own attendance-derived display should give way to its specific
- * leave/permission entry instead. Present/Late/Half-day are never affected.
+ * leave/permission entry instead.
  *
- * Covers two attendance.status values, not only 'absent': a day with no
- * punch and no attendance row at all defaults to 'absent' here, same as
- * before -- but a day a backfill (see backfillMissingLeaveDays in
- * backend/utils/attendanceReprocess.js) already turned into an attendance
- * row reads 'leave', not 'absent'. That backfill only ever writes the
- * generic status classifyDay() can produce -- it has no notion of Casual vs
- * Sick vs LOP -- so leaving 'leave' out of this check meant a day already
- * backfilled fell through to the generic "On Leave" pill (or, on Timeline,
- * the blank punch-free bar) instead of ever reaching the specific label
- * below, while the exact same leave on a day with no backfilled row yet
- * (status defaults to 'absent') showed correctly. Both are "no real work
- * happened this day" states, so both give way to the specific entry. */
+ * Keyed on whether there was a real punch, NOT on attendance.status. A
+ * status string is not reliable ground truth here: a historical data
+ * migration, a bulk attendance import with a check-in but no check-out
+ * (backend/utils/attendanceImportClassify.js), or an approved "forgot to
+ * check out" regularization (backend/routes/regularizations.js) can all
+ * write status='present'/'late' with a working_hours of 0 and NO actual
+ * check_in -- none of those call classifyDay()/consult the day's approved
+ * leave, so a leave-covered day can carry a status that looks like a normal
+ * attendance verdict while having no real punch behind it. Gating on status
+ * alone (as an earlier version of this function did, covering only
+ * 'absent'/'leave') meant such a day fell through to the generic status
+ * pill -- or on Timeline, the blank punch-free bar -- instead of ever
+ * reaching the specific leave label below.
+ *
+ * The one case this must never suppress: a real punch. Someone who actually
+ * worked through an approved leave is correctly 'present' by classifyDay()
+ * ("Zoho reads such a day as Present" -- see backend/utils/attendanceRule.js),
+ * and that must keep showing, leave or not. */
 function leaveSuppressesAbsent(day) {
-  const status = day?.record?.status || 'absent';
-  return (status === 'absent' || status === 'leave') && !!(day?.leave || day?.permission || day?.halfDayLeave);
+  if (!(day?.leave || day?.permission || day?.halfDayLeave)) return false;
+  const hasPunch = !!(day?.record?.checkIn || day?.record?.sessions?.length);
+  return !hasPunch;
+}
+
+/* A past working day nobody punched and nothing excuses (no leave, no
+ * permission, no half-day leave, not on duty, not a day off) -- List and
+ * Calendar already say so plainly ("Absent", in STATUS_PILL's/Calendar's own
+ * rose styling); Timeline alone drew it as an unlabelled dashed placeholder
+ * bar with "00:00 / Hrs worked" underneath, indistinguishable from "we have
+ * no data for this day yet". This is the one signal Timeline was missing to
+ * say the same thing the other two views already do.
+ *
+ * Also keyed on punch presence rather than status, for the same reason as
+ * leaveSuppressesAbsent above -- a day with no real punch and nothing on
+ * record to explain it reads as Absent regardless of whatever (possibly
+ * stale/import-written) status string the row happens to carry. On Duty is
+ * the one legitimate status with no punch that is NOT absence -- explicitly
+ * excluded. Genuinely worked days (present/late/half-day) always have a
+ * real punch, so they are unaffected either way. */
+function isTrueAbsent(day) {
+  if (day.off || day.isFuture || !day.isLoaded) return false;
+  if (day?.leave || day?.permission || day?.halfDayLeave) return false;
+  if (day?.record?.status === 'on_duty') return false;
+  const hasPunch = !!(day?.record?.checkIn || day?.record?.sessions?.length);
+  return !hasPunch;
 }
 
 // "09:30:00" -> 570. Permission's start_time/end_time are plain TIME
@@ -324,6 +354,7 @@ export function AttendanceTimelineList({ days, timeFormat, onAddRequest, onRowCl
               <span className="text-[14px] text-slate-700 font-medium">
                 {checkInStr || (day.off ? <span className="text-slate-300 text-[13px]">{day.off.label}</span>
                   : (leaveSuppressesAbsent(day) && day.leave) ? <span className="text-orange-600 text-[13px] font-semibold">{day.leave.label}</span>
+                  : isTrueAbsent(day) ? <span className="text-rose-600 text-[13px] font-semibold">Absent</span>
                   : '')}
               </span>
               {day.record?.lateMinutes > 0 && (
@@ -357,11 +388,20 @@ export function AttendanceTimelineList({ days, timeFormat, onAddRequest, onRowCl
                     {day.leave.label}
                   </div>
                 </div>
+              ) : isTrueAbsent(day) ? (
+                <div className="flex-1 flex items-center relative h-6">
+                  <div className="absolute left-[3%] right-[3%] h-[2px] bg-rose-300" style={{ top: '50%', transform: 'translateY(-50%)' }} />
+                  <div className="absolute left-[3%] w-2.5 h-2.5 rounded-full bg-rose-300" style={{ top: '50%', transform: 'translate(-50%,-50%)' }} />
+                  <div className="absolute right-[3%] w-2.5 h-2.5 rounded-full bg-rose-300" style={{ top: '50%', transform: 'translate(50%,-50%)' }} />
+                  <div className="absolute left-1/2 -translate-x-1/2 border rounded px-2 py-0.5 text-[12px] font-semibold z-10 bg-rose-50 border-rose-200 text-rose-700">
+                    Absent
+                  </div>
+                </div>
               ) : <TimelineRowBar day={day} timeFormat={timeFormat} />}
             </div>
 
             <div className="w-[100px] flex-shrink-0 text-right">
-              {!day.off && !(leaveSuppressesAbsent(day) && day.leave) && <TimelineHours day={day} />}
+              {!day.off && !(leaveSuppressesAbsent(day) && day.leave) && !isTrueAbsent(day) && <TimelineHours day={day} />}
             </div>
 
             <div className="w-[104px] flex-shrink-0 flex justify-end">
