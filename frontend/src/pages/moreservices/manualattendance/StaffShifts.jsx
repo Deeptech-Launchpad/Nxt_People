@@ -40,17 +40,27 @@ export default function StaffShifts() {
   const [saving, setSaving] = useState(false);
   const [assign, setAssign] = useState({ employeeId: '', shiftId: '' });
 
+  // UAT fix — "Use / Enable Existing Shift". Shifts created/edited on the
+  // main /shifts page live in the same `shifts` table, just not yet linked
+  // onto this page (is_manual=false) — these are the ones available to link.
+  const [addMode, setAddMode] = useState('new');   // 'new' | 'existing'
+  const [availableShifts, setAvailableShifts] = useState([]);
+  const [enableForm, setEnableForm] = useState({ shiftId: '', payMode: 'fixed', observesHolidays: false });
+  const [enabling, setEnabling] = useState(false);
+
   const load = useCallback(() => {
     setLoading(true);
     Promise.all([
       api.get('/manual-attendance/shifts'),
       api.get('/manual-attendance/staff'),
       api.get('/employees?limit=500&status=active'),
+      api.get('/manual-attendance/shifts/available'),
     ])
-      .then(([s, st, e]) => {
+      .then(([s, st, e, av]) => {
         setShifts(s.data.data || []);
         setStaff(st.data.data || []);
         setEmployees(e.data.data || []);
+        setAvailableShifts(av.data.data || []);
       })
       .catch(err => toast.error(err.response?.data?.message || 'Could not load'))
       .finally(() => setLoading(false));
@@ -69,6 +79,22 @@ export default function StaffShifts() {
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not save the shift');
     } finally { setSaving(false); }
+  };
+
+  const enableShift = async () => {
+    if (!enableForm.shiftId) return toast.error('Choose a shift to add');
+    setEnabling(true);
+    try {
+      await api.post(`/manual-attendance/shifts/${enableForm.shiftId}/enable`, {
+        payMode: enableForm.payMode, observesHolidays: enableForm.observesHolidays,
+      });
+      toast.success('Shift added');
+      setForm(null);
+      setEnableForm({ shiftId: '', payMode: 'fixed', observesHolidays: false });
+      load();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not add that shift');
+    } finally { setEnabling(false); }
   };
 
   const removeShift = async (s) => {
@@ -122,7 +148,7 @@ export default function StaffShifts() {
             <h3 className="text-[15px] font-semibold text-slate-800">Shifts</h3>
           </div>
           <button
-            onClick={() => setForm({ ...BLANK })}
+            onClick={() => { setForm({ ...BLANK }); setAddMode('new'); }}
             className="flex items-center gap-1.5 text-[13.5px] font-medium text-brand-600 hover:text-brand-500"
           ><Plus size={15} /> Add shift</button>
         </div>
@@ -131,11 +157,71 @@ export default function StaffShifts() {
           <div className="px-5 py-4 bg-slate-50 border-b border-slate-100 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-[13px] font-semibold text-slate-700">
-                {form.id ? 'Edit shift' : 'New shift'}
+                {form.id ? 'Edit shift' : 'Add shift'}
               </span>
-              <button onClick={() => setForm(null)} className="text-slate-400 hover:text-slate-700"><X size={16} /></button>
+              <button onClick={() => { setForm(null); setAddMode('new'); }} className="text-slate-400 hover:text-slate-700"><X size={16} /></button>
             </div>
 
+            {/* UAT fix — only offered when adding, not when editing an
+                existing manual shift (that has no "which shift" choice to
+                make). Lets HR link a shift already created on /shifts
+                instead of only ever creating a brand new one here. */}
+            {!form.id && (
+              <div className="flex gap-1.5 border-b border-slate-200 pb-3">
+                {[['new', 'New shift'], ['existing', 'Use existing shift']].map(([v, l]) => (
+                  <button key={v} onClick={() => setAddMode(v)}
+                    className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors ${
+                      addMode === v
+                        ? 'bg-brand-600 border-brand-600 text-white'
+                        : 'border-slate-200 text-slate-600 hover:border-slate-300'
+                    }`}>{l}</button>
+                ))}
+              </div>
+            )}
+
+            {!form.id && addMode === 'existing' ? (
+              <div className="space-y-3">
+                <div>
+                  <div className="text-[12px] font-medium text-slate-500 mb-1.5">Shift (from /shifts)</div>
+                  <select
+                    value={enableForm.shiftId}
+                    onChange={e => setEnableForm(f => ({ ...f, shiftId: e.target.value }))}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-[14px] bg-white focus:outline-none focus:border-blue-400"
+                  >
+                    <option value="">Select shift…</option>
+                    {availableShifts.map(s => (
+                      <option key={s.id} value={s.id}>{s.name} ({hhmm(s.startTime)}–{hhmm(s.endTime)})</option>
+                    ))}
+                  </select>
+                  {!availableShifts.length && (
+                    <p className="text-[11.5px] text-slate-400 mt-1.5">Every shift from /shifts is already on this page.</p>
+                  )}
+                </div>
+                <div>
+                  <div className="text-[12px] font-medium text-slate-500 mb-1.5">Pay</div>
+                  <div className="flex gap-1.5">
+                    {[['fixed', 'Fixed shift'], ['actual', 'Actual hours']].map(([v, l]) => (
+                      <button key={v} onClick={() => setEnableForm(f => ({ ...f, payMode: v }))}
+                        className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors ${
+                          enableForm.payMode === v
+                            ? 'bg-slate-800 border-slate-800 text-white'
+                            : 'border-slate-200 text-slate-600 hover:border-slate-300'
+                        }`}>{l}</button>
+                    ))}
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-[13px] text-slate-700">
+                  <input type="checkbox" checked={enableForm.observesHolidays}
+                    onChange={e => setEnableForm(f => ({ ...f, observesHolidays: e.target.checked }))} />
+                  Off on company holidays
+                </label>
+                <button
+                  onClick={enableShift} disabled={enabling || !enableForm.shiftId}
+                  className="w-full bg-brand-600 hover:bg-brand-500 disabled:bg-slate-300 text-white rounded-lg py-2 text-[14px] font-medium transition-colors"
+                >{enabling ? 'Adding…' : 'Add this shift'}</button>
+              </div>
+            ) : (
+            <>
             <input
               value={form.name}
               onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
@@ -199,6 +285,8 @@ export default function StaffShifts() {
               onClick={saveShift} disabled={saving}
               className="w-full bg-brand-600 hover:bg-brand-500 disabled:bg-slate-300 text-white rounded-lg py-2 text-[14px] font-medium transition-colors"
             >{saving ? 'Saving…' : form.id ? 'Save changes' : 'Add shift'}</button>
+            </>
+            )}
           </div>
         )}
 

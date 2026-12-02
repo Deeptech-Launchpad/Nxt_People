@@ -123,6 +123,38 @@ router.get('/shifts', fullOnly, async (req, res) => {
   } catch (err) { fail(res, err); }
 });
 
+// UAT fix — "Use / Enable Existing Shift". Shifts created or edited on the
+// main /shifts page (routes/shifts.js) live in this SAME `shifts` table —
+// is_manual just keeps them out of this page's list/picker until someone
+// explicitly links them in, so House Keeping Shift 2/3 etc. never silently
+// duplicate. This lists the ones NOT yet linked, for that picker.
+router.get('/shifts/available', fullOnly, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT ${SHIFT_COLS} FROM shifts s WHERE NOT s.is_manual ORDER BY s.name`);
+    res.json({ success: true, data: rows });
+  } catch (err) { fail(res, err); }
+});
+
+// Links an existing (non-manual) shift into this page instead of creating a
+// duplicate — sets is_manual and this page's own pay settings (payMode,
+// observesHolidays) without touching name/time/days/weekend_source, which
+// stay exactly as configured on the main /shifts page.
+router.post('/shifts/:id/enable', fullOnly, audit('UPDATE', 'manual_shift'), async (req, res) => {
+  try {
+    if (!isUuid(req.params.id)) throw bad('That is not a shift');
+    const payMode = req.body?.payMode === 'actual' ? 'actual' : 'fixed';
+    const observesHolidays = !!req.body?.observesHolidays;
+    const { rows } = await pool.query(
+      `UPDATE shifts SET is_manual = TRUE, pay_mode = $2, observes_holidays = $3
+        WHERE id = $1 AND NOT is_manual
+        RETURNING ${SHIFT_RETURNING}`,
+      [req.params.id, payMode, observesHolidays]);
+    if (!rows.length) throw bad('That shift is not available to add (it may already be on this page).');
+    res.status(201).json({ success: true, data: rows[0] });
+  } catch (err) { fail(res, err); }
+});
+
 router.post('/shifts', fullOnly, audit('CREATE', 'manual_shift'), async (req, res) => {
   try {
     const s = readShift(req.body);
