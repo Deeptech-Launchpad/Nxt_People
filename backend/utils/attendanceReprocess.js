@@ -177,6 +177,30 @@ const RANGE_DAY_QUERY = `
      AND a.date <= (NOW() AT TIME ZONE $4)::date
      AND e.deleted_at IS NULL`;
 
+// A day fully (or half) covered by approved leave but never punched has no
+// `attendance` row to begin with — RANGE_DAY_QUERY above only ever looks at
+// rows that already exist. Nothing else in the codebase creates one for a
+// day nobody checked into, so a plain CL/SL/LOP taken without a punch never
+// got a status anywhere: not a self-view/Team-view difference, the same gap
+// either screen reads from. This finds exactly those dates, within the
+// range being reclassified, for days covered by an approved leave.
+const MISSING_LEAVE_DAY_QUERY = `
+  SELECT gs::date::text AS d,
+         EXTRACT(EPOCH FROM (sh.end_time::time - sh.start_time::time))/3600.0 AS shift_hours,
+         MAX(CASE WHEN l.is_half_day THEN 0.5 ELSE 1 END) AS leave_portion,
+         COALESCE(SUM(p.hours), 0) AS permission_hours
+    FROM employees e
+    LEFT JOIN shifts sh ON sh.id = e.shift_id
+    CROSS JOIN LATERAL generate_series($1::date, $2::date, interval '1 day') AS gs
+    JOIN leaves l ON l.employee_id = e.id AND l.status = 'approved' AND l.leave_type <> 'permission'
+     AND gs::date BETWEEN l.start_date AND l.end_date
+    LEFT JOIN leaves p ON p.employee_id = e.id AND p.status = 'approved' AND p.leave_type = 'permission'
+     AND gs::date BETWEEN p.start_date AND p.end_date
+   WHERE e.id = $3 AND e.deleted_at IS NULL
+     AND gs::date <= (NOW() AT TIME ZONE $4)::date
+     AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.employee_id = e.id AND a.date = gs::date)
+   GROUP BY gs, sh.end_time, sh.start_time`;
+
 /* `apply` is true by default because the live caller — a leave being approved
  * — has already decided. The repair script passes false to collect the diff
  * first, so that the same classifier answers both questions and a dry run can
@@ -211,6 +235,23 @@ async function reclassifyRange(client, { employeeId, from, to, cfg = {}, tz = 'A
     if (!same) changes.push({ id: r.id, date: r.d, from: r.status, to: verdict.status });
   }
 
+  // Same classifier, applied to the dates that have no row at all yet — a
+  // day with no punch and a half-day (not full-day) leave correctly comes
+  // back 'absent' here too, exactly as classifyDay already treats that case
+  // for an existing row; only genuinely leave-covered days get created.
+  const { rows: missing } = await client.query(MISSING_LEAVE_DAY_QUERY, [floor, to, employeeId, tz]);
+  const inserts = [];
+  for (const r of missing) {
+    const verdict = classifyDay({
+      workedHours: 0, hasPunch: false,
+      leavePortion: Number(r.leave_portion) || 0,
+      permissionHours: Number(r.permission_hours) || 0,
+      onDuty: false, lateMinutes: 0, graceMinutes: 0,
+      cfg, shiftHours: r.shift_hours === null ? null : Number(r.shift_hours),
+    });
+    inserts.push({ date: r.d, status: verdict.status });
+  }
+
   if (apply && changes.length) {
     await client.query(
       `UPDATE attendance a
@@ -220,7 +261,15 @@ async function reclassifyRange(client, { employeeId, from, to, cfg = {}, tz = 'A
       [changes.map(c => c.id), changes.map(c => c.to)]
     );
   }
-  return { changed: changes.length, changes };
+  if (apply && inserts.length) {
+    await client.query(
+      `INSERT INTO attendance (employee_id, date, status, working_hours, source)
+       SELECT $1, UNNEST($2::date[]), UNNEST($3::text[]), 0, 'system'
+       ON CONFLICT (employee_id, date) DO NOTHING`,
+      [employeeId, inserts.map(c => c.date), inserts.map(c => c.status)]
+    );
+  }
+  return { changed: changes.length + inserts.length, changes: [...changes, ...inserts] };
 }
 
 module.exports = { reprocess, reclassifyRange };
