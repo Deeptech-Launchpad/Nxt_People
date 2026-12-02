@@ -183,6 +183,12 @@ const ORDER = [
   'migrate_exit_interview_v9.js',        // UAT data cleanup, v2-only — drop the 4 excluded No-Dues items from pre-existing v2 reports, rename their FORM_16 doc requirement to PAYSLIP
   'migrate_exit_interview_v10.js',       // UAT polish fix — exit_access_transfer.is_not_applicable (NC Server Details can be marked N/A)
 
+  // UAT fix — Attendance -> Team hid already-approved leaves/LOP that had
+  // no punch. Backfills the missing attendance row for those already-
+  // approved days (insert-only — never touches a day that already has a
+  // row); see backfillMissingLeaveDays() in utils/attendanceReprocess.js.
+  'migrate_backfill_approved_leaves_attendance.js',
+
   'migrate_indexes.js',                  // perf indexes — run last
 ];
 
