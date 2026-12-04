@@ -32,7 +32,6 @@ import RequestShell, { Field, inputClass } from './RequestShell';
  * this component doesn't re-check status, the server does.
  */
 const iso = d => d.toLocaleDateString('en-CA');
-const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 
 const DURATIONS = ['Full Day', 'First Half', 'Second Half'];
 
@@ -123,20 +122,39 @@ export default function ApplyLeaveModal({ date, mode = 'leave', existing = null,
 
   useEffect(() => { if (to < from) setTo(from); }, [from]);
 
-  const days = useMemo(() => {
-    const out = [];
-    let d = new Date(from + 'T00:00:00');
-    const end = new Date(to + 'T00:00:00');
-    if (Number.isNaN(d.getTime()) || Number.isNaN(end.getTime()) || end < d) return out;
-    let guard = 0;
-    while (d <= end && guard++ < 62) { out.push(iso(d)); d = addDays(d, 1); }
-    return out;
-  }, [from, to]);
+  /* Which days in the range actually cost leave, decided by the server.
+   *
+   * This used to walk the calendar in the browser and charge for every date it
+   * passed, so Friday-to-Tuesday read as five days when only three are working
+   * ones — and the balance warning underneath quoted that same wrong number.
+   * Weekends come from weekend_rules, holidays from the holidays table, and
+   * either can be overridden per date (an exception working day is a Saturday
+   * that does count); none of that is knowable here. GET /leaves/day-breakdown
+   * is the same endpoint the admin-side LeaveRequestDialog already asks, and
+   * its workingDays comes from countWorkingDays() — the very function POST
+   * /leaves will use to store total_days, so what is shown and what is
+   * charged cannot drift. */
+  const [breakdown, setBreakdown] = useState(null);
+  const [breakdownFailed, setBreakdownFailed] = useState(false);
 
-  /* Half days count as half. Stated here because the total is what somebody
-   * checks against their balance before submitting. */
-  const totalDays = days.reduce(
-    (n, d) => n + ((durations[d] || 'Full Day') === 'Full Day' ? 1 : 0.5), 0);
+  useEffect(() => {
+    if (isPermission || !from || !to) { setBreakdown(null); setBreakdownFailed(false); return; }
+    let live = true;
+    setBreakdownFailed(false);
+    api.get(`/leaves/day-breakdown?startDate=${from}&endDate=${to}`)
+      .then(r => { if (live) setBreakdown(r.data.data); })
+      .catch(() => { if (live) { setBreakdown(null); setBreakdownFailed(true); } });
+    return () => { live = false; };
+  }, [isPermission, from, to]);
+
+  const dayRows = breakdown?.days || [];
+  // Only these can carry a duration or be charged for.
+  const days = useMemo(() => dayRows.filter(d => d.counts).map(d => d.date), [dayRows]);
+
+  /* A half day is only offered on a single working day, so the total is the
+   * server's working-day count unless that one day was halved. */
+  const isHalf = days.length === 1 && (durations[days[0]] || 'Full Day') !== 'Full Day';
+  const totalDays = isHalf ? 0.5 : (breakdown?.workingDays ?? 0);
 
   const shownTypes = types.filter(t =>
     !typeQuery.trim() || t.name.toLowerCase().includes(typeQuery.trim().toLowerCase()));
@@ -151,7 +169,13 @@ export default function ApplyLeaveModal({ date, mode = 'leave', existing = null,
 
   const submit = async () => {
     if (!type) return toast.error('Choose a leave type');
-    if (!days.length) return toast.error('Pick a valid date range');
+    /* Permission is hours inside one day, so it has no working-day list to
+       check — the time fields below are its validation. */
+    if (!isPermission && !days.length) {
+      return toast.error(breakdown
+        ? 'That range has no working days — it is all weekends or holidays.'
+        : 'Still checking which days are working days. Try again in a moment.');
+    }
     if (isPermission && (!startTime || !endTime)) {
       return toast.error('Permission needs a start and end time');
     }
@@ -160,7 +184,7 @@ export default function ApplyLeaveModal({ date, mode = 'leave', existing = null,
     }
     setSaving(true);
     try {
-      const half = days.length === 1 && (durations[days[0]] || 'Full Day') !== 'Full Day';
+      const half = isHalf;
       const common = {
         startDate: from,
         endDate: to,
@@ -276,25 +300,42 @@ export default function ApplyLeaveModal({ date, mode = 'leave', existing = null,
           <div className="border border-slate-200 rounded-xl overflow-hidden">
             <table className="w-full text-[14px]">
               <tbody>
-                {days.map(d => {
-                  const dt = new Date(d + 'T00:00:00');
-                  return (
-                    <tr key={d} className="border-b border-slate-100 last:border-0">
-                      <td className="px-3 py-2 text-slate-800 whitespace-nowrap">
-                        {dt.toLocaleDateString('en-GB', { weekday: 'short' })} {fmt.date(d)}
-                      </td>
-                      <td className="px-3 py-2 w-[180px]">
-                        <select className={inputClass} value={durations[d] || 'Full Day'}
+                {dayRows.map(row => (
+                  <tr key={row.date}
+                    className={`border-b border-slate-100 last:border-0 ${row.counts ? '' : 'bg-slate-50/70'}`}>
+                    <td className={`px-3 py-2 whitespace-nowrap ${row.counts ? 'text-slate-800' : 'text-slate-400'}`}>
+                      {row.weekday} {fmt.date(row.date)}
+                    </td>
+                    <td className="px-3 py-2 w-[180px]">
+                      {row.counts ? (
+                        <select className={inputClass} value={durations[row.date] || 'Full Day'}
                           disabled={days.length > 1}
                           title={days.length > 1 ? 'Half days apply to a single-day request' : undefined}
-                          onChange={e => setDurations(x => ({ ...x, [d]: e.target.value }))}>
+                          onChange={e => setDurations(x => ({ ...x, [row.date]: e.target.value }))}>
                           {DURATIONS.map(o => <option key={o} value={o}>{o}</option>)}
                         </select>
-                      </td>
-                      <td className="px-3 py-2 text-slate-400 w-[120px]">—</td>
-                    </tr>
-                  );
-                })}
+                      ) : (
+                        /* Named, not just greyed — "Weekend" and "Diwali" are
+                           different reasons for the same zero. */
+                        <span className="text-[13px] text-slate-500">
+                          {row.label || (row.kind === 'weekend' ? 'Weekend' : 'Not a working day')}
+                        </span>
+                      )}
+                    </td>
+                    <td className={`px-3 py-2 w-[120px] ${row.counts ? 'text-slate-600' : 'text-slate-400'}`}>
+                      {row.counts ? `${isHalf ? 0.5 : 1} Day(s)` : '—'}
+                    </td>
+                  </tr>
+                ))}
+                {!dayRows.length && (
+                  <tr className="border-b border-slate-100 last:border-0">
+                    <td className="px-3 py-3 text-slate-400" colSpan={3}>
+                      {breakdownFailed
+                        ? 'Could not work out which of these days are working days. Check your connection and try again.'
+                        : 'Checking which days are working days…'}
+                    </td>
+                  </tr>
+                )}
                 <tr className="bg-slate-50">
                   <td className="px-3 py-2.5 font-medium text-slate-700">Total</td>
                   <td className="px-3 py-2.5 text-right font-medium text-slate-800" colSpan={2}>

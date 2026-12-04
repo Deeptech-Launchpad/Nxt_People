@@ -45,7 +45,7 @@ const { createLevels, getLevels, canUserAct, applyApproval, applyApproveAll, app
 const { sendMail, sendLeaveApprovalEmail, sendLeaveStatusEmail } = require('../utils/mailer');
 const { logAudit } = require('../utils/audit');
 const { resolveFilingSubject } = require('../utils/onBehalf');
-const { countWorkingDays, ruleMatchesDate, holidayClosesOffice } = require('../utils/workingDays');
+const { countWorkingDays, loadWeekendResolver, holidayClosesOffice } = require('../utils/workingDays');
 const { sandwichedDays } = require('../utils/sandwichLeave');
 const { getLeavePolicies, getJoiningRule, grantedToDate } = require('../utils/leavePolicy');
 const logger = require('../logger');
@@ -1547,11 +1547,12 @@ router.get('/day-breakdown', async (req, res) => {
       return res.status(400).json({ success: false, message: 'That range is longer than a year.' });
     }
 
-    const [rulesRes, holRes] = await Promise.all([
-      pool.query(
-        `SELECT days_of_week, weeks_of_month, interval_weeks, start_date, end_type, end_date, end_count, is_active
-           FROM weekend_rules WHERE is_active = TRUE`
-      ).catch(() => ({ rows: [] })),
+    /* The same resolver countWorkingDays() uses. A third reading of
+     * weekend_rules lived here and, finding no active rule, reported every
+     * day as working — while the workingDays total below said otherwise.
+     * One response contradicting itself is worse than either answer alone. */
+    const [weekend, holRes] = await Promise.all([
+      loadWeekendResolver(),
       pool.query(
         `SELECT date::text AS ymd, type, name FROM holidays WHERE date BETWEEN $1::date AND $2::date`,
         [startYmd, endYmd]
@@ -1570,7 +1571,7 @@ router.get('/day-breakdown', async (req, res) => {
       let kind;
       if (holidayClosesOffice(holType)) kind = 'holiday';
       else if (holType === 'working_day') kind = 'working';
-      else kind = rulesRes.rows.some(rule => ruleMatchesDate(rule, cur)) ? 'weekend' : 'working';
+      else kind = weekend.isWeekend(cur) ? 'weekend' : 'working';
 
       days.push({
         date: ymd,

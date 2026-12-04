@@ -227,31 +227,27 @@ async function countWorkingDays(startDate, endDate) {
   const startYmd = ymd(start);
   const endYmd   = ymd(end);
 
-  let rules = [];
+  /* Weekends come from the shared resolver, not a weekend_rules query of our
+   * own. Both ask the rules first and agree exactly whenever any exist, so on
+   * a configured instance this changes nothing — but with NO active rule the
+   * old query here concluded "no rule, so nothing is a weekend" and charged
+   * leave for Sundays, while the resolver correctly falls through to the work
+   * calendar (this organisation runs Mon-Sat, so Sunday is off and Saturday is
+   * not). Two notions of "weekend" in one codebase is how the attendance grid
+   * came to mark a day W that a leave application was still billing for. */
+  const weekend = await loadWeekendResolver();
+
   let holidayMap = new Map();
   try {
-    const [rulesRes, holRes] = await Promise.all([
-      pool.query(
-        `SELECT days_of_week, weeks_of_month, interval_weeks, start_date, end_type, end_date, end_count, is_active
-         FROM weekend_rules WHERE is_active = TRUE`
-      ),
-      pool.query(
-        `SELECT date::text as ymd, type, day_type as "dayType" FROM holidays WHERE date BETWEEN $1::date AND $2::date`,
-        [startYmd, endYmd]
-      ),
-    ]);
-    rules = rulesRes.rows;
+    const holRes = await pool.query(
+      `SELECT date::text as ymd, type, day_type as "dayType" FROM holidays WHERE date BETWEEN $1::date AND $2::date`,
+      [startYmd, endYmd]
+    );
     holRes.rows.forEach(h => holidayMap.set(h.ymd, { type: h.type, dayType: h.dayType }));
   } catch (_) {
-    // Tables missing → fall back to "weekday only" so we still return something sane.
-    let count = 0;
-    const cur = new Date(start);
-    while (cur <= end) {
-      const d = cur.getDay();
-      if (d !== 0 && d !== 6) count++;
-      cur.setDate(cur.getDate() + 1);
-    }
-    return count;
+    // No holiday table to read — weekends alone still decide the count, which
+    // is better than the old behaviour of abandoning the rules entirely and
+    // assuming a Mon-Fri week this organisation does not work.
   }
 
   let count = 0;
@@ -270,8 +266,7 @@ async function countWorkingDays(startDate, endDate) {
     } else if (holType === 'working_day') {
       isWorkingDay = true;
     } else {
-      const isWeekend = rules.some(rule => ruleMatchesDate(rule, cur));
-      isWorkingDay = !isWeekend;
+      isWorkingDay = !weekend.isWeekend(cur);
     }
     if (isWorkingDay) count += dayValue;
     cur.setDate(cur.getDate() + 1);
