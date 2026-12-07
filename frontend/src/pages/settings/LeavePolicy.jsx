@@ -381,26 +381,6 @@ export default function LeavePolicy() {
             </>
           ) : <span className="text-slate-300">—</span>}
         </span>
-        {/* An hourly type (Permission) has a second limit besides the monthly
-            allowance: how much ONE request may span. Blank falls back to the
-            built-in 2 hours, so leaving it alone changes nothing. */}
-        {row.unit === 'hours' && (
-          <span className="flex items-center gap-2 mt-1.5">
-            <span className="text-[12px] text-slate-400">Max per request</span>
-            <input
-              type="number" min="0.25" max="24" step="0.25" defaultValue={row.maxHoursPerRequest ?? ''}
-              placeholder="2"
-              aria-label={`${row.name} maximum hours per request`}
-              title="Most hours a single request may cover, however much of the month is left. Blank uses the built-in 2 hours."
-              onBlur={e => {
-                const v = e.target.value === '' ? null : Number(e.target.value);
-                if (v !== (row.maxHoursPerRequest ?? null)) patch(row, { maxHoursPerRequest: v });
-              }}
-              className="w-16 text-[12.5px] rounded border border-slate-200 px-2 py-1 text-right"
-            />
-            <span className="text-[12px] text-slate-400">hrs</span>
-          </span>
-        )}
       </td>
       <td className="px-5 py-3.5">
         <span className="flex items-center gap-2">

@@ -68,13 +68,7 @@ const VALID_LEAVE_TYPES = ['casual', 'unpaid', 'permission', 'comp_off'];
 // whole month's balance in one sitting. Independent of that policy figure on
 // purpose: raising the monthly cap should never silently raise how much of it
 // can go out the door at once.
-//
-// This is only the DEFAULT. Leave Policy can set the ceiling per organisation
-// (leave_types.max_hours_per_request); a client whose rule is "one hour" no
-// longer has to edit this file. Unset means this number, so an instance that
-// never opens the setting behaves exactly as it always did.
-const PERMISSION_DEFAULT_MAX_HOURS_PER_REQUEST = 2;
-const permissionRequestCap = (policy) => policy.maxHoursPerRequest ?? PERMISSION_DEFAULT_MAX_HOURS_PER_REQUEST;
+const PERMISSION_SINGLE_REQUEST_CAP_HOURS = 2;
 
 // A date column comes back as a Date object. toISOString() would render it
 // in UTC, which in IST is the previous day — the shift this project has been
@@ -418,11 +412,10 @@ router.post('/', [
         return res.status(400).json({ success: false, message: 'Permission end time must be after the start time.' });
       }
       permHours = Math.round((diffMin / 60) * 100) / 100;
-      const perRequestCap = permissionRequestCap(policy);
-      if (permHours > perRequestCap) {
+      if (permHours > PERMISSION_SINGLE_REQUEST_CAP_HOURS) {
         return res.status(400).json({
           success: false,
-          message: `A single permission request cannot exceed ${perRequestCap} hour${perRequestCap === 1 ? '' : 's'}, even if more remains for the month. Split it across separate days.`,
+          message: `A single permission request cannot exceed ${PERMISSION_SINGLE_REQUEST_CAP_HOURS} hours, even if more remains for the month. Split it across separate days.`,
         });
       }
       if (permHours > permMonthlyCap) {
@@ -1146,19 +1139,18 @@ router.put('/:id', async (req, res) => {
       newHours = Math.round((diff / 60) * 100) / 100;
       newDays = 0;
 
-      const policy = (await getLeavePolicies()).get('permission');
-      const perRequestCap = permissionRequestCap(policy);
-      if (newHours > perRequestCap) {
+      if (newHours > PERMISSION_SINGLE_REQUEST_CAP_HOURS) {
         await client.query('ROLLBACK');
         return res.status(400).json({
           success: false,
-          message: `A single permission request cannot exceed ${perRequestCap} hour${perRequestCap === 1 ? '' : 's'}, even if more remains for the month. Split it across separate days.`,
+          message: `A single permission request cannot exceed ${PERMISSION_SINGLE_REQUEST_CAP_HOURS} hours, even if more remains for the month. Split it across separate days.`,
         });
       }
 
       /* The monthly cap is a sum over the leaves table, so this row must be
        * left out of it — otherwise reducing two hours to one is measured
        * against a total that still contains the two. */
+      const policy = (await getLeavePolicies()).get('permission');
       const cap = ['monthly', 'annual'].includes(policy.accrualMode) ? policy.accrualAmount : 0;
       if (cap > 0) {
         const used = parseFloat((await client.query(
