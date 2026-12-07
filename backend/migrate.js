@@ -189,6 +189,8 @@ const ORDER = [
   // row); see backfillMissingLeaveDays() in utils/attendanceReprocess.js.
   'migrate_backfill_approved_leaves_attendance.js',
 
+  'migrate_leave_type_request_cap.js',   // leave_types.max_hours_per_request — per-request ceiling for hourly types (Permission); NULL keeps the old 2 h default
+
   'migrate_indexes.js',                  // perf indexes — run last
 ];
 

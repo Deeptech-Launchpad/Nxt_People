@@ -33,7 +33,8 @@ router.get('/policies', authorize('admin', 'director', 'hr_admin'), async (req, 
               pay_type AS "payType", unit, accrual_mode AS "accrualMode",
               accrual_amount AS "accrualAmount", carry_forward AS "carryForward",
               policy_type AS "policyType",
-              max_days_per_year AS "maxDaysPerYear", sort_order AS "sortOrder"
+              max_days_per_year AS "maxDaysPerYear",
+              max_hours_per_request AS "maxHoursPerRequest", sort_order AS "sortOrder"
          FROM leave_types ORDER BY sort_order, name`
     );
     res.json({ success: true, data: r.rows.map(x => ({ ...x, accrualAmount: parseFloat(x.accrualAmount) || 0 })) });
@@ -52,7 +53,7 @@ const POLICY_TYPES = ['fixed', 'experience', 'grant', 'attendance'];
 router.patch('/policies/:id', authorize('admin', 'director', 'hr_admin'), async (req, res) => {
   try {
     const { name, color, isActive, payType, unit, accrualMode, accrualAmount,
-      carryForward, maxDaysPerYear, policyType } = req.body;
+      carryForward, maxDaysPerYear, maxHoursPerRequest, policyType } = req.body;
 
     if (payType !== undefined && !PAY_TYPES.includes(payType)) {
       return res.status(400).json({ success: false, message: 'Invalid pay type' });
@@ -75,6 +76,13 @@ router.patch('/policies/:id', authorize('admin', 'director', 'hr_admin'), async 
     if (policyType !== undefined && policyType && !POLICY_TYPES.includes(policyType)) {
       return res.status(400).json({ success: false, message: 'Invalid policy type' });
     }
+    // null clears it back to the built-in default. Anything else has to be a
+    // real span of hours: zero or negative would make the type impossible to
+    // apply for, and more than a day is not a permission.
+    if (maxHoursPerRequest !== undefined && maxHoursPerRequest !== null
+        && (Number.isNaN(Number(maxHoursPerRequest)) || Number(maxHoursPerRequest) <= 0 || Number(maxHoursPerRequest) > 24)) {
+      return res.status(400).json({ success: false, message: 'The per-request limit must be more than 0 and at most 24 hours' });
+    }
 
     const sets = [];
     const params = [];
@@ -91,6 +99,7 @@ router.patch('/policies/:id', authorize('admin', 'director', 'hr_admin'), async 
     // it on. utils/leaveYearEnd.js is what actually enforces it.
     if (carryForward !== undefined) add('carry_forward', !!carryForward);
     if (maxDaysPerYear !== undefined) add('max_days_per_year', maxDaysPerYear === null ? null : Number(maxDaysPerYear));
+    if (maxHoursPerRequest !== undefined) add('max_hours_per_request', maxHoursPerRequest === null ? null : Number(maxHoursPerRequest));
     // Blank is a real value here: comp-off and no-entitlement types show no
     // policy type at all, so null has to be settable rather than ignored.
     if (policyType !== undefined) add('policy_type', policyType || null);
@@ -103,7 +112,8 @@ router.patch('/policies/:id', authorize('admin', 'director', 'hr_admin'), async 
        RETURNING id AS "_id", name, code, color, is_active AS "isActive",
                  pay_type AS "payType", unit, accrual_mode AS "accrualMode",
                  accrual_amount AS "accrualAmount", carry_forward AS "carryForward",
-                 max_days_per_year AS "maxDaysPerYear", policy_type AS "policyType"`,
+                 max_days_per_year AS "maxDaysPerYear",
+                 max_hours_per_request AS "maxHoursPerRequest", policy_type AS "policyType"`,
       params
     );
     if (!r.rows[0]) return res.status(404).json({ success: false, message: 'Leave policy not found' });
@@ -129,12 +139,12 @@ router.post('/policies/:id/clone', authorize('admin', 'director', 'hr_admin'), a
     const r = await pool.query(
       `INSERT INTO leave_types
          (name, code, icon, color, is_active, pay_type, unit, accrual_mode, accrual_amount,
-          carry_forward, policy_type, max_days_per_year, sort_order)
-       VALUES ($1,$2,$3,$4,FALSE,$5,$6,$7,$8,$9,$10,$11,$12)
+          carry_forward, policy_type, max_days_per_year, max_hours_per_request, sort_order)
+       VALUES ($1,$2,$3,$4,FALSE,$5,$6,$7,$8,$9,$10,$11,$12,$13)
        RETURNING id AS "_id", name, code`,
       [`${row.name} (Copy)`, code, row.icon, row.color, row.pay_type, row.unit,
        row.accrual_mode, row.accrual_amount, row.carry_forward, row.policy_type,
-       row.max_days_per_year, row.sort_order]
+       row.max_days_per_year, row.max_hours_per_request, row.sort_order]
     );
     res.status(201).json({ success: true, data: r.rows[0] });
   } catch (err) { serverError(res, err); }

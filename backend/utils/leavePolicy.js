@@ -31,7 +31,7 @@ const canonicalCode = code => CODE_ALIASES[code] || code;
 // which is exactly how they behaved when the rules were hardcoded.
 const NO_POLICY = {
   unit: 'days', payType: 'unpaid', accrualMode: 'none', accrualAmount: 0,
-  carryForward: false, maxDaysPerYear: null,
+  carryForward: false, maxDaysPerYear: null, maxHoursPerRequest: null,
 };
 
 // Read fresh per request rather than cached: the Leave Policy screen writes
@@ -40,7 +40,7 @@ const NO_POLICY = {
 async function getLeavePolicies() {
   const r = await pool.query(
     `SELECT code, name, unit, pay_type, accrual_mode, accrual_amount,
-            carry_forward, max_days_per_year FROM leave_types`
+            carry_forward, max_days_per_year, max_hours_per_request FROM leave_types`
   );
   const map = new Map();
   for (const row of r.rows) {
@@ -57,6 +57,10 @@ async function getLeavePolicies() {
       carryForward: !!row.carry_forward,
       // The ceiling on what carries — irrelevant when carryForward is off.
       maxDaysPerYear: row.max_days_per_year === null ? null : parseFloat(row.max_days_per_year),
+      // The most ONE request of an hourly type may span, independent of the
+      // monthly allowance. null = not set, and the caller supplies its default.
+      maxHoursPerRequest: row.max_hours_per_request === null || row.max_hours_per_request === undefined
+        ? null : parseFloat(row.max_hours_per_request),
     });
   }
   return { get: code => map.get(code) || { code, name: code, ...NO_POLICY } };
