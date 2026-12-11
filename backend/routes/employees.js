@@ -8,6 +8,7 @@ const { protect, authorize } = require('../middleware/auth');
 const { isFullAccess, isManager, canActOnEmployee, ROLES } = require('../utils/roles');
 const { sendOnboardingEmail } = require('../utils/mailer');
 const { logAudit } = require('../utils/audit');
+const { experienceSql } = require('../utils/experience');
 const { buildCriteria, buildOrder, buildPaging } = require('../utils/listQuery');
 const { hiddenFieldsFor } = require('./employee-info-permissions');
 const { shouldHold, queueChange } = require('./record-approvals');
@@ -31,7 +32,7 @@ const EMPLOYEE_FIELDS = {
   status:        { column: 'e.status',        label: 'Employee Status',    type: 'text' },
   sourceOfHire:  { column: 'e.source_of_hire', label: 'Source of Hire',    type: 'text' },
   joiningDate:   { column: 'e.date_of_joining', label: 'Date of Joining',  type: 'date' },
-  totalExperience:{ column: 'e.total_experience', label: 'Total Experience', type: 'text' },
+  totalExperience:{ column: experienceSql('e'), label: 'Total Experience', type: 'text' },
   reportingManager: { column: "TRIM(CONCAT(m.first_name, ' ', m.last_name))", label: 'Reporting Manager', type: 'text' },
   dateOfBirth:   { column: 'e.date_of_birth', label: 'Date of Birth',      type: 'date' },
   gender:        { column: 'e.gender',        label: 'Gender',             type: 'text' },
@@ -236,7 +237,7 @@ router.get('/', async (req, res) => {
       `SELECT e.id as "_id", e.first_name AS "firstName", e.last_name AS "lastName", e.email, e.role, e.department, e.designation, e.company, e.division, e.employee_id AS "employeeId", e.status, e.joining_date AS "joiningDate", e.phone, e.privacy_prefs AS "privacyPrefs", e.reporting_manager_id AS "reportingManagerId", e.approving_authority_id AS "approvingAuthorityId",
        e.monthly_ctc AS "monthlyCTC", e.basic_salary AS "basicSalary",
        e.casual_leave AS "casualLeave", e.sick_leave AS "sickLeave", e.earned_leave AS "earnedLeave",
-       e.photo_url AS "photoUrl", e.exit_date AS "exitDate", e.total_experience AS "totalExperience", e.expertise,
+       e.photo_url AS "photoUrl", e.exit_date AS "exitDate", ${experienceSql('e')} AS "totalExperience", e.expertise,
        e.is_blacklisted AS "isBlacklisted", e.notice_period_end_date AS "noticePeriodEndDate", e.rehire_eligibility AS "rehireEligibility",
        e.nick_name AS "nickName", e.work_location AS "workLocation", e.employment_type AS "employmentType",
        e.seating_location AS "seatingLocation", e.tags, e.onboarding_status AS "onboardingStatus",
@@ -481,7 +482,7 @@ router.get('/:id', async (req, res) => {
               e.is_blacklisted         AS "isBlacklisted",
               e.status_applied_at      AS "statusAppliedAt",
               e.exit_date              AS "exitDate",
-              e.total_experience       AS "totalExperience",
+              ${experienceSql('e')}    AS "totalExperience",
               e.attendance_tracked     AS "attendanceTracked",
               e.checkout_min_hours_exempt AS "checkoutMinHoursExempt",
               e.about_me               AS "aboutMe",

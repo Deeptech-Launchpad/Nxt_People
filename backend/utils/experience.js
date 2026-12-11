@@ -1,3 +1,5 @@
+const { DEFAULT_TZ } = require('./timezone');
+
 // Formats a calendar-accurate years/months/days breakdown (as produced by
 // Postgres's age(), which already does leap-year-aware, real calendar-month
 // arithmetic — not a 30-day approximation) into the "Total Experience" text
@@ -21,4 +23,16 @@ function formatExperience(years, months, days) {
   return parts.length ? parts.join(' ') : '0 day(s)';
 }
 
-module.exports = { formatExperience };
+/* The same figure as formatExperience, as a SQL expression, so lists, filters,
+ * sorting and exports read it live from the dates instead of the stored text.
+ * Counts up to today in the org's time zone. Null when there is no joining date. */
+function experienceSql(alias = 'e') {
+  const end = `COALESCE(${alias}.exit_date, (NOW() AT TIME ZONE '${DEFAULT_TZ}')::date)`;
+  const start = `${alias}.joining_date::date`;
+  const part = (unit, label) =>
+    `CASE WHEN EXTRACT(${unit} FROM age(${end}, ${start})) > 0 THEN EXTRACT(${unit} FROM age(${end}, ${start}))::int || '${label}' END`;
+  return `CASE WHEN ${alias}.joining_date IS NULL THEN NULL ELSE COALESCE(NULLIF(TRIM(CONCAT_WS(' ', `
+    + `${part('YEAR', ' year(s)')}, ${part('MONTH', ' month(s)')}, ${part('DAY', ' day(s)')})), ''), '0 day(s)') END`;
+}
+
+module.exports = { formatExperience, experienceSql };

@@ -25,6 +25,7 @@ const { protect, authorize } = require('../middleware/auth');
 const { serverError } = require('../utils/serverError');
 const { saveProfilePhoto } = require('../utils/profilePhoto');
 const { logAudit } = require('../utils/audit');
+const { experienceSql } = require('../utils/experience');
 const { buildCriteria } = require('../utils/listQuery');
 const { canImportExport } = require('./employee-info-permissions');
 const logger = require('../logger');
@@ -332,7 +333,7 @@ const EXPORTS = {
             e.employment_type AS "Employment Type", e.status AS "Employee Status",
             e.source_of_hire AS "Source of Hire",
             COALESCE(e.date_of_joining, e.joining_date) AS "Date of Joining",
-            e.total_experience AS "Total Experience",
+            ${experienceSql('e')} AS "Total Experience",
             TRIM(CONCAT(m.first_name, ' ', m.last_name)) AS "Reporting Manager",
             e.date_of_birth AS "Date of Birth", e.gender AS "Gender",
             e.marital_status AS "Marital Status", e.work_phone AS "Work Phone Number",
