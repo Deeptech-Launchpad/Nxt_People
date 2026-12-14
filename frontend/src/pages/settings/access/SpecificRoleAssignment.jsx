@@ -6,6 +6,7 @@ import { Spinner } from '../configKit';
 import UserPicker, { Avatar } from './UserPicker';
 import useSortable from '../../../components/table/useSortable';
 import SortableTh from '../../../components/table/SortableTh';
+import { askConfirm } from '../../../utils/confirm';
 
 // Specific Role Assignment — an employee, the specific roles they hold, and
 // the slice of the organization each one applies to.
@@ -200,8 +201,8 @@ export default function SpecificRoleAssignment() {
     }).catch(() => {});
   }, [load]);
 
-  const remove = row => {
-    if (!window.confirm(`Remove every specific role from ${row.employeeName}?`)) return;
+  const remove = async row => {
+    if (!await askConfirm(`Remove every specific role from ${row.employeeName}?`)) return;
     api.delete(`/access/specific-assignments/${row.employeeId}`)
       .then(() => { toast.success('Assignment removed'); load(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not remove'));

@@ -20,13 +20,17 @@ const { protect, authorize } = require('../middleware/auth');
 const { isFullAccess } = require('../utils/roles');
 const { logAudit } = require('../utils/audit');
 const { sendMail } = require('../utils/mailer');
+const { notifySalaryCredited } = require('../utils/salaryCredited');
 const { ruleMatchesDate, holidayClosesOffice, holidayTypeFor } = require('../utils/workingDays');
 const { serverError } = require('../utils/serverError');
+const { gateMessage } = require('../utils/payrollGate');
+const { managerPayGate } = require('../utils/payPrivacy');
+const { checkStructure, getWageRules, codeWage } = require('../utils/wageRules');
 const {
   resolveComplianceSettings, resolveSalaryStructure,
   computePF, computeEmployerPF, computeESIEmployee, computeEmployerESI, computePT,
   computeMonthlyTDS, computeArrearsExtraTds, getUnpaidArrears,
-  esiWageFor, benefitsTotal, computeCTC,
+  esiWageFor, benefitsTotal, computeCTC, getTaxParams, DEFAULT_LIMITS,
 } = require('../utils/payroll-calc');
 
 router.use(protect);
@@ -137,8 +141,9 @@ router.get('/admin/employees', authorize(...PAYROLL_ADMIN), async (req, res) => 
 // historical rows (everything with an earlier effective_from than current).
 router.get('/admin/employees/:id/structure', authorize(...PAYROLL_ADMIN), async (req, res) => {
   try {
-    const empRes = await pool.query('SELECT state FROM employees WHERE id = $1', [req.params.id]);
+    const empRes = await pool.query('SELECT state, skill_category FROM employees WHERE id = $1', [req.params.id]);
     const state = empRes.rows[0]?.state || null;
+    const skillCategory = empRes.rows[0]?.skill_category || 'skilled';
     const today = new Date().toLocaleDateString('en-CA');
 
     const current = await pool.query(
@@ -159,6 +164,7 @@ router.get('/admin/employees/:id/structure', authorize(...PAYROLL_ADMIN), async 
       success: true,
       data: {
         current: await withTotals(pool, currentRow, state),
+        wageCheck: currentRow ? await checkStructure(pool, { basic: currentRow.basic, hra: currentRow.hra, conveyance: currentRow.conveyance, components: currentRow.otherComponents }, { state, skillCategory }) : null,
         history: await Promise.all(history.rows.map(r => withTotals(pool, r, state))),
       },
     });
@@ -216,6 +222,15 @@ router.put('/admin/employees/:id/structure',
         ctcAnnual = b.ctcAnnual != null ? num(b.ctcAnnual) : round2((basic + hra + conveyance + otherTotal) * 12);
       }
 
+      const empInfo = (await client.query('SELECT state, skill_category FROM employees WHERE id = $1', [req.params.id])).rows[0] || {};
+      const wageCheck = await checkStructure(client, { basic, hra, conveyance, components: otherComponents },
+        { state: empInfo.state, skillCategory: empInfo.skill_category }, effectiveFrom);
+      if (wageCheck.blocked) {
+        await client.query('ROLLBACK');
+        return res.status(422).json({ success: false, code: 'below_min_wage',
+          message: wageCheck.issues.find(i => i.level === 'block').message, data: { wageCheck } });
+      }
+
       const insert = await client.query(
         `INSERT INTO salary_structures
            (employee_id, effective_from, template_id, ctc_annual,
@@ -256,7 +271,7 @@ router.put('/admin/employees/:id/structure',
 
       await client.query('COMMIT');
       const empRow = await pool.query('SELECT state FROM employees WHERE id = $1', [req.params.id]);
-      res.json({ success: true, data: await withTotals(pool, insert.rows[0], empRow.rows[0]?.state) });
+      res.json({ success: true, data: await withTotals(pool, insert.rows[0], empRow.rows[0]?.state), wageCheck });
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       serverError(res, err);
@@ -707,10 +722,17 @@ async function computeDraftPayslip(client, emp, { month, year, workingDays, holM
     epsEnabled: structure.eps_enabled !== false,
     epsAtActualWage: structure.eps_at_actual_wage === true,
   };
-  const pfE = computePF(basic, settings, structure.pf_applicable, structure.pf_override, structure.pf_wage_basis);
+  /* Half-of-pay rule: when HR switches it on for PF, PF is charged on the
+   * deemed wage (basic + DA + any allowances above half of pay) instead of
+   * basic. Off by default, so payroll is unchanged until HR decides. */
+  const wageRules = await getWageRules(client);
+  const pfBasis = wageRules.applyToPf
+    ? codeWage({ basic, hra, conveyance, components: otherComponents }, wageRules).wage
+    : basic;
+  const pfE = computePF(pfBasis, settings, structure.pf_applicable, structure.pf_override, structure.pf_wage_basis);
   const esiE = computeESIEmployee(esiWage, settings, structure.esi_applicable, structure.esi_override);
   const pt = computePT(baseGross, settings, emp.state, structure.pt_override);
-  const employerPf = computeEmployerPF(basic, settings, structure.pf_applicable, pfOpts);
+  const employerPf = computeEmployerPF(pfBasis, settings, structure.pf_applicable, pfOpts);
   const employerEsi = computeEmployerESI(esiWage, settings, structure.esi_applicable);
   // Employer-borne benefits are prorated the same way earnings are: a person
   // who worked half the month costs half the month's Mediclaim.
@@ -741,7 +763,7 @@ async function computeDraftPayslip(client, emp, { month, year, workingDays, holM
  *  there is exactly one implementation of "what a draft payslip contains" —
  *  the old cron duplicated a simplified, drifted version of this; that
  *  drift is exactly what this function exists to eliminate. */
-async function runMonthlyPayroll({ month, year, force, actorId }) {
+async function runMonthlyPayroll({ month, year, force, actorId, payGroupId = null }) {
   const client = await pool.connect();
   try {
     const { holMap, rules } = await loadHolidaysAndRules(month, year);
@@ -752,7 +774,8 @@ async function runMonthlyPayroll({ month, year, force, actorId }) {
 
     const employees = await client.query(
       `SELECT id, first_name, last_name, joining_date, exit_date, status, state
-         FROM employees WHERE status = 'active'`
+         FROM employees WHERE status = 'active' AND ($1::uuid IS NULL OR pay_group_id = $1::uuid)`,
+      [payGroupId]
     );
 
     const results = { created: 0, updated: 0, skipped: 0, errors: [] };
@@ -846,7 +869,8 @@ router.post('/admin/run-month', authorize(...PAYROLL_ADMIN), logAuditWrapper('PA
     const year = Number(req.body.year) || new Date().getFullYear();
     const force = !!req.body.force;
     if (month < 1 || month > 12) return res.status(400).json({ success: false, message: 'Invalid month' });
-    const results = await runMonthlyPayroll({ month, year, force, actorId: req.user._id });
+    const payGroupId = /^[0-9a-f-]{36}$/i.test(String(req.body.payGroupId || '')) ? req.body.payGroupId : null;
+    const results = await runMonthlyPayroll({ month, year, force, actorId: req.user._id, payGroupId });
     res.json({ success: true, results });
   } catch (err) {
     serverError(res, err);
@@ -872,7 +896,8 @@ router.post('/admin/run-month/preview', authorize(...PAYROLL_ADMIN), async (req,
     const employees = await pool.query(
       `SELECT id, employee_id AS "employeeCode", first_name AS "firstName", last_name AS "lastName", department, designation,
               joining_date, exit_date, status, state
-         FROM employees WHERE status = 'active' ORDER BY first_name ASC`
+         FROM employees WHERE status = 'active' AND ($1::uuid IS NULL OR pay_group_id = $1::uuid) ORDER BY first_name ASC`,
+      [/^[0-9a-f-]{36}$/i.test(String(req.body.payGroupId || '')) ? req.body.payGroupId : null]
     );
 
     const periodStart = monthStart.toLocaleDateString('en-CA');
@@ -906,7 +931,7 @@ router.post('/admin/run-month/preview', authorize(...PAYROLL_ADMIN), async (req,
   }
 });
 
-router.get('/admin/payslips', authorize('admin', 'director', 'hr_admin', 'manager'), async (req, res) => {
+router.get('/admin/payslips', authorize('admin', 'director', 'hr_admin', 'manager'), managerPayGate, async (req, res) => {
   try {
     const month = Number(req.query.month) || (new Date().getMonth() + 1);
     const year = Number(req.query.year) || new Date().getFullYear();
@@ -970,7 +995,7 @@ router.get('/admin/payslips/export', authorize(...PAYROLL_ADMIN), async (req, re
   } catch (err) { serverError(res, err); }
 });
 
-router.get('/admin/payslips/:id', authorize('admin', 'director', 'hr_admin', 'manager'), async (req, res) => {
+router.get('/admin/payslips/:id', authorize('admin', 'director', 'hr_admin', 'manager'), managerPayGate, async (req, res) => {
   try {
     const r = await pool.query(
       `SELECT p.*,
@@ -995,7 +1020,7 @@ router.get('/admin/payslips/:id', authorize('admin', 'director', 'hr_admin', 'ma
   }
 });
 
-router.get('/admin/payslips/:id/preview-email', authorize('admin', 'director', 'hr_admin', 'manager'), async (req, res) => {
+router.get('/admin/payslips/:id/preview-email', authorize('admin', 'director', 'hr_admin', 'manager'), managerPayGate, async (req, res) => {
   try {
     const r = await pool.query(
       `SELECT p.*, e.first_name, e.last_name, e.reporting_manager_id, e.approving_authority_id
@@ -1029,6 +1054,9 @@ router.put('/admin/payslips/:id/lock', authorize(...PAYROLL_ADMIN), logAuditWrap
         });
       }
     }
+
+    const gate = await gateMessage(req.params.id, { forLock: true, db: client });
+    if (gate) return res.status(400).json({ success: false, code: 'PAYROLL_GATE', message: gate });
 
     await client.query('BEGIN');
     const lockRes = await client.query(
@@ -1130,11 +1158,14 @@ router.put('/admin/payslips/:id/lock', authorize(...PAYROLL_ADMIN), logAuditWrap
 
 router.put('/admin/payslips/:id/mark-paid', authorize(...PAYROLL_ADMIN), logAuditWrapper('MARK_PAID', 'payslip'), async (req, res) => {
   try {
+    const gate = await gateMessage(req.params.id);
+    if (gate) return res.status(400).json({ success: false, code: 'PAYROLL_GATE', message: gate });
     const r = await pool.query(
       `UPDATE payroll_payslips SET status='paid', paid_at=NOW() WHERE id=$1 AND status='locked' RETURNING id`,
       [req.params.id]
     );
     if (r.rows.length === 0) return res.status(400).json({ success: false, message: 'Only locked payslips can be marked paid' });
+    notifySalaryCredited(req.params.id); // not awaited: an email delay must not hold up HR
     res.json({ success: true });
   } catch (err) { serverError(res, err); }
 });
@@ -1177,7 +1208,7 @@ router.get('/my/:id', async (req, res) => {
   } catch (err) { serverError(res, err); }
 });
 
-router.get('/team', authorize('admin', 'director', 'hr_admin', 'manager'), async (req, res) => {
+router.get('/team', authorize('admin', 'director', 'hr_admin', 'manager'), managerPayGate, async (req, res) => {
   try {
     const month = Number(req.query.month) || (new Date().getMonth() + 1);
     const year = Number(req.query.year) || new Date().getFullYear();
@@ -1390,7 +1421,7 @@ async function sendLockEmail(payslipId) {
   await pool.query(`UPDATE payroll_payslips SET email_sent_at = NOW() WHERE id = $1`, [payslipId]);
 }
 
-router.get('/admin/payslips/:id/pdf', authorize('admin', 'director', 'hr_admin', 'manager'), async (req, res) => {
+router.get('/admin/payslips/:id/pdf', authorize('admin', 'director', 'hr_admin', 'manager'), managerPayGate, async (req, res) => {
   try {
     const r = await pool.query(
       `SELECT p.*, e.employee_id AS "employeeCode", e.first_name AS "firstName", e.last_name AS "lastName",
@@ -1529,8 +1560,13 @@ router.get('/declarations/my', async (req, res) => {
       `SELECT id, financial_year AS "financialYear", regime,
               hra_annual_rent AS "hraAnnualRent", section_80c AS "section80c", section_80d AS "section80d",
               section_80e AS "section80e", home_loan_interest AS "homeLoanInterest", other_deductions AS "otherDeductions",
+              d.metro_city AS "metroCity", d.landlord_name AS "landlordName", d.landlord_pan AS "landlordPan",
+              d.prev_employer_name AS "prevEmployerName", d.prev_employer_tan AS "prevEmployerTan",
+              d.prev_gross AS "prevGross", d.prev_tds AS "prevTds", d.prev_pf AS "prevPf", d.prev_pt AS "prevPt",
+              d.proof_status AS "proofStatus", d.proof_note AS "proofNote", d.proof_submitted_at AS "proofSubmittedAt",
+              d.verified_amounts AS "verifiedAmounts", d.proof_verified_at AS "proofVerifiedAt",
               status, rejection_reason AS "rejectionReason", created_at AS "createdAt", updated_at AS "updatedAt"
-         FROM payroll_tax_declarations WHERE employee_id = $1 AND financial_year = $2`,
+         FROM payroll_tax_declarations d WHERE employee_id = $1 AND financial_year = $2`,
       [req.user._id, fy]
     );
     res.json({ success: true, data: r.rows[0] || null, financialYear: fy });
@@ -1560,6 +1596,29 @@ router.post('/declarations', logAuditWrapper('SUBMIT', 'tax_declaration'), async
     const homeLoanInterest = isOld ? num(b.homeLoanInterest) : 0;
     const otherDeductions = isOld ? num(b.otherDeductions) : 0;
 
+    // HRA details (old regime) and income from an earlier employer this year
+    // (both regimes: it changes the tax on everything paid here).
+    const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+    const TAN_RE = /^[A-Z]{4}[0-9]{5}[A-Z]$/;
+    const metroCity = isOld && !!b.metroCity;
+    const landlordName = isOld && hraAnnualRent > 0 ? (String(b.landlordName || '').trim().slice(0, 150) || null) : null;
+    const landlordPan = isOld && hraAnnualRent > 0 ? (String(b.landlordPan || '').trim().toUpperCase() || null) : null;
+    if (landlordPan && !PAN_RE.test(landlordPan)) return res.status(400).json({ success: false, message: 'Landlord PAN should look like ABCDE1234F.' });
+    if (isOld && hraAnnualRent > 0) {
+      const lim = (await getTaxParams(pool, fy, 'old')).limits || {};
+      if (hraAnnualRent > (lim.landlordPanAboveRent ?? 100000) && !landlordPan) {
+        return res.status(400).json({ success: false, message: `Rent above ${Number(lim.landlordPanAboveRent ?? 100000).toLocaleString('en-IN')} a year needs the landlord's PAN.` });
+      }
+      if (!landlordName) return res.status(400).json({ success: false, message: "Enter the landlord's name for the rent you claim." });
+    }
+    const prevEmployerName = String(b.prevEmployerName || '').trim().slice(0, 200) || null;
+    const prevEmployerTan = String(b.prevEmployerTan || '').trim().toUpperCase() || null;
+    if (prevEmployerTan && !TAN_RE.test(prevEmployerTan)) return res.status(400).json({ success: false, message: 'Previous employer TAN should look like ABCD12345E.' });
+    const prevGross = num(b.prevGross), prevTds = num(b.prevTds), prevPf = num(b.prevPf), prevPt = num(b.prevPt);
+    if ((prevGross > 0 || prevTds > 0) && !prevEmployerName) return res.status(400).json({ success: false, message: 'Enter the previous employer name.' });
+    if (prevTds > prevGross) return res.status(400).json({ success: false, message: 'Tax deducted cannot be more than the income from the previous employer.' });
+    const extra = [metroCity, landlordName, landlordPan, prevEmployerName, prevEmployerTan, prevGross, prevTds, prevPf, prevPt];
+
     const existing = await pool.query(`SELECT id, status FROM payroll_tax_declarations WHERE employee_id = $1 AND financial_year = $2`, [req.user._id, fy]);
     if (existing.rows[0] && existing.rows[0].status === 'approved') {
       return res.status(400).json({ success: false, message: 'Declaration already approved — contact HR for revisions' });
@@ -1568,16 +1627,19 @@ router.post('/declarations', logAuditWrapper('SUBMIT', 'tax_declaration'), async
     if (existing.rows[0]) {
       const r = await pool.query(
         `UPDATE payroll_tax_declarations SET regime=$1, hra_annual_rent=$2, section_80c=$3, section_80d=$4,
-                section_80e=$5, home_loan_interest=$6, other_deductions=$7, status='submitted', rejection_reason=NULL, updated_at=NOW()
+                section_80e=$5, home_loan_interest=$6, other_deductions=$7, status='submitted', rejection_reason=NULL, updated_at=NOW(),
+                metro_city=$9, landlord_name=$10, landlord_pan=$11, prev_employer_name=$12, prev_employer_tan=$13,
+                prev_gross=$14, prev_tds=$15, prev_pf=$16, prev_pt=$17
           WHERE id=$8 RETURNING id`,
-        [regime, hraAnnualRent, section80c, section80d, section80e, homeLoanInterest, otherDeductions, existing.rows[0].id]
+        [regime, hraAnnualRent, section80c, section80d, section80e, homeLoanInterest, otherDeductions, existing.rows[0].id, ...extra]
       );
       return res.json({ success: true, id: r.rows[0].id });
     }
     const r = await pool.query(
-      `INSERT INTO payroll_tax_declarations (employee_id, financial_year, regime, hra_annual_rent, section_80c, section_80d, section_80e, home_loan_interest, other_deductions)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-      [req.user._id, fy, regime, hraAnnualRent, section80c, section80d, section80e, homeLoanInterest, otherDeductions]
+      `INSERT INTO payroll_tax_declarations (employee_id, financial_year, regime, hra_annual_rent, section_80c, section_80d, section_80e, home_loan_interest, other_deductions,
+         metro_city, landlord_name, landlord_pan, prev_employer_name, prev_employer_tan, prev_gross, prev_tds, prev_pf, prev_pt)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
+      [req.user._id, fy, regime, hraAnnualRent, section80c, section80d, section80e, homeLoanInterest, otherDeductions, ...extra]
     );
     res.status(201).json({ success: true, id: r.rows[0].id });
   } catch (err) {
@@ -1594,6 +1656,11 @@ router.get('/admin/declarations', authorize(...PAYROLL_ADMIN), async (req, res) 
       `SELECT d.id, d.financial_year AS "financialYear", d.regime,
               d.hra_annual_rent AS "hraAnnualRent", d.section_80c AS "section80c", d.section_80d AS "section80d",
               d.section_80e AS "section80e", d.home_loan_interest AS "homeLoanInterest", d.other_deductions AS "otherDeductions",
+              d.metro_city AS "metroCity", d.landlord_name AS "landlordName", d.landlord_pan AS "landlordPan",
+              d.prev_employer_name AS "prevEmployerName", d.prev_employer_tan AS "prevEmployerTan",
+              d.prev_gross AS "prevGross", d.prev_tds AS "prevTds", d.prev_pf AS "prevPf", d.prev_pt AS "prevPt",
+              d.proof_status AS "proofStatus", d.proof_note AS "proofNote", d.proof_submitted_at AS "proofSubmittedAt",
+              d.verified_amounts AS "verifiedAmounts", d.proof_verified_at AS "proofVerifiedAt",
               d.status, d.rejection_reason AS "rejectionReason", d.created_at AS "createdAt", d.updated_at AS "updatedAt",
               e.id AS "employeeId", e.employee_id AS "employeeCode", e.first_name AS "firstName", e.last_name AS "lastName",
               e.department, e.designation
@@ -1835,6 +1902,61 @@ router.get('/admin/reports/neft', authorize(...PAYROLL_ADMIN), async (req, res) 
   } catch (err) { serverError(res, err); }
 });
 
+/* Per-year tax rules beyond the slabs (standard deduction, 87A rebate,
+ * marginal relief, cess). Read by computeMonthlyTDS via getTaxParams. */
+const TAX_PARAM_COLS = `regime, standard_deduction AS "standardDeduction", rebate_income_limit AS "rebateIncomeLimit",
+  rebate_max AS "rebateMax", marginal_relief AS "marginalRelief", cess_rate AS "cessRate", limits, updated_at AS "updatedAt"`;
+
+router.get('/admin/tax-params', authorize(...PAYROLL_ADMIN), async (req, res) => {
+  try {
+    const fy = req.query.fy || currentFY();
+    const r = await pool.query(`SELECT ${TAX_PARAM_COLS} FROM payroll_tax_params WHERE financial_year = $1`, [fy]);
+    const out = { old: null, new: null };
+    for (const row of r.rows) out[row.regime] = row;
+    res.json({ success: true, data: out, financialYear: fy });
+  } catch (err) { serverError(res, err); }
+});
+
+router.put('/admin/tax-params/:fy/:regime', authorize(...PAYROLL_ADMIN), async (req, res) => {
+  try {
+    const { fy, regime } = req.params;
+    if (!/^\d{4}-\d{2}$/.test(fy) || !['old', 'new'].includes(regime)) {
+      return res.status(400).json({ success: false, message: 'Use a financial year like 2026-27 and regime old or new' });
+    }
+    const b = req.body || {};
+    const n = (v) => Number(v);
+    const sd = n(b.standardDeduction), lim = n(b.rebateIncomeLimit), max = n(b.rebateMax), cess = n(b.cessRate ?? 0.04);
+    if (![sd, lim, max].every(v => Number.isFinite(v) && v >= 0) || !(cess >= 0 && cess <= 0.2)) {
+      return res.status(400).json({ success: false, message: 'Amounts must be zero or more; cess is a fraction such as 0.04' });
+    }
+    const before = (await pool.query(`SELECT ${TAX_PARAM_COLS} FROM payroll_tax_params WHERE financial_year=$1 AND regime=$2`, [fy, regime])).rows[0] || null;
+    // Old-regime caps and HRA percentages. Only known keys, each a number >= 0.
+    const limits = { ...DEFAULT_LIMITS, ...(before?.limits || {}) };
+    if (b.limits && typeof b.limits === 'object') {
+      for (const k of Object.keys(DEFAULT_LIMITS)) {
+        if (b.limits[k] === undefined) continue;
+        const v = Number(b.limits[k]);
+        if (!Number.isFinite(v) || v < 0 || (/Pct$/.test(k) && v > 1)) {
+          return res.status(400).json({ success: false, message: `${k} must be zero or more${/Pct$/.test(k) ? ' and a fraction such as 0.5' : ''}` });
+        }
+        limits[k] = v;
+      }
+    }
+    const r = await pool.query(
+      `INSERT INTO payroll_tax_params (financial_year, regime, standard_deduction, rebate_income_limit, rebate_max, marginal_relief, cess_rate, updated_by, updated_at, limits)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW(),$9::jsonb)
+       ON CONFLICT (financial_year, regime) DO UPDATE SET standard_deduction=EXCLUDED.standard_deduction,
+         rebate_income_limit=EXCLUDED.rebate_income_limit, rebate_max=EXCLUDED.rebate_max,
+         marginal_relief=EXCLUDED.marginal_relief, cess_rate=EXCLUDED.cess_rate,
+         updated_by=EXCLUDED.updated_by, updated_at=NOW(), limits=EXCLUDED.limits
+       RETURNING ${TAX_PARAM_COLS}`,
+      [fy, regime, sd, lim, max, !!b.marginalRelief, cess, req.user._id, JSON.stringify(limits)]
+    );
+    await logAudit(req, { action: 'payroll.tax_params', resource: 'payroll_tax_params', resourceId: `${fy}/${regime}`, changes: { before, after: r.rows[0] } });
+    res.json({ success: true, data: r.rows[0], message: `Tax rules saved for FY ${fy} (${regime} regime)` });
+  } catch (err) { serverError(res, err); }
+});
+
 router.get('/admin/tax-slabs', authorize(...PAYROLL_ADMIN), async (req, res) => {
   try {
     const fy = req.query.fy || currentFY();
@@ -1851,6 +1973,16 @@ router.get('/admin/tax-slabs', authorize(...PAYROLL_ADMIN), async (req, res) => 
 
 module.exports = router;
 module.exports.runMonthlyPayroll = runMonthlyPayroll;
+// Used by payroll-extras.js (LOP correction, parallel test) so they compute a
+// payslip exactly the way the run does.
+module.exports.computeDraftPayslip = computeDraftPayslip;
+module.exports.draftContext = async function draftContext(month, year) {
+  const { holMap, rules } = await loadHolidaysAndRules(month, year);
+  const monthStart = new Date(year, month - 1, 1);
+  const monthEnd = new Date(year, month, 0);
+  const workingDays = workingDaysInRange(monthStart, monthEnd, holMap, rules);
+  return { month, year, workingDays, holMap, rules, fy: fyForMonth(month, year), monthStart, monthEnd };
+};
 // Reused by reports.js so the Leave/Attendance reports (Loss of pay,
 // Muster roll, Expected vs Worked Hours) read the working-day calendar and
 // LOP exactly the same way Payroll Run itself computes it — one

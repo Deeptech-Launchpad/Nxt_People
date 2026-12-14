@@ -5,6 +5,7 @@ import api from '../../../utils/api';
 import { Card, Note, Spinner } from '../configKit';
 import useSortable from '../../../components/table/useSortable';
 import SortableTh from '../../../components/table/SortableTh';
+import { askConfirm } from '../../../utils/confirm';
 
 // Email Templates — the wording of the mail the system sends.
 //
@@ -47,8 +48,8 @@ export default function EmailTemplates({ service = 'attendance' }) {
       .finally(() => setBusy(false));
   };
 
-  const remove = row => {
-    if (!window.confirm(`Delete "${row.name}"?`)) return;
+  const remove = async row => {
+    if (!await askConfirm(`Delete "${row.name}"?`)) return;
     api.delete(`/automation/templates/${row.id}`)
       .then(() => { toast.success('Template deleted'); load(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not delete'));

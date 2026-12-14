@@ -85,10 +85,10 @@ export default function ComplianceSettings() {
   if (loading) return <div className="max-w-3xl mx-auto p-6 text-center text-slate-400 py-16">Loading…</div>;
 
   return (
-    <div className="max-w-3xl mx-auto p-6 space-y-5">
+    <div className="pay-page min-h-full bg-[#f6f7fa] px-6 py-5 space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-[20px] font-bold text-slate-800">Payroll · Compliance Settings</h1>
+          <h1 className="text-[20px] font-bold text-slate-800">Compliance Settings</h1>
           <p className="text-[15px] text-slate-500 mt-1">PF, ESI, and Professional Tax rates used across every payroll run.</p>
         </div>
         {history.length > 0 && (

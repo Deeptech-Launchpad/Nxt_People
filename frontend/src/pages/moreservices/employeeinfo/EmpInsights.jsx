@@ -19,7 +19,7 @@ import api from '../../../utils/api';
 
 // One palette, used in order, so the same category keeps the same colour
 // across every chart on the page.
-const COLORS = ['#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#ef4444',
+const COLORS = ['#4f4880', '#8b5cf6', '#10b981', '#f59e0b', '#ef4444',
                 '#06b6d4', '#ec4899', '#84cc16', '#6366f1', '#f97316', '#64748b'];
 
 const Card = ({ title, children, className = '' }) => (

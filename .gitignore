@@ -53,3 +53,28 @@ backend/uploads/
 # so it is never source.
 /no-checkin-*.csv
 /*-report.csv
+
+# ── Local-only SQLite dummy data + isolated test stack (never commit/deploy) ──
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+/nxt-people-dummy-db/
+/local-dummy/
+
+# Local database backups (real data — never commit)
+/db-backups/
+
+# Organisation data exports (real employee data — never commit)
+/employees-*.xlsx
+/Team_Approvals_*.xls
+/holidays-*.csv
+
+# Full database dumps (real employee PII + real password hashes — never commit)
+/nxtpeople_full_*.sql/
+/nxtpeople_full_*.sql.gz
+*.sql.gz
+/export_*/
+/nxt_people_export

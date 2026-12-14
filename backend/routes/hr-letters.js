@@ -55,7 +55,7 @@ const VALID_STATUSES = ['requested', 'in_progress', 'issued', 'rejected'];
 const SELECT_OWN = `
   SELECT l.id AS "_id",
          l.letter_type AS "letterType", l.purpose, l.status,
-         l.letter_url AS "letterUrl",
+         l.letter_url AS "letterUrl", l.generated_letter_id AS "generatedLetterId",
          l.rejection_reason AS "rejectionReason",
          l.processed_at AS "processedAt", l.created_at AS "createdAt"
     FROM hr_letter_requests l
@@ -66,7 +66,7 @@ const SELECT_OWN = `
 const SELECT_ALL = `
   SELECT l.id AS "_id",
          l.letter_type AS "letterType", l.purpose, l.status,
-         l.letter_url AS "letterUrl",
+         l.letter_url AS "letterUrl", l.generated_letter_id AS "generatedLetterId",
          l.rejection_reason AS "rejectionReason",
          l.processed_at AS "processedAt", l.created_at AS "createdAt",
          json_build_object(

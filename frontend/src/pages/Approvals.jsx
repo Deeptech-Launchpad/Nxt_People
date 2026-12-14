@@ -1,5 +1,5 @@
 ﻿import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { CheckCircle, CheckCheck, XCircle, Clock, Home, RefreshCw, Gift, Search, Eye, Briefcase, ChevronLeft, ChevronRight, X, Download, LogOut } from 'lucide-react';
+import { CheckCircle, CheckCheck, XCircle, Clock, Clock3, Home, RefreshCw, Gift, Search, Eye, Briefcase, ChevronLeft, ChevronRight, X, Check, CalendarDays, KeyRound, Wallet, UserRound, Download, LogOut } from 'lucide-react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
@@ -13,6 +13,7 @@ import { LEAVE_APPROVALS_BASE, APPROVALS_TABS } from './moreservices/operationsW
 import { setWorkspaceBadges, clearWorkspaceBadges } from '../utils/workspaceBadges';
 import { useFormat, formatTime, formatHoursDuration } from '../utils/datetime';
 import ExitInterviewModal from './moreservices/employeeinfo/ExitInterviewModal';
+import { askConfirm } from '../utils/confirm';
 
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
@@ -31,6 +32,9 @@ const KIND_META = {
   wfh:            { icon: Home,      bg: 'bg-indigo-50',  text: 'text-indigo-600',  label: 'Work From Home',            endpoint: 'wfh' },
   on_duty:        { icon: Briefcase, bg: 'bg-violet-50',  text: 'text-violet-600',  label: 'On Duty',                   endpoint: 'on-duty' },
   comp_off:       { icon: Gift,      bg: 'bg-emerald-50', text: 'text-emerald-600', label: 'Comp-Off',                  endpoint: 'comp-off' },
+  timesheet:      { icon: Clock3,    bg: 'bg-cyan-50',    text: 'text-cyan-700',    label: 'Timesheet',                endpoint: 'timesheets' },
+  expense:        { icon: Wallet,    bg: 'bg-amber-50',   text: 'text-amber-700',   label: 'Expense claim',            endpoint: 'compensation' },
+  profile_change: { icon: UserRound, bg: 'bg-violet-50',  text: 'text-violet-700',  label: 'Profile change',           endpoint: 'record-approvals/queue' },
 };
 
 // "Half Day" alone doesn't say which half, and the two read very differently
@@ -291,7 +295,7 @@ export default function Approvals({ embedded = false }) {
   // Approve All is available to HR / Super Admin and Team Leads (managers).
   // Managers are still scoped server-side to requests they actually approve.
   const canApproveAll = ['admin', 'director', 'hr_admin', 'manager'].includes(user?.role);
-  const [data, setData] = useState({ leaves: [], permissions: [], regularizations: [], wfhRequests: [], compOffs: [], onDuty: [], total: 0 });
+  const [data, setData] = useState({ leaves: [], permissions: [], regularizations: [], wfhRequests: [], compOffs: [], onDuty: [], timesheets: [], expenses: [], profileChanges: [], total: 0 });
   const [loading, setLoading] = useState(true);
   const [localTab, setLocalTab] = useState(() => {
     const t = new URLSearchParams(window.location.search).get('tab');
@@ -379,6 +383,9 @@ export default function Approvals({ embedded = false }) {
   const [detailWfh, setDetailWfh] = useState(null);
   const [detailCompOff, setDetailCompOff] = useState(null);
   const [detailOnDuty, setDetailOnDuty] = useState(null);
+  const [detailTimesheet, setDetailTimesheet] = useState(null);
+  const [detailExpense, setDetailExpense] = useState(null);
+  const [detailProfileChange, setDetailProfileChange] = useState(null);
 
   // Phase 3B.1 — Exit Interview approver tasks (reporting_authority/handover
   // only; no_dues item-level tasks for Division Head arrive with Stage 5's
@@ -399,6 +406,15 @@ export default function Approvals({ embedded = false }) {
   const [editing, setEditing] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState('');
+  /* Bulk selection: key "endpoint:id" → { endpoint, id, name }. */
+  const [picked, setPicked] = useState({});
+  const [bulkBusy, setBulkBusy] = useState(false);
+  /* Everyone's leave below this approver — to warn when approving would leave
+   * the team short on the same days. */
+  const [teamLeaves, setTeamLeaves] = useState([]);
+  useEffect(() => {
+    api.get('/team/leave-requests?scope=all&limit=500').then(r => setTeamLeaves(r.data.data || [])).catch(() => {});
+  }, []);
   const [rejectModal, setRejectModal] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
   const PAGE_SIZE = 25;
@@ -422,8 +438,27 @@ export default function Approvals({ embedded = false }) {
     // summary tiles above it. The five pending queues ignore these params
     // server-side (see approvals.js) — a request that's still pending is
     // live work no matter what month happens to be showing beside it.
-    api.get(`/approvals/pending?month=${sumMonth}&year=${sumYear}`)
-      .then(res => {
+    Promise.all([
+      api.get(`/approvals/pending?month=${sumMonth}&year=${sumYear}`),
+      api.get('/timesheets').catch(err => {
+        // The approvals page is also used by non-approver roles in a few
+        // embedded views. A role that cannot review time should still see
+        // its normal leave queues instead of losing the whole page to a 403.
+        if (err.response?.status === 403) return { data: { data: [] } };
+        throw err;
+      }),
+      api.get('/compensation').catch(err => {
+        if (err.response?.status === 403) return { data: { data: [] } };
+        throw err;
+      }),
+      api.get('/record-approvals/queue?form=employee&status=pending').catch(err => {
+        if (err.response?.status === 403) return { data: { data: [] } };
+        throw err;
+      }),
+      api.get('/record-approvals/queue?form=employee&status=approved').catch(() => ({ data: { data: [] } })),
+      api.get('/record-approvals/queue?form=employee&status=rejected').catch(() => ({ data: { data: [] } })),
+    ])
+      .then(([res, timesheetRes, expenseRes, recordRes, recordApprovedRes, recordRejectedRes]) => {
         const d = res.data.data || {};
         const allLeaves = d.leaves || [];
         const permissions = allLeaves.filter(l => l.leaveType === 'permission');
@@ -432,6 +467,27 @@ export default function Approvals({ embedded = false }) {
         const wfhRequests = d.wfhRequests || [];
         const compOffs = d.compOffs || [];
         const onDuty = d.onDuty || [];
+        const allTimesheets = timesheetRes.data.data || [];
+        const timesheets = allTimesheets
+          .filter(x => x.status === 'submitted' && x.employee?._id !== user?._id)
+          .map(x => ({ ...x, canAct: true }));
+        const allExpenses = expenseRes.data.data || [];
+        const expenses = allExpenses
+          .filter(x => x.status === 'pending' && x.employee?._id !== user?._id)
+          .map(x => ({ ...x, canAct: true }));
+        const mapRecordChange = x => ({
+          ...x,
+          kind: 'profile_change',
+          employee: { _id: x.submittedBy?.id, firstName: x.submittedBy?.firstName, lastName: x.submittedBy?.lastName, employeeId: x.submittedBy?.code },
+          canAct: x.submittedBy?.id !== user?._id,
+        });
+        const profileChanges = (recordRes.data.data || []).map(mapRecordChange);
+        const settledProfileChanges = [...(recordApprovedRes.data.data || []), ...(recordRejectedRes.data.data || [])].map(mapRecordChange);
+        const inSelectedMonth = (x) => {
+          const raw = x.approvedAt || x.decidedAt || x.createdAt || x.weekEndDate;
+          const dt = raw ? new Date(raw) : null;
+          return dt && !Number.isNaN(dt.getTime()) && dt.getMonth() + 1 === sumMonth && dt.getFullYear() === sumYear;
+        };
 
         /* The API returns approved and rejected together in one list per
          * request type, already scoped to this month, and the two history
@@ -446,6 +502,13 @@ export default function Approvals({ embedded = false }) {
           ...(d.approvedWfh || []).map(x => ({ ...x, kind: 'wfh' })),
           ...(d.approvedOnDuty || []).map(x => ({ ...x, kind: 'on_duty' })),
           ...(d.approvedCompOffs || []).map(x => ({ ...x, kind: 'comp_off' })),
+          ...allTimesheets
+            .filter(x => ['approved', 'rejected'].includes(x.status) && inSelectedMonth(x))
+            .map(x => ({ ...x, kind: 'timesheet' })),
+          ...allExpenses
+            .filter(x => ['approved', 'rejected'].includes(x.status) && inSelectedMonth(x))
+            .map(x => ({ ...x, kind: 'expense' })),
+          ...settledProfileChanges.filter(inSelectedMonth),
         ];
         const byCreatedDesc = (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
         // Approved Requests reads newest-decided-first — the final approval
@@ -470,9 +533,12 @@ export default function Approvals({ embedded = false }) {
           wfhRequests,
           compOffs,
           onDuty,
+          timesheets,
+          expenses,
+          profileChanges,
           approvedLeaves: approved,
           rejectedLeaves: rejected,
-          total: d.total || 0,
+          total: (d.total || 0) + timesheets.length + expenses.length + profileChanges.filter(x => x.canAct).length,
         });
 
         if (!silent && !hadExplicitTab.current && !autoSwitched.current) {
@@ -484,6 +550,9 @@ export default function Approvals({ embedded = false }) {
             ['leaves', leaves], ['permissions', permissions],
             ['regularizations', regularizations], ['wfh', wfhRequests],
             ['compoff', compOffs], ['onduty', onDuty],
+            ['timesheets', timesheets],
+            ['expenses', expenses],
+            ['profileChanges', profileChanges.filter(x => x.canAct)],
           ];
           const currentIsEmpty = !(byTab.find(([id]) => id === tab)?.[1]?.length);
           if (currentIsEmpty) {
@@ -546,18 +615,27 @@ export default function Approvals({ embedded = false }) {
       ...(data.wfhRequests || []),
       ...(data.compOffs || []),
       ...(data.onDuty || []),
+      ...(data.timesheets || []),
+      ...(data.expenses || []),
+      ...(data.profileChanges || []),
     ];
     const found = allItems.find(item => item._id === openId);
     if (!found) return;
     const typeToTab = { permission: 'permissions' };
     const keep = { keepParams: true };
     if (data.onDuty?.find(o => o._id === openId)) setTab('onduty', keep);
+    else if (data.timesheets?.find(t => t._id === openId)) setTab('timesheets', keep);
+    else if (data.expenses?.find(e => e._id === openId)) setTab('expenses', keep);
+    else if (data.profileChanges?.find(p => p._id === openId)) setTab('profileChanges', keep);
     else if (data.regularizations?.find(r => r._id === openId)) setTab('regularizations', keep);
     else if (data.permissions?.find(p => p._id === openId)) setTab('permissions', keep);
     else if (data.approvedLeaves?.find(l => l._id === openId)) setTab('approvedLeaves', keep);
     else if (data.rejectedLeaves?.find(l => l._id === openId)) setTab('rejectedLeaves', keep);
     else setTab(typeToTab[found.leaveType] || 'leaves', keep);
-    setDetailLeave(found);
+    if (data.timesheets?.find(t => t._id === openId) || found.kind === 'timesheet') setDetailTimesheet(found);
+    else if (data.expenses?.find(e => e._id === openId) || found.kind === 'expense') setDetailExpense(found);
+    else if (data.profileChanges?.find(p => p._id === openId) || found.kind === 'profile_change') setDetailProfileChange(found);
+    else setDetailLeave(found);
     setDetailBalance(null);
     if (found.status === 'pending' && found.employee?._id) {
       api.get(`/leaves/balance?employeeId=${found.employee._id}&year=${new Date(found.startDate || Date.now()).getFullYear()}`)
@@ -582,7 +660,13 @@ export default function Approvals({ embedded = false }) {
       // this approver's level — read it when present instead of always
       // claiming the generic "successfully", which implied the request was
       // fully settled even when another approver was still pending.
-      const res = await api.put(`/${endpoint}/${id}/action`, { action: act, rejectionReason: reason, approveAll });
+      const wireAction = endpoint === 'compensation'
+        ? (act === 'approved' ? 'approve' : act === 'rejected' ? 'reject' : act)
+        : act;
+      const payload = endpoint === 'record-approvals/queue'
+        ? { action: wireAction, note: reason }
+        : { action: wireAction, rejectionReason: reason, approveAll };
+      const res = await api.put(`/${endpoint}/${id}/action`, payload);
       toast.success(res.data?.message || (approveAll ? 'All levels approved' : `${act.charAt(0).toUpperCase() + act.slice(1)} successfully`));
       // A lingering ?openId= from a notification-link visit otherwise makes
       // the auto-open effect above reopen THIS request's popup on the very
@@ -598,6 +682,15 @@ export default function Approvals({ embedded = false }) {
       loadSummary();
     } catch (err) { toast.error(err.response?.data?.message || 'Failed'); }
     finally { setActionLoading(''); }
+  };
+
+  const openExpenseReceipt = async (claim) => {
+    try {
+      const r = await api.get(`/compensation/${claim._id}/receipt`, { responseType: 'blob' });
+      const url = URL.createObjectURL(r.data);
+      window.open(url, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) { toast.error(err.response?.data?.message || 'Could not open receipt'); }
   };
 
   const leaveTypeColors = {
@@ -616,6 +709,9 @@ export default function Approvals({ embedded = false }) {
     wfh: data.wfhRequests?.length,
     compoff: data.compOffs?.length,
     onduty: data.onDuty?.length,
+    timesheets: data.timesheets?.length,
+    expenses: data.expenses?.length,
+    profileChanges: data.profileChanges?.filter(x => x.canAct).length,
   };
   const TABS = APPROVALS_TABS.map(t => [t.id, t.label, tabCounts[t.id]]);
 
@@ -661,111 +757,333 @@ export default function Approvals({ embedded = false }) {
     if (item.kind === 'wfh') setDetailWfh(item);
     else if (item.kind === 'comp_off') setDetailCompOff(item);
     else if (item.kind === 'on_duty') setDetailOnDuty(item);
+    else if (item.kind === 'timesheet') setDetailTimesheet(item);
+    else if (item.kind === 'expense') setDetailExpense(item);
+    else if (item.kind === 'profile_change') setDetailProfileChange(item);
     else setDetailLeave(item);
   };
 
-  const ActionBtns = ({ endpoint, id, type, canActLeave, status }) => {
-    let canAct = false;
-    if (endpoint === 'leaves' || endpoint === 'regularizations' || endpoint === 'comp-off' || endpoint === 'wfh' || endpoint === 'on-duty') {
-      canAct = status === 'pending' && !!canActLeave;
-    } else {
-      canAct = (status === 'pending' || status === 'submitted');
-    }
+  /* ── Visual language for each request kind ── */
+  const LOOK = {
+    leave:          { icon: CalendarDays, bg: '#ecebf6', fg: '#2a2260', label: 'Leave' },
+    permission:     { icon: KeyRound,     bg: '#f4eefb', fg: '#6b4ba8', label: 'Permission' },
+    regularization: { icon: Clock,        bg: '#e6f6fc', fg: '#1b7fa6', label: 'Regularization' },
+    wfh:            { icon: Home,         bg: '#e8f5ec', fg: '#2f8f4e', label: 'Work from home' },
+    on_duty:        { icon: Briefcase,    bg: '#fdf4e3', fg: '#a06a0a', label: 'On duty' },
+    comp_off:       { icon: Gift,         bg: '#fdeeee', fg: '#b84a4a', label: 'Comp-off' },
+    timesheet:      { icon: Clock3,       bg: '#e6f6fc', fg: '#117c99', label: 'Timesheet' },
+    expense:        { icon: Wallet,       bg: '#fff3d9', fg: '#9a6500', label: 'Expense claim' },
+    profile_change: { icon: UserRound,    bg: '#f4eefb', fg: '#6b4ba8', label: 'Profile change' },
+  };
+  const initials = (e) => `${e?.firstName?.[0] || ''}${e?.lastName?.[0] || ''}`.toUpperCase() || '?';
+  const PILL = { approved: 'bg-[#e8f5ec] text-[#2f8f4e]', rejected: 'bg-[#fdecec] text-[#c43b3b]', pending: 'bg-[#fdf4e3] text-[#a06a0a]', submitted: 'bg-[#e6f6fc] text-[#117c99]' };
 
+  const ActionBtns = ({ endpoint, id, canActLeave, status }) => {
+    const canAct = ['leaves', 'regularizations', 'comp-off', 'wfh', 'on-duty'].includes(endpoint)
+      ? status === 'pending' && !!canActLeave
+      : (status === 'pending' || status === 'submitted');
     if (!canAct) {
-      const displayStatus = status || 'Pending';
-      const statusColor = displayStatus === 'approved' ? 'text-emerald-600 bg-emerald-50 border-emerald-200' : 
-                          displayStatus === 'rejected' ? 'text-red-600 bg-red-50 border-red-200' :
-                          'text-slate-500 bg-slate-50 border-slate-200';
-      return (
-        <div className="flex-shrink-0">
-          <span className={`text-[13px] font-medium px-3 py-1.5 rounded-lg border capitalize ${statusColor}`}>
-            {displayStatus}
-          </span>
-        </div>
-      );
+      return <span className={`min-w-[78px] text-center text-[11.5px] px-2.5 py-1 rounded-full font-semibold capitalize ${PILL[status] || 'bg-[#f1f1f5] text-[#6b6b7b]'}`}>{status || 'pending'}</span>;
     }
-
-    // Show Approve/Reject buttons
     return (
-      <div className="flex items-center gap-2 flex-shrink-0">
-        <button onClick={() => action(endpoint, id, 'approved')} disabled={!!actionLoading}
-          className="flex items-center gap-1.5 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors disabled:opacity-50">
-          <CheckCircle size={13} /> Approve
-        </button>
-        {/* Approve every remaining level at once (leaves + comp-offs + wfh) — HR/SA + Team Leads. */}
+      <>
+        <button onClick={(e) => { e.stopPropagation(); action(endpoint, id, 'approved'); }} disabled={!!actionLoading} className="hm-act hm-act-ok"><Check size={14} strokeWidth={2.5} /> Approve</button>
         {(endpoint === 'leaves' || endpoint === 'comp-off' || endpoint === 'wfh') && canApproveAll && (
-          <button onClick={() => { if (confirm('Approve all remaining levels for this request? This skips any other pending approvers.')) action(endpoint, id, 'approved', undefined, true); }} disabled={!!actionLoading}
-            className="flex items-center gap-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors disabled:opacity-50">
-            <CheckCheck size={13} /> Approve All
-          </button>
+          <button title="Approve every remaining level" onClick={async (e) => { e.stopPropagation(); if (await askConfirm('Approve all remaining levels for this request? This skips any other pending approvers.')) action(endpoint, id, 'approved', undefined, true); }} disabled={!!actionLoading}
+            className="hm-act hm-act-view"><CheckCheck size={14} /></button>
         )}
-        <button onClick={() => { setRejectModal({ endpoint, id }); setRejectReason(''); }} disabled={!!actionLoading}
-          className="flex items-center gap-1.5 bg-red-50 text-red-500 hover:bg-red-100 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors disabled:opacity-50">
-          <XCircle size={13} /> Reject
-        </button>
+        <button title="Reject" onClick={(e) => { e.stopPropagation(); setRejectModal({ endpoint, id, reasonRequired: ['timesheets', 'compensation', 'record-approvals/queue'].includes(endpoint) }); setRejectReason(''); }} disabled={!!actionLoading} className="hm-act hm-act-no"><X size={14} strokeWidth={2.5} /></button>
+      </>
+    );
+  };
+
+  /* Where a multi-level request has got to, as dots: ● done, ◉ waiting, ○ ahead. */
+  const Levels = ({ levels, status }) => {
+    if (!Array.isArray(levels) || levels.length === 0) return null;
+    const done = levels.filter(a => a.status === 'approved').length;
+    return (
+      <div className="flex flex-col items-start gap-1">
+        <div className="flex items-center gap-1">
+          {levels.map((a, i) => (
+            <span key={i} className={`h-1.5 rounded-full transition-all ${a.status === 'approved' ? 'w-5 bg-[#2f8f4e]' : a.status === 'rejected' ? 'w-5 bg-[#d64545]' : i === done && status === 'pending' ? 'w-5 bg-[#e3a21a]' : 'w-3 bg-[#e6e6ee]'}`} />
+          ))}
+        </div>
+        <span className="text-[11px] text-[#9a9aa8]">{status === 'pending' ? `Level ${Math.min(done + 1, levels.length)} of ${levels.length}` : `${levels.length} level${levels.length === 1 ? '' : 's'}`}</span>
       </div>
     );
   };
 
+  /* One row shape for every kind of request. */
+  const pkey = (pk) => `${pk.endpoint}:${pk.id}`;
+  const togglePick = (pk) => setPicked(prev => { const n = { ...prev }; const k = pkey(pk); if (n[k]) delete n[k]; else n[k] = pk; return n; });
+  /* Others off on any of the same days (approved or still asked). */
+  const clashOf = (l) => {
+    if (!l?.startDate) return [];
+    const a = String(l.startDate).slice(0, 10), b = String(l.endDate || l.startDate).slice(0, 10);
+    const seen = new Set();
+    return teamLeaves.filter(x => x._id !== l._id && String(x.employee?._id) !== String(l.employee?._id)
+      && ['approved', 'pending'].includes(x.status) && x.leaveType !== 'permission'
+      && String(x.startDate).slice(0, 10) <= b && String(x.endDate || x.startDate).slice(0, 10) >= a)
+      .filter(x => { const k = String(x.employee?._id); if (seen.has(k)) return false; seen.add(k); return true; });
+  };
+  const ClashNote = ({ l }) => {
+    const c = clashOf(l);
+    if (!c.length) return null;
+    const names = c.map(x => x.employee?.firstName).filter(Boolean);
+    return (
+      <p className="mt-1 inline-flex items-center gap-1.5 text-[11.5px] font-semibold px-2 py-0.5 rounded-full bg-[#fdf4e3] text-[#8a5a06]" title={c.map(x => `${x.employee?.firstName} ${x.employee?.lastName} · ${x.status}`).join('\n')}>
+        ⚠ {c.length} other{c.length === 1 ? '' : 's'} off then: {names.slice(0, 3).join(', ')}{names.length > 3 ? '…' : ''}
+      </p>
+    );
+  };
+
+  const row = ({ key, emp, look, title, when, sub, reason, levels, status, notes, onView, actions, clickable, pick }) => (
+    <div key={key} onClick={clickable ? onView : undefined}
+      className={`group px-5 py-4 flex items-center gap-4 transition-colors ${pick && picked[pkey(pick)] ? 'bg-[#f7f6fd]' : 'hover:bg-[#fafafc]'} ${clickable ? 'cursor-pointer' : ''}`}>
+      {pick && (
+        <button type="button" onClick={(e) => { e.stopPropagation(); togglePick(pick); }} aria-label="Select"
+          className={`w-5 h-5 rounded-md border-2 flex items-center justify-center flex-shrink-0 transition-all ${picked[pkey(pick)] ? 'bg-[#2a2260] border-[#2a2260] text-white scale-105' : 'border-[#d2d1dd] hover:border-[#2a2260] bg-white'}`}>
+          {picked[pkey(pick)] && <Check size={12} strokeWidth={3} />}
+        </button>
+      )}
+      <div className="relative flex-shrink-0">
+        <span className="w-11 h-11 rounded-full bg-[#f1f1f7] text-[#2a2260] text-[14px] font-semibold flex items-center justify-center">{initials(emp)}</span>
+        <span className="absolute -bottom-1 -right-1 w-[22px] h-[22px] rounded-lg ring-2 ring-white flex items-center justify-center" style={{ background: look.bg, color: look.fg }}>
+          <look.icon size={12} strokeWidth={2.2} />
+        </span>
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="text-[14px] font-semibold text-[#17113d] truncate">
+          {emp?.firstName} {emp?.lastName}
+          <span className="font-normal text-[12px] text-[#9a9aa8]"> · {emp?.employeeId}{emp?.department ? ` · ${emp.department}` : ''}</span>
+        </p>
+        <p className="text-[13px] text-[#4a4a5a] mt-0.5 flex items-center gap-1.5 flex-wrap">
+          <span className="font-semibold capitalize" style={{ color: look.fg }}>{title}</span>
+          {when && <><span className="text-[#c4c4cf]">·</span><span>{when}</span></>}
+          {sub && <><span className="text-[#c4c4cf]">·</span><span className="text-[#8a8a98]">{sub}</span></>}
+        </p>
+        {reason && <p className="text-[12.5px] text-[#8a8a98] mt-0.5 truncate">{reason}</p>}
+        {notes}
+      </div>
+      <div className="hidden lg:block w-[130px] flex-shrink-0"><Levels levels={levels} status={status} /></div>
+      <div className="flex items-center gap-2 flex-shrink-0" onClick={e => e.stopPropagation()}>
+        {actions}
+        <button onClick={onView} className="att-icon-btn" title="View details"><Eye size={15} /></button>
+      </div>
+    </div>
+  );
+
+  const behalf = (levels) => pendingBehalfNote(levels) && <p className="text-[12px] text-[#a06a0a] mt-0.5">{pendingBehalfNote(levels)}</p>;
+  const range = (a, b) => (String(a).slice(0, 10) === String(b).slice(0, 10) || !b)
+    ? fmtDay(a, { weekday: 'short', day: 'numeric', month: 'short' })
+    : `${fmtDay(a, { day: 'numeric', month: 'short' })} – ${fmtDay(b, { day: 'numeric', month: 'short' })}`;
+  const openLeave = (l) => {
+    setDetailLeave(l); setDetailBalance(null);
+    if (l.status === 'pending' && l.employee?._id) {
+      api.get(`/leaves/balance?employeeId=${l.employee._id}&year=${new Date(l.startDate || Date.now()).getFullYear()}`)
+        .then(r => setDetailBalance(r.data.data || [])).catch(() => setDetailBalance(null));
+    }
+  };
+  const lookOf = (l) => l.kind && LOOK[l.kind] ? LOOK[l.kind] : l.leaveType === 'permission' ? LOOK.permission : LOOK.leave;
+
+  /* A settled request (Approved / Rejected tabs) of any kind. */
+  const settledRow = (l) => {
+    const look = lookOf(l);
+    const meta = KIND_META[l.kind];
+    const title = meta ? look.label : (LEAVE_TYPE_LABELS[l.leaveType] || `${l.leaveType} leave`);
+    let when, sub;
+    if (l.kind === 'regularization') { when = fmtDay(l.date, { weekday: 'short', day: 'numeric', month: 'short' }); sub = [l.checkIn && `In ${fmt.time(l.checkIn)}`, l.checkOut && `Out ${fmt.time(l.checkOut)}`].filter(Boolean).join(' · '); }
+    else if (l.kind === 'wfh') when = fmtDay(l.date, { weekday: 'short', day: 'numeric', month: 'short' });
+    else if (l.kind === 'on_duty') { when = range(l.startDate, l.endDate); sub = l.unit === 'hours' && l.startTime ? `${fmt.time(l.startTime)} – ${fmt.time(l.endTime)}` : null; }
+    else if (l.kind === 'comp_off') { when = `Worked ${fmtDay(l.workedDate, { day: 'numeric', month: 'short' })}`; sub = l.compOffDate ? `Off ${fmtDay(l.compOffDate, { day: 'numeric', month: 'short' })}` : null; }
+    else if (l.kind === 'timesheet') { when = range(l.weekStartDate, l.weekEndDate); sub = `${Number(l.totalHours || 0).toFixed(1)} hours`; }
+    else if (l.kind === 'expense') { when = fmtDay(l.claimDate, { weekday: 'short', day: 'numeric', month: 'short' }); sub = `₹${Number(l.amount || 0).toLocaleString('en-IN')}`; }
+    else if (l.kind === 'profile_change') { when = fmtDay(l.createdAt, { day: 'numeric', month: 'short' }); sub = `${(l.changes || []).length} field${(l.changes || []).length === 1 ? '' : 's'}`; }
+    else { when = range(l.startDate, l.endDate); sub = `${amountLabel(l, fmt.timeFormat)}${l.isHalfDay ? ` · ${halfDayLabel(l.halfDayType)}` : ''}`; }
+    return row({
+      key: l._id, emp: l.employee, look, title, when, sub, reason: l.reason, levels: l.approvalLevels, status: l.status, clickable: true,
+      onView: () => openSettledDetail(l),
+      notes: <>
+        {l.rejectionReason && <p className="text-[12px] text-[#c43b3b] mt-0.5 truncate">Reason: {l.rejectionReason}</p>}
+        {decisionLabel(l) && <p className="text-[11.5px] text-[#9a9aa8] mt-0.5">{decisionLabel(l)}</p>}
+      </>,
+      actions: <ActionBtns endpoint={meta?.endpoint || 'leaves'} id={l._id} canActLeave={false} status={l.status} />,
+    });
+  };
+
+  const pickedList = Object.values(picked);
+  useEffect(() => { setPicked({}); }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  const bulk = async (act) => {
+    if (!pickedList.length) return;
+    let reason;
+    if (act === 'rejected') {
+      const reasonRequired = pickedList.some(x => ['timesheets', 'compensation', 'record-approvals/queue'].includes(x.endpoint));
+      reason = window.prompt(`Reject ${pickedList.length} request${pickedList.length === 1 ? '' : 's'}? Add a reason${reasonRequired ? '' : ' (optional)'}:`, '');
+      if (reason === null) return;
+      if (reasonRequired && !reason.trim()) { toast.error('Add a reason before rejecting these requests.'); return; }
+    }
+    setBulkBusy(true);
+    let ok = 0, fail = 0;
+    for (const it of pickedList) {
+      try {
+        const wireAction = it.endpoint === 'compensation' ? (act === 'approved' ? 'approve' : 'reject') : act;
+        const payload = it.endpoint === 'record-approvals/queue'
+          ? { action: wireAction, note: reason || undefined }
+          : { action: wireAction, rejectionReason: reason || undefined };
+        await api.put(`/${it.endpoint}/${it.id}/action`, payload); ok++;
+      }
+      catch (_) { fail++; }
+    }
+    setBulkBusy(false);
+    setPicked({});
+    toast[fail ? 'error' : 'success'](`${ok} ${act === 'approved' ? 'approved' : 'rejected'}${fail ? ` · ${fail} could not be updated` : ''}`);
+    load(); loadSummary();
+  };
+  const selectAllOn = (list, endpoint) => {
+    const n = { ...picked };
+    (list || []).filter(x => ['pending', 'submitted'].includes(x.status) && x.canAct && x.employee?._id !== user?._id)
+      .forEach(x => { n[`${endpoint}:${x._id}`] = { endpoint, id: x._id, name: x.employee?.firstName }; });
+    setPicked(n);
+  };
+  const TAB_LIST = { leaves: [data.leaves, 'leaves'], permissions: [data.permissions, 'leaves'], regularizations: [data.regularizations, 'regularizations'],
+    wfh: [data.wfhRequests, 'wfh'], onduty: [data.onDuty, 'on-duty'], compoff: [data.compOffs, 'comp-off'], timesheets: [data.timesheets, 'timesheets'], expenses: [data.expenses, 'compensation'], profileChanges: [data.profileChanges, 'record-approvals/queue'] };
+
   const EmptyState = ({ icon: Icon, message }) => (
-    <div className="text-center py-16">
-      <Icon size={40} className="text-slate-200 mx-auto mb-3" />
-      <p className="text-slate-600">{message}</p>
+    <div className="text-center py-16 px-6">
+      <div className="w-14 h-14 mx-auto rounded-2xl bg-[#e8f5ec] flex items-center justify-center text-[#2f8f4e]"><Icon size={24} /></div>
+      <p className="text-[14.5px] font-semibold text-[#17113d] mt-4">{message}</p>
+      <p className="text-[12.5px] text-[#8a8a98] mt-1">New requests from your team will appear here.</p>
     </div>
   );
 
   const ShowMoreFooter = ({ tabId, total, shown }) => shown >= total ? null : (
     <div className="p-4 text-center">
-      <button onClick={() => showMore(tabId)} className="text-brand-600 hover:text-brand-700 text-sm font-semibold">
-        Show more ({total - shown} remaining)
+      <button onClick={() => showMore(tabId)} className="h-9 px-4 rounded-xl border border-[#e2e2ea] text-[12.5px] font-semibold text-[#2a2260] hover:bg-[#f4f4f8]">
+        Show {Math.min(PAGE_SIZE, total - shown)} more · {total - shown} left
       </button>
     </div>
   );
 
-  return (
-    <div className="p-5 space-y-5">
-      {/* Month switcher — governs the approved/rejected counts only; Total
-          Pending is the live queue and has no month. Export sits beside it:
-          it covers all four request-bearing tabs for the selected month —
-          Leave Requests, Permissions, Approved Requests, Rejected Requests —
-          not just whichever tab happens to be open. */}
-      <div className="flex items-center justify-end gap-2">
-        <button onClick={() => setExportOpen(true)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-sm font-medium transition-colors">
-          <Download size={14} /> Export
-        </button>
-        <button onClick={() => shiftMonth(-1)} className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50"><ChevronLeft size={15} /></button>
-        <span className="text-[15px] font-semibold text-slate-700 w-36 text-center">{MONTHS[sumMonth - 1]} {sumYear}</span>
-        <button onClick={() => shiftMonth(1)} className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50"><ChevronRight size={15} /></button>
-      </div>
+  /* The queue, broken down — each line jumps to its tab. */
+  const queue = [
+    ['leaves', 'Leave', LOOK.leave, data.leaves?.length || 0],
+    ['permissions', 'Permission', LOOK.permission, data.permissions?.length || 0],
+    ['regularizations', 'Regularization', LOOK.regularization, data.regularizations?.length || 0],
+    ['wfh', 'Work from home', LOOK.wfh, data.wfhRequests?.length || 0],
+    ['onduty', 'On duty', LOOK.on_duty, data.onDuty?.length || 0],
+    ['compoff', 'Comp-off', LOOK.comp_off, data.compOffs?.length || 0],
+    ['timesheets', 'Timesheets', LOOK.timesheet, data.timesheets?.length || 0],
+    ['expenses', 'Expenses', LOOK.expense, data.expenses?.length || 0],
+    ['profileChanges', 'Profile changes', LOOK.profile_change, data.profileChanges?.filter(x => x.canAct).length || 0],
+  ];
+  const queueMax = Math.max(1, ...queue.map(q => q[3]));
+  const approvedTiles = [
+    ['Casual leave', summary?.casual, LOOK.leave, { kind: 'leave', leaveType: 'casual' }],
+    ['Permission', summary?.permissions, LOOK.permission, { kind: 'leave', leaveType: 'permission' }],
+    ['Regularization', summary?.regularizations, LOOK.regularization, { kind: 'regularization' }],
+    ['Loss of pay', summary?.lop, { ...LOOK.leave, icon: Wallet, bg: '#f1f1f5', fg: '#4a4a5a' }, { kind: 'leave', leaveType: 'unpaid' }],
+    ['Work from home', summary?.wfh, LOOK.wfh, { kind: 'wfh' }],
+    ['Comp-off', summary?.compOff, LOOK.comp_off, { kind: 'comp_off' }],
+    ['On duty', summary?.onDuty, LOOK.on_duty, { kind: 'on_duty' }],
+    ['Timesheets', data.approvedLeaves?.filter(x => x.kind === 'timesheet').length || 0, LOOK.timesheet, { kind: 'timesheet' }],
+    ['Expenses', data.approvedLeaves?.filter(x => x.kind === 'expense').length || 0, LOOK.expense, { kind: 'expense' }],
+    ['Profile changes', data.approvedLeaves?.filter(x => x.kind === 'profile_change').length || 0, LOOK.profile_change, { kind: 'profile_change' }],
+  ];
+  const openApproved = (label, f) => {
+    setApprovedFilter({ ...f, label: `${label} approved` });
+    setTab('approvedLeaves'); markTabSeen('approvedLeaves', tabCounts.approvedLeaves || 0); setSearchFilter('');
+  };
 
-      {/* Summary cards. Total Pending opens no tab — it is the live queue
-          (see the comment on `load`), not a slice of the Approved Requests
-          history below, so there is nothing for it to filter into. The seven
-          Approved counts now mean exactly the same thing Approved Requests
-          does below them (same approved_at + month scoping, same visibility
-          rules), so clicking one jumps there pre-filtered to just that type. */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-3">
-        {[
-          ['Total Pending',           loading ? null : data.total,  'bg-amber-50 text-amber-700',  null],
-          ['Casual Leave Approved',   summary?.casual,              'bg-blue-50 text-blue-700',    { kind: 'leave', leaveType: 'casual' }],
-          ['Permissions Approved',    summary?.permissions,         'bg-purple-50 text-purple-700',{ kind: 'leave', leaveType: 'permission' }],
-          ['Regularization Approved', summary?.regularizations,     'bg-slate-50 text-slate-600',  { kind: 'regularization' }],
-          ['LOP Approved',            summary?.lop,                 'bg-brand-50 text-brand-700',  { kind: 'leave', leaveType: 'unpaid' }],
-          ['WFH Approved',            summary?.wfh,                 'bg-green-50 text-green-700',  { kind: 'wfh' }],
-          ['Comp-Off Approved',       summary?.compOff,             'bg-orange-50 text-orange-700',{ kind: 'comp_off' }],
-          ['On Duty Approved',        summary?.onDuty,              'bg-violet-50 text-violet-700',{ kind: 'on_duty' }],
-        ].map(([l, v, c, f]) => (
-          <div key={l}
-            onClick={f ? () => {
-              setApprovedFilter({ ...f, label: l });
-              setTab('approvedLeaves'); markTabSeen('approvedLeaves', tabCounts.approvedLeaves || 0);
-            } : undefined}
-            className={`bg-white rounded-2xl p-4 border border-slate-100 shadow-sm transition-colors ${f ? 'cursor-pointer hover:border-slate-300 hover:shadow-md' : ''}`}>
-            <p className="text-sm text-slate-500 mb-2">{l}</p>
-            <p className={`text-4xl font-display font-bold px-3 py-1 rounded-lg w-fit ${c}`}>{v ?? '—'}</p>
+  /* Department + From/To Date + name filters (from main) applied to every
+   * pending tab, each matched on the request's own date. */
+  const passes = (l, from, to) => {
+    if (deptFilter && l.employee?.department !== deptFilter) return false;
+    if (!matchesDateRange(from, to, dateFilter)) return false;
+    return !searchFilter || `${l.employee?.firstName} ${l.employee?.lastName}`.toLowerCase().includes(searchFilter.toLowerCase());
+  };
+  const fd = {
+    leaves: (data.leaves || []).filter(l => passes(l, l.startDate, l.endDate)),
+    permissions: (data.permissions || []).filter(l => passes(l, l.startDate, l.endDate)),
+    regularizations: (data.regularizations || []).filter(l => passes(l, l.date, l.date)),
+    wfhRequests: (data.wfhRequests || []).filter(l => passes(l, l.date, l.date)),
+    onDuty: (data.onDuty || []).filter(l => passes(l, l.startDate, l.endDate)),
+    compOffs: (data.compOffs || []).filter(l => passes(l, l.workedDate, l.workedDate)),
+  };
+
+  return (
+    <div className="min-h-full bg-[#f6f7fa] px-6 py-5 space-y-5">
+      {/* ── Header ── */}
+      {!embedded && (
+        <div className="flex flex-wrap items-end gap-4">
+          <div className="mr-auto">
+            <h1 className="text-[22px] font-semibold text-[#17113d] tracking-[-0.01em]">Approvals</h1>
+            <p className="text-[13px] text-[#8a8a98] mt-0.5">
+              {loading ? 'Gathering your queue…' : data.total > 0 ? `${data.total} request${data.total === 1 ? ' is' : 's are'} waiting for your decision.` : "You're all caught up. Nice work."}
+            </p>
           </div>
-        ))}
+          <button onClick={load} className="h-10 px-3.5 rounded-xl border border-[#e2e2ea] bg-white text-[13px] font-semibold text-[#2a2260] hover:bg-[#f4f4f8] flex items-center gap-1.5">
+            <RefreshCw size={14} /> Refresh
+          </button>
+        </div>
+      )}
+
+      {/* ── Queue + this month ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.5fr] gap-5">
+        <section className="att-today !p-6 flex flex-col">
+          <p className="text-[11px] font-bold uppercase tracking-[.18em] text-white/55">Waiting for you</p>
+          <div className="flex items-end gap-3 mt-2">
+            <span className="text-[44px] font-semibold leading-none tabular-nums">{loading ? '–' : data.total}</span>
+            <span className="text-[13px] text-white/60 mb-1.5">request{data.total === 1 ? '' : 's'} to review</span>
+          </div>
+          <div className="mt-5 space-y-2.5">
+            {queue.map(([id, label, look, n]) => (
+              <button key={id} onClick={() => { setTab(id); markTabSeen(id, tabCounts[id] || 0); setSearchFilter(''); }}
+                className={`w-full flex items-center gap-3 text-left group/q ${n === 0 ? 'opacity-45' : ''}`}>
+                <span className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 bg-white/10 text-white"><look.icon size={14} /></span>
+                <span className="w-[112px] text-[12.5px] text-white/80 group-hover/q:text-white">{label}</span>
+                <span className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                  <span className="block h-full rounded-full bg-gradient-to-r from-[#7fd49b] to-[#4fbf73] att-kpi-bar" style={{ width: `${(n / queueMax) * 100}%` }} />
+                </span>
+                <span className="w-6 text-right text-[13px] font-semibold tabular-nums">{n}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="att-kpi !p-6">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-[15px] font-semibold text-[#17113d]">Approved this month</p>
+              <p className="text-[12.5px] text-[#8a8a98] mt-0.5">Tap a tile to see those requests.</p>
+            </div>
+            <div className="flex items-center gap-2">
+            <button onClick={() => setExportOpen(true)} title="Export this month's requests"
+              className="h-10 px-3 rounded-xl border border-[#e2e2ea] bg-white text-[12.5px] font-semibold text-[#2a2260] hover:bg-[#f4f4f8] flex items-center gap-1.5">
+              <Download size={14} /> Export
+            </button>
+            <div className="inline-flex items-center rounded-xl bg-[#f1f1f6] p-1">
+              <button onClick={() => shiftMonth(-1)} className="w-8 h-8 rounded-lg flex items-center justify-center text-[#6b6b7b] hover:bg-white"><ChevronLeft size={15} /></button>
+              <span className="text-[12.5px] font-semibold text-[#17113d] w-[118px] text-center">{MONTHS[sumMonth - 1]} {sumYear}</span>
+              <button onClick={() => shiftMonth(1)} className="w-8 h-8 rounded-lg flex items-center justify-center text-[#6b6b7b] hover:bg-white"><ChevronRight size={15} /></button>
+            </div>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-5">
+            {approvedTiles.map(([label, v, look, f]) => (
+              <button key={label} onClick={() => openApproved(label, f)}
+                className="text-left rounded-xl border border-[#ececf2] px-3.5 py-3 hover:border-[#cfcde0] hover:-translate-y-0.5 transition-all">
+                <span className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: look.bg, color: look.fg }}><look.icon size={14} /></span>
+                <p className="text-[22px] font-semibold text-[#17113d] mt-2 leading-none tabular-nums">{v ?? '–'}</p>
+                <p className="text-[11.5px] text-[#8a8a98] mt-1 truncate">{label}</p>
+              </button>
+            ))}
+            <div className="rounded-xl px-3.5 py-3 bg-[#2a2260] text-white">
+              <span className="w-7 h-7 rounded-lg flex items-center justify-center bg-white/15"><CheckCheck size={14} /></span>
+              <p className="text-[22px] font-semibold mt-2 leading-none tabular-nums">{approvedTiles.reduce((a, t) => a + (Number(t[1]) || 0), 0)}</p>
+              <p className="text-[11.5px] text-white/65 mt-1">Approved in total</p>
+            </div>
+          </div>
+        </section>
       </div>
 
       {/* ── Exit Interview approver tasks (Phase 3B.1) — separate from the
@@ -801,31 +1119,19 @@ export default function Approvals({ embedded = false }) {
         </section>
       )}
 
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-        {/* Tabs — drawn by the navy bar instead when under Operations. */}
+      {/* ── The list ── */}
+      <section className="bg-white rounded-2xl border border-[#ececf2] shadow-[0_10px_26px_-22px_rgba(23,17,61,.25)] overflow-hidden">
         {!inWorkspace && (
-        <div className="flex border-b border-slate-100 overflow-x-auto items-center">
-          {TABS.map(([id, label, count]) => {
-            const currentCount = count || 0;
-            const showBadge   = unseenCount(id) > 0;
-            return (
-              <button key={id} onClick={() => { setTab(id); markTabSeen(id, currentCount); }}
-                className={`flex items-center gap-2 px-5 py-4 text-base font-medium border-b-2 transition-colors whitespace-nowrap flex-shrink-0 ${tab === id ? 'border-brand-600 text-brand-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
+          <div className="flex items-center gap-6 px-5 border-b border-[#efeff4] overflow-x-auto scrollbar-none">
+            {TABS.map(([id, label, count]) => (
+              <button key={id} onClick={() => { setTab(id); markTabSeen(id, count || 0); setSearchFilter(''); }}
+                className={`relative h-[52px] flex items-center gap-1.5 text-[13.5px] whitespace-nowrap flex-shrink-0 transition-colors ${tab === id ? 'font-semibold text-[#17113d]' : 'font-medium text-[#8a8a98] hover:text-[#17113d]'}`}>
                 {label}
-                {showBadge && (
-                  <span className={`w-5 h-5 rounded-full text-sm flex items-center justify-center font-bold ${tab === id ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
-                    {currentCount}
-                  </span>
-                )}
+                {unseenCount(id) > 0 && <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-[#fdf4e3] text-[#a06a0a]">{count}</span>}
+                {tab === id && <span className="nx-ul absolute left-0 right-0 bottom-0 h-[2.5px] rounded-t bg-[#2a2260]" />}
               </button>
-            );
-          })}
-          <div className="ml-auto flex items-center gap-2 pr-4 flex-shrink-0">
-            <button onClick={load} className="p-2 text-slate-400 hover:text-brand-600 transition-colors">
-              <RefreshCw size={14} />
-            </button>
+            ))}
           </div>
-        </div>
         )}
 
         {(() => {
@@ -839,14 +1145,9 @@ export default function Approvals({ embedded = false }) {
           return (
           <div className="px-5 py-3 border-b border-slate-100 flex items-center gap-3 flex-wrap">
             <div className="relative w-64">
-              <input
-                type="text"
-                placeholder="Filter by name..."
-                value={searchFilter}
-                onChange={e => setSearchFilter(e.target.value)}
-                className="pl-8 pr-3 py-1.5 w-full border border-slate-200 rounded-lg text-[15px] outline-none focus:border-brand-400"
-              />
-              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-600" />
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9a9aa8]" />
+              <input type="text" placeholder="Find a person…" value={searchFilter} onChange={e => setSearchFilter(e.target.value)}
+                className="h-9 pl-8 pr-3 w-full bg-white border border-[#e6e6ee] rounded-xl text-[13px] outline-none" />
             </div>
 
             {/* Department — narrows whichever tab is open to one department;
@@ -894,139 +1195,57 @@ export default function Approvals({ embedded = false }) {
             )}
 
             {tab === 'approvedLeaves' && approvedFilter && (
-              <span className="flex items-center gap-1.5 bg-brand-50 text-brand-700 text-[13.5px] font-medium px-3 py-1.5 rounded-full">
+              <span className="flex items-center gap-1.5 bg-[#ecebf6] text-[#2a2260] text-[12.5px] font-semibold pl-3 pr-1.5 h-8 rounded-full">
                 {approvedFilter.label}
-                <button onClick={() => setApprovedFilter(null)} className="hover:text-brand-900" aria-label="Clear filter">
-                  <X size={13} />
-                </button>
+                <button onClick={() => setApprovedFilter(null)} className="w-5 h-5 rounded-full hover:bg-white flex items-center justify-center" aria-label="Clear filter"><X size={12} /></button>
               </span>
             )}
           </div>
           );
         })()}
 
+        {TAB_LIST[tab] && (TAB_LIST[tab][0] || []).some(x => ['pending', 'submitted'].includes(x.status) && x.canAct && x.employee?._id !== user?._id) && (
+          <div className="px-5 py-2.5 border-b border-[#efeff4] bg-[#fbfbfd] flex items-center gap-3 text-[12.5px]">
+            <button onClick={() => selectAllOn(...TAB_LIST[tab])} className="font-semibold text-[#2a2260] hover:underline">Select all on this tab</button>
+            {pickedList.length > 0 && <><span className="text-[#d2d1dd]">·</span><button onClick={() => setPicked({})} className="text-[#6e6d80] hover:text-[#17113d]">Clear selection</button></>}
+            <span className="ml-auto text-[#9a9aa8]">Tick requests to approve them together</span>
+          </div>
+        )}
         {loading ? (
-          <div className="flex justify-center py-12"><div className="w-6 h-6 border-4 border-brand-500 border-t-transparent rounded-full animate-spin" /></div>
+          <div className="flex justify-center py-16"><div className="w-6 h-6 border-[3px] border-[#2a2260] border-t-transparent rounded-full animate-spin" /></div>
         ) : (
-          <div className="divide-y divide-slate-50">
+          <div className="divide-y divide-[#f1f1f5]">
+            {tab === 'leaves' && (fd.leaves?.length === 0
+              ? <EmptyState icon={CheckCircle} message="No leave requests waiting" />
+              : <>
+                {getVisible('leaves', fd.leaves).map(l => row({
+                  pick: (l.status === 'pending' && l.canAct && l.employee?._id !== user?._id) ? { endpoint: 'leaves', id: l._id, name: `${l.employee?.firstName || ''}` } : null,
+                  key: l._id, emp: l.employee, look: LOOK.leave,
+                  title: LEAVE_TYPE_LABELS[l.leaveType] || `${l.leaveType} leave`,
+                  when: range(l.startDate, l.endDate),
+                  sub: `${l.totalDays} day${Number(l.totalDays) !== 1 ? 's' : ''}${l.isHalfDay ? ` · ${halfDayLabel(l.halfDayType)}` : ''}`,
+                  reason: l.reason, levels: l.approvalLevels, status: l.status, notes: <>{behalf(l.approvalLevels)}{l.status === 'pending' && <ClashNote l={l} />}</>,
+                  onView: () => openLeave(l),
+                  actions: <ActionBtns endpoint="leaves" id={l._id} canActLeave={l.canAct && l.employee?._id !== user?._id} status={l.status} />,
+                }))}
+                <ShowMoreFooter tabId="leaves" total={fd.leaves.length} shown={getVisible('leaves', fd.leaves).length} />
+              </>)}
 
-            {/* Leave Requests */}
-            {tab === 'leaves' && (() => {
-              const list = (data.leaves || []).filter(l => {
-                if (deptFilter && l.employee?.department !== deptFilter) return false;
-                if (!matchesDateRange(l.startDate, l.endDate, dateFilter)) return false;
-                return !searchFilter || `${l.employee?.firstName} ${l.employee?.lastName}`.toLowerCase().includes(searchFilter.toLowerCase());
-              });
-              return list.length === 0
-                ? <EmptyState icon={CheckCircle} message="No pending leave requests" />
-                : <>
-                {getVisible('leaves', list).map(l => (
-                  <div key={l._id} className="p-5 flex items-start justify-between gap-4">
-                    <div className="flex items-start gap-4">
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 text-base font-bold ${leaveTypeColors[l.leaveType] || 'bg-slate-50 text-slate-600'}`}>
-                        {l.leaveType?.[0]?.toUpperCase()}
-                      </div>
-                       <div>
-                         <div className="flex items-center gap-2 flex-wrap">
-                           <p className="font-semibold text-slate-700">{l.employee?.firstName} {l.employee?.lastName}</p>
-                           <span className="text-sm text-slate-600">{l.employee?.employeeId}</span>
-                           <span className="text-sm bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full">{l.employee?.department}</span>
-                           {l.status === 'pending' && l.approvalLevels?.length > 0 && (
-                              <span className="text-[12px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 border border-blue-200">
-                                {l.approvalLevels.filter(a => a.status === 'approved').length} of {l.approvalLevels.length} level{l.approvalLevels.length !== 1 ? 's' : ''} approved
-                              </span>
-                            )}
-                         </div>
-                         {pendingBehalfNote(l.approvalLevels) && (
-                           <p className="text-[12.5px] text-amber-700 mt-0.5">{pendingBehalfNote(l.approvalLevels)}</p>
-                         )}
-                         <p className="text-base text-slate-700 mt-1 capitalize">
-                           {l.leaveType} Leave · {l.totalDays} day{l.totalDays !== 1 ? 's' : ''}
-                           {l.isHalfDay && <span className="ml-1 text-sm bg-amber-50 text-amber-700 px-1.5 rounded-full">{halfDayLabel(l.halfDayType)}</span>}
-                         </p>
-                        <p className="text-base text-slate-600 mt-0.5">
-                          {fmtDay(l.startDate, { month: 'short', day: 'numeric' })} – {fmtDay(l.endDate, { month: 'short', day: 'numeric', year: 'numeric' })}
-                        </p>
-                        <p className="text-sm text-slate-600 mt-1">{l.reason}</p>
-                      </div>
-                     </div>
-                     <div className="flex items-center gap-2 flex-shrink-0">
-                       <button onClick={() => {
-                         setDetailLeave(l); setDetailBalance(null);
-                         if (l.status === 'pending' && l.employee?._id) {
-                           api.get(`/leaves/balance?employeeId=${l.employee._id}&year=${new Date(l.startDate || Date.now()).getFullYear()}`)
-                             .then(r => setDetailBalance(r.data.data || [])).catch(() => setDetailBalance(null));
-                         }
-                       }} className="flex items-center gap-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-colors">
-                         <Eye size={13} /> View
-                       </button>
-                       <ActionBtns endpoint="leaves" id={l._id} type="Leave" canActLeave={l.canAct && l.employee?._id !== user?._id} status={l.status} />
-                     </div>
-                   </div>
-                ))}
-                <ShowMoreFooter tabId="leaves" total={list.length} shown={getVisible('leaves', list).length} />
-                </>;
-            })()}
+            {tab === 'permissions' && (fd.permissions?.length === 0
+              ? <EmptyState icon={CheckCircle} message="No permission requests waiting" />
+              : <>
+                {getVisible('permissions', fd.permissions).map(p => row({
+                  pick: (p.status === 'pending' && p.canAct && p.employee?._id !== user?._id) ? { endpoint: 'leaves', id: p._id, name: `${p.employee?.firstName || ''}` } : null,
+                  key: p._id, emp: p.employee, look: LOOK.permission, title: 'Permission',
+                  when: fmtDay(p.startDate, { weekday: 'short', day: 'numeric', month: 'short' }),
+                  sub: `${formatHoursDuration(p.hours)}${p.startTime && p.endTime ? ` · ${fmt.time(p.startTime)}–${fmt.time(p.endTime)}` : ''}`,
+                  reason: p.reason, levels: p.approvalLevels, status: p.status, notes: behalf(p.approvalLevels),
+                  onView: () => openLeave(p),
+                  actions: <ActionBtns endpoint="leaves" id={p._id} canActLeave={p.canAct && p.employee?._id !== user?._id} status={p.status} />,
+                }))}
+                <ShowMoreFooter tabId="permissions" total={fd.permissions.length} shown={getVisible('permissions', fd.permissions).length} />
+              </>)}
 
-            {/* Permissions */}
-            {tab === 'permissions' && (() => {
-              const list = (data.permissions || []).filter(p => {
-                if (deptFilter && p.employee?.department !== deptFilter) return false;
-                if (!matchesDateRange(p.startDate, p.endDate, dateFilter)) return false;
-                return !searchFilter || `${p.employee?.firstName} ${p.employee?.lastName}`.toLowerCase().includes(searchFilter.toLowerCase());
-              });
-              return list.length === 0
-                ? <EmptyState icon={CheckCircle} message="No pending permission requests" />
-                : <>
-                {getVisible('permissions', list).map(p => (
-                  <div key={p._id} className="p-5 flex items-start justify-between gap-4">
-                    <div className="flex items-start gap-4">
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 text-base font-bold ${leaveTypeColors[p.leaveType] || 'bg-slate-50 text-slate-600'}`}>
-                        {p.leaveType?.[0]?.toUpperCase()}
-                      </div>
-                       <div>
-                         <div className="flex items-center gap-2 flex-wrap">
-                           <p className="font-semibold text-slate-700">{p.employee?.firstName} {p.employee?.lastName}</p>
-                           <span className="text-sm text-slate-600">{p.employee?.employeeId}</span>
-                           <span className="text-sm bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full">{p.employee?.department}</span>
-                           {p.status === 'pending' && p.approvalLevels?.length > 0 && (
-                              <span className="text-[12px] font-semibold px-2 py-0.5 rounded-full bg-purple-50 text-purple-600 border border-purple-200">
-                                {p.approvalLevels.filter(a => a.status === 'approved').length} of {p.approvalLevels.length} level{p.approvalLevels.length !== 1 ? 's' : ''} approved
-                              </span>
-                            )}
-                         </div>
-                         {pendingBehalfNote(p.approvalLevels) && (
-                           <p className="text-[12.5px] text-amber-700 mt-0.5">{pendingBehalfNote(p.approvalLevels)}</p>
-                         )}
-                         <p className="text-base text-slate-500 mt-1 capitalize">
-                           Permission · {formatHoursDuration(p.hours)} {p.startTime && p.endTime && `(${fmt.time(p.startTime)}–${fmt.time(p.endTime)})`}
-                         </p>
-                        <p className="text-base text-slate-600 mt-0.5">
-                          {fmtDay(p.startDate, { month: 'short', day: 'numeric', year: 'numeric' })}
-                        </p>
-                        <p className="text-sm text-slate-400 mt-1">{p.reason}</p>
-                      </div>
-                     </div>
-                     <div className="flex items-center gap-2 flex-shrink-0">
-                       <button onClick={() => {
-                         setDetailLeave(p); setDetailBalance(null);
-                         if (p.status === 'pending' && p.employee?._id) {
-                           api.get(`/leaves/balance?employeeId=${p.employee._id}&year=${new Date(p.startDate || Date.now()).getFullYear()}`)
-                             .then(r => setDetailBalance(r.data.data || [])).catch(() => setDetailBalance(null));
-                         }
-                       }} className="flex items-center gap-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-colors">
-                         <Eye size={13} /> View
-                       </button>
-                       <ActionBtns endpoint="leaves" id={p._id} type="Permission" canActLeave={p.canAct && p.employee?._id !== user?._id} status={p.status} />
-                     </div>
-                   </div>
-                ))}
-                <ShowMoreFooter tabId="permissions" total={list.length} shown={getVisible('permissions', list).length} />
-                </>;
-            })()}
-
-            {/* Approved Requests — every type whose approval chain can settle:
-                Leave/Permission, Regularization, WFH, On-Duty, Comp-Off. */}
             {tab === 'approvedLeaves' && (() => {
               const list = data.approvedLeaves?.filter(l => {
                 if (approvedFilter && l.kind !== approvedFilter.kind) return false;
@@ -1037,78 +1256,9 @@ export default function Approvals({ embedded = false }) {
               }) || [];
               return list.length === 0
                 ? <EmptyState icon={CheckCircle} message="No approved requests found" />
-                : <>
-                {getVisible('approvedLeaves', list).map(l => {
-                  const meta = KIND_META[l.kind];
-                  return (
-                  <div key={l._id} onClick={() => openSettledDetail(l)}
-                    className="p-5 flex items-start justify-between gap-4 overflow-hidden cursor-pointer hover:bg-slate-50 transition-colors">
-                    <div className="flex items-start gap-4 min-w-0">
-                      {meta ? (
-                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${meta.bg} ${meta.text}`}>
-                          <meta.icon size={18} />
-                        </div>
-                      ) : (
-                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 text-base font-bold ${leaveTypeColors[l.leaveType] || 'bg-slate-50 text-slate-600'}`}>
-                          {l.leaveType?.[0]?.toUpperCase()}
-                        </div>
-                      )}
-                       <div>
-                         <div className="flex items-center gap-2 flex-wrap">
-                           <p className="font-semibold text-slate-700">{l.employee?.firstName} {l.employee?.lastName}</p>
-                           <span className="text-sm text-slate-600">{l.employee?.employeeId}</span>
-                           <span className="text-sm bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full">{l.employee?.department}</span>
-                         </div>
-                         <p className="text-base text-slate-700 mt-1">
-                           {meta ? meta.label : (<>{LEAVE_TYPE_LABELS[l.leaveType] || l.leaveType} · {amountLabel(l, fmt.timeFormat)}</>)}
-                           {!meta && l.isHalfDay && <span className="ml-1 text-sm bg-amber-50 text-amber-700 px-1.5 rounded-full">{halfDayLabel(l.halfDayType)}</span>}
-                         </p>
-                        {l.kind === 'regularization' ? (
-                          <>
-                            <p className="text-base text-slate-600 mt-0.5">{fmtDay(l.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</p>
-                            <p className="text-sm text-slate-600 mt-0.5">
-                              {l.checkIn ? `In: ${fmt.time(l.checkIn)}` : ''}{l.checkIn && l.checkOut ? ' · ' : ''}{l.checkOut ? `Out: ${fmt.time(l.checkOut)}` : ''}{l.requestedHours != null ? ` · ${fmt.hours(l.requestedHours)}` : ''}
-                            </p>
-                          </>
-                        ) : l.kind === 'wfh' ? (
-                          <p className="text-base text-slate-600 mt-0.5">{fmtDay(l.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
-                        ) : l.kind === 'on_duty' ? (
-                          <p className="text-base text-slate-600 mt-0.5">
-                            {l.startDate === l.endDate
-                              ? fmtDay(l.startDate, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
-                              : `${fmtDay(l.startDate)} – ${fmtDay(l.endDate)}`}
-                            {l.unit === 'hours' && l.startTime && <span className="text-slate-400"> · {fmt.time(l.startTime)} – {fmt.time(l.endTime)}</span>}
-                          </p>
-                        ) : l.kind === 'comp_off' ? (
-                          <>
-                            <p className="text-base text-slate-600 mt-0.5">Worked on: {fmtDay(l.workedDate)}</p>
-                            {l.compOffDate && <p className="text-base text-slate-600 mt-0.5">Comp-off requested for: <span className="font-medium text-slate-700">{fmtDay(l.compOffDate)}</span></p>}
-                          </>
-                        ) : (
-                          <p className="text-base text-slate-600 mt-0.5">
-                            {fmtDay(l.startDate, { month: 'short', day: 'numeric' })} – {fmtDay(l.endDate, { month: 'short', day: 'numeric', year: 'numeric' })}
-                          </p>
-                        )}
-                        <p className="text-sm text-slate-600 mt-1">{l.reason}</p>
-                      </div>
-                     </div>
-                     <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-                       <div className="flex items-center gap-2">
-                         <button onClick={e => { e.stopPropagation(); openSettledDetail(l); }} className="flex items-center gap-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-colors">
-                           <Eye size={13} /> View
-                         </button>
-                         <ActionBtns endpoint={meta?.endpoint || 'leaves'} id={l._id} type={meta?.label || 'Leave'} canActLeave={false} status={l.status} />
-                       </div>
-                       {decisionLabel(l) && <p className="text-xs text-slate-500 text-right">{decisionLabel(l)}</p>}
-                     </div>
-                   </div>
-                  );
-                })}
-                <ShowMoreFooter tabId="approvedLeaves" total={list.length} shown={getVisible('approvedLeaves', list).length} />
-                </>;
+                : <>{getVisible('approvedLeaves', list).map(settledRow)}<ShowMoreFooter tabId="approvedLeaves" total={list.length} shown={getVisible('approvedLeaves', list).length} /></>;
             })()}
 
-            {/* Rejected Requests — same merge as Approved, across all five types. */}
             {tab === 'rejectedLeaves' && (() => {
               const list = data.rejectedLeaves?.filter(l => {
                 if (deptFilter && l.employee?.department !== deptFilter) return false;
@@ -1117,273 +1267,132 @@ export default function Approvals({ embedded = false }) {
               }) || [];
               return list.length === 0
                 ? <EmptyState icon={XCircle} message="No rejected requests found" />
-                : <>
-                {getVisible('rejectedLeaves', list).map(l => {
-                  const meta = KIND_META[l.kind];
-                  return (
-                  <div key={l._id} onClick={() => openSettledDetail(l)}
-                    className="p-5 flex items-start justify-between gap-4 overflow-hidden cursor-pointer hover:bg-slate-50 transition-colors">
-                    <div className="flex items-start gap-4 min-w-0">
-                      {meta ? (
-                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${meta.bg} ${meta.text}`}>
-                          <meta.icon size={18} />
-                        </div>
-                      ) : (
-                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 text-base font-bold ${leaveTypeColors[l.leaveType] || 'bg-slate-50 text-slate-600'}`}>
-                          {l.leaveType?.[0]?.toUpperCase()}
-                        </div>
-                      )}
-                       <div>
-                         <div className="flex items-center gap-2 flex-wrap">
-                           <p className="font-semibold text-slate-700">{l.employee?.firstName} {l.employee?.lastName}</p>
-                           <span className="text-sm text-slate-600">{l.employee?.employeeId}</span>
-                           <span className="text-sm bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full">{l.employee?.department}</span>
-                         </div>
-                         <p className="text-base text-slate-700 mt-1">
-                           {meta ? meta.label : (<>{LEAVE_TYPE_LABELS[l.leaveType] || l.leaveType} · {amountLabel(l, fmt.timeFormat)}</>)}
-                           {!meta && l.isHalfDay && <span className="ml-1 text-sm bg-amber-50 text-amber-700 px-1.5 rounded-full">{halfDayLabel(l.halfDayType)}</span>}
-                         </p>
-                        {l.kind === 'regularization' ? (
-                          <>
-                            <p className="text-base text-slate-600 mt-0.5">{fmtDay(l.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</p>
-                            <p className="text-sm text-slate-600 mt-0.5">
-                              {l.checkIn ? `In: ${fmt.time(l.checkIn)}` : ''}{l.checkIn && l.checkOut ? ' · ' : ''}{l.checkOut ? `Out: ${fmt.time(l.checkOut)}` : ''}{l.requestedHours != null ? ` · ${fmt.hours(l.requestedHours)}` : ''}
-                            </p>
-                          </>
-                        ) : l.kind === 'wfh' ? (
-                          <p className="text-base text-slate-600 mt-0.5">{fmtDay(l.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
-                        ) : l.kind === 'on_duty' ? (
-                          <p className="text-base text-slate-600 mt-0.5">
-                            {l.startDate === l.endDate
-                              ? fmtDay(l.startDate, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
-                              : `${fmtDay(l.startDate)} – ${fmtDay(l.endDate)}`}
-                            {l.unit === 'hours' && l.startTime && <span className="text-slate-400"> · {fmt.time(l.startTime)} – {fmt.time(l.endTime)}</span>}
-                          </p>
-                        ) : l.kind === 'comp_off' ? (
-                          <>
-                            <p className="text-base text-slate-600 mt-0.5">Worked on: {fmtDay(l.workedDate)}</p>
-                            {l.compOffDate && <p className="text-base text-slate-600 mt-0.5">Comp-off requested for: <span className="font-medium text-slate-700">{fmtDay(l.compOffDate)}</span></p>}
-                          </>
-                        ) : (
-                          <p className="text-base text-slate-600 mt-0.5">
-                            {fmtDay(l.startDate, { month: 'short', day: 'numeric' })} – {fmtDay(l.endDate, { month: 'short', day: 'numeric', year: 'numeric' })}
-                          </p>
-                        )}
-                        <p className="text-sm text-slate-600 mt-1">{l.reason}</p>
-                        {l.rejectionReason && (
-                          <p className="text-sm text-red-600 bg-red-50 border border-red-100 rounded px-2.5 py-1.5 mt-2 font-medium w-fit">
-                            Rejection Reason: {l.rejectionReason}
-                          </p>
-                        )}
-                      </div>
-                     </div>
-                     <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-                       <div className="flex items-center gap-2">
-                         <button onClick={e => { e.stopPropagation(); openSettledDetail(l); }} className="flex items-center gap-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-colors">
-                           <Eye size={13} /> View
-                         </button>
-                         <ActionBtns endpoint={meta?.endpoint || 'leaves'} id={l._id} type={meta?.label || 'Leave'} canActLeave={false} status={l.status} />
-                       </div>
-                       {decisionLabel(l) && <p className="text-xs text-slate-500 text-right">{decisionLabel(l)}</p>}
-                     </div>
-                   </div>
-                  );
-                })}
-                <ShowMoreFooter tabId="rejectedLeaves" total={list.length} shown={getVisible('rejectedLeaves', list).length} />
-                </>;
+                : <>{getVisible('rejectedLeaves', list).map(settledRow)}<ShowMoreFooter tabId="rejectedLeaves" total={list.length} shown={getVisible('rejectedLeaves', list).length} /></>;
             })()}
 
-            {/* Regularizations */}
-            {tab === 'regularizations' && (() => {
-              const list = (data.regularizations || []).filter(r => {
-                if (deptFilter && r.employee?.department !== deptFilter) return false;
-                if (!matchesDateRange(r.date, r.date, dateFilter)) return false;
-                return !searchFilter || `${r.employee?.firstName} ${r.employee?.lastName}`.toLowerCase().includes(searchFilter.toLowerCase());
-              });
-              return list.length === 0
-                ? <EmptyState icon={Clock} message="No pending regularizations" />
-                : <>
-                {getVisible('regularizations', list).map(r => (
-                  <div key={r._id} className="p-5 flex items-start justify-between gap-4">
-                    <div className="flex items-start gap-4">
-                      <div className="w-10 h-10 bg-purple-50 rounded-xl flex items-center justify-center text-purple-600 flex-shrink-0">
-                        <Clock size={18} />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <p className="font-semibold text-slate-700">{r.employee?.firstName} {r.employee?.lastName}</p>
-                          <span className="text-sm text-slate-600">{r.employee?.employeeId}</span>
-                          <span className="text-sm bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full">{r.employee?.department}</span>
-                        </div>
-                        <p className="text-base text-slate-600 mt-1">
-                          {fmtDay(r.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
-                        </p>
-                        <p className="text-sm text-slate-600 mt-0.5">
-                          {r.checkIn ? `In: ${fmt.time(r.checkIn)}` : ''}{r.checkIn && r.checkOut ? ' · ' : ''}{r.checkOut ? `Out: ${fmt.time(r.checkOut)}` : ''}{r.requestedHours != null ? ` · ${fmt.hours(r.requestedHours)}` : ''}
-                        </p>
-                        <p className="text-sm text-slate-600 mt-0.5 max-w-xs">{r.reason}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 flex-shrink-0">
-                      <button onClick={() => setDetailLeave(r)} className="flex items-center gap-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-colors">
-                        <Eye size={13} /> View
-                      </button>
-                      <ActionBtns endpoint="regularizations" id={r._id} type="Regularization" canActLeave={r.canAct && r.employee?._id !== user?._id} status={r.status} />
-                    </div>
-                  </div>
-                ))}
-                <ShowMoreFooter tabId="regularizations" total={list.length} shown={getVisible('regularizations', list).length} />
-                </>;
-            })()}
+            {tab === 'regularizations' && (fd.regularizations?.length === 0
+              ? <EmptyState icon={Clock} message="No regularizations waiting" />
+              : <>
+                {getVisible('regularizations', fd.regularizations).map(r => row({
+                  pick: (r.status === 'pending' && r.canAct && r.employee?._id !== user?._id) ? { endpoint: 'regularizations', id: r._id, name: `${r.employee?.firstName || ''}` } : null,
+                  key: r._id, emp: r.employee, look: LOOK.regularization, title: 'Regularization',
+                  when: fmtDay(r.date, { weekday: 'short', day: 'numeric', month: 'short' }),
+                  sub: [r.checkIn && `In ${fmt.time(r.checkIn)}`, r.checkOut && `Out ${fmt.time(r.checkOut)}`, r.requestedHours != null && fmt.hours(r.requestedHours)].filter(Boolean).join(' · '),
+                  reason: r.reason, levels: r.approvalLevels, status: r.status,
+                  onView: () => setDetailLeave(r),
+                  actions: <ActionBtns endpoint="regularizations" id={r._id} canActLeave={r.canAct && r.employee?._id !== user?._id} status={r.status} />,
+                }))}
+                <ShowMoreFooter tabId="regularizations" total={fd.regularizations.length} shown={getVisible('regularizations', fd.regularizations).length} />
+              </>)}
 
-            {/* WFH Requests */}
-            {tab === 'wfh' && (() => {
-              const list = (data.wfhRequests || []).filter(w => {
-                if (deptFilter && w.employee?.department !== deptFilter) return false;
-                if (!matchesDateRange(w.date, w.date, dateFilter)) return false;
-                return !searchFilter || `${w.employee?.firstName} ${w.employee?.lastName}`.toLowerCase().includes(searchFilter.toLowerCase());
-              });
-              return list.length === 0
-                ? <EmptyState icon={Home} message="No pending WFH requests" />
-                : <>
-                {getVisible('wfh', list).map(w => (
-                  <div key={w._id} className="p-5 flex items-start justify-between gap-4">
-                    <div className="flex items-start gap-4">
-                      <div className="w-10 h-10 bg-indigo-50 rounded-xl flex items-center justify-center text-indigo-600 flex-shrink-0">
-                        <Home size={18} />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <p className="font-semibold text-slate-700">{w.employee?.firstName} {w.employee?.lastName}</p>
-                          <span className="text-sm text-slate-600">{w.employee?.employeeId}</span>
-                          <span className="text-sm bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full">{w.employee?.department}</span>
-                          {w.status === 'pending' && w.approvalLevels?.length > 0 && (
-                            <span className="text-[12px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600 border border-indigo-200">
-                              {w.approvalLevels.filter(a => a.status === 'approved').length} of {w.approvalLevels.length} level{w.approvalLevels.length !== 1 ? 's' : ''} approved
-                            </span>
-                          )}
-                        </div>
-                        {pendingBehalfNote(w.approvalLevels) && (
-                          <p className="text-[12.5px] text-amber-700 mt-0.5">{pendingBehalfNote(w.approvalLevels)}</p>
-                        )}
-                        <p className="text-base text-slate-500 mt-1">
-                          {fmtDay(w.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
-                        </p>
-                        <p className="text-sm text-slate-400 mt-0.5 max-w-xs">{w.reason}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 flex-shrink-0">
-                      <button onClick={() => setDetailWfh(w)} className="flex items-center gap-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-colors">
-                        <Eye size={13} /> View
-                      </button>
-                      <ActionBtns endpoint="wfh" id={w._id} type="WFH" canActLeave={w.canAct && w.employee?._id !== user?._id} status={w.status} />
-                    </div>
-                  </div>
-                ))}
-                <ShowMoreFooter tabId="wfh" total={list.length} shown={getVisible('wfh', list).length} />
-                </>;
-            })()}
+            {tab === 'wfh' && (fd.wfhRequests?.length === 0
+              ? <EmptyState icon={Home} message="No WFH requests waiting" />
+              : <>
+                {getVisible('wfh', fd.wfhRequests).map(w => row({
+                  pick: (w.status === 'pending' && w.canAct && w.employee?._id !== user?._id) ? { endpoint: 'wfh', id: w._id, name: `${w.employee?.firstName || ''}` } : null,
+                  key: w._id, emp: w.employee, look: LOOK.wfh, title: 'Work from home',
+                  when: fmtDay(w.date, { weekday: 'short', day: 'numeric', month: 'short' }),
+                  reason: w.reason, levels: w.approvalLevels, status: w.status, notes: behalf(w.approvalLevels),
+                  onView: () => setDetailWfh(w),
+                  actions: <ActionBtns endpoint="wfh" id={w._id} canActLeave={w.canAct && w.employee?._id !== user?._id} status={w.status} />,
+                }))}
+                <ShowMoreFooter tabId="wfh" total={fd.wfhRequests.length} shown={getVisible('wfh', fd.wfhRequests).length} />
+              </>)}
 
-            {/* On Duty — work done away from the usual place of work. Not
-                leave: the day is payable and counts as worked. */}
-            {tab === 'onduty' && (() => {
-              const list = (data.onDuty || []).filter(o => {
-                if (deptFilter && o.employee?.department !== deptFilter) return false;
-                if (!matchesDateRange(o.startDate, o.endDate, dateFilter)) return false;
-                return !searchFilter || `${o.employee?.firstName} ${o.employee?.lastName}`.toLowerCase().includes(searchFilter.toLowerCase());
-              });
-              return list.length === 0
-                ? <EmptyState icon={Briefcase} message="No pending on duty requests" />
-                : <>
-                {getVisible('onduty', list).map(o => (
-                  <div key={o._id} className="p-5 flex items-start justify-between gap-4">
-                    <div className="flex items-start gap-4">
-                      <div className="w-10 h-10 bg-violet-50 rounded-xl flex items-center justify-center text-violet-600 flex-shrink-0">
-                        <Briefcase size={18} />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <p className="font-semibold text-slate-700">{o.employee?.firstName} {o.employee?.lastName}</p>
-                          <span className="text-sm text-slate-600">{o.employee?.employeeId}</span>
-                          <span className="text-sm bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full">{o.employee?.department}</span>
-                          <span className="text-[12px] font-semibold px-2 py-0.5 rounded-full bg-violet-50 text-violet-600 border border-violet-200">
-                            {o.requestType === 'work_from_home' ? 'Work from home' : 'Client visit'}
-                          </span>
-                          {o.status === 'pending' && o.approvalLevels?.length > 0 && (
-                            <span className="text-[12px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600 border border-indigo-200">
-                              {o.approvalLevels.filter(a => a.status === 'approved').length} of {o.approvalLevels.length} level{o.approvalLevels.length !== 1 ? 's' : ''} approved
-                            </span>
-                          )}
-                        </div>
-                        {pendingBehalfNote(o.approvalLevels) && (
-                          <p className="text-[12.5px] text-amber-700 mt-0.5">{pendingBehalfNote(o.approvalLevels)}</p>
-                        )}
-                        <p className="text-base text-slate-500 mt-1">
-                          {o.startDate === o.endDate
-                            ? fmtDay(o.startDate, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
-                            : `${fmtDay(o.startDate)} – ${fmtDay(o.endDate)}`}
-                          {o.unit === 'hours' && o.startTime && (
-                            <span className="text-slate-400"> · {fmt.time(o.startTime)} – {fmt.time(o.endTime)}</span>
-                          )}
-                        </p>
-                        {o.reason && <p className="text-sm text-slate-400 mt-0.5 max-w-xs">{o.reason}</p>}
-                      </div>
-                    </div>
-                    <ActionBtns endpoint="on-duty" id={o._id} type="On Duty" canActLeave={o.canAct && o.employee?._id !== user?._id} status={o.status} />
-                  </div>
-                ))}
-                <ShowMoreFooter tabId="onduty" total={list.length} shown={getVisible('onduty', list).length} />
-                </>;
-            })()}
+            {tab === 'onduty' && (fd.onDuty?.length === 0
+              ? <EmptyState icon={Briefcase} message="No on-duty requests waiting" />
+              : <>
+                {getVisible('onduty', fd.onDuty).map(o => row({
+                  pick: (o.status === 'pending' && o.canAct && o.employee?._id !== user?._id) ? { endpoint: 'on-duty', id: o._id, name: `${o.employee?.firstName || ''}` } : null,
+                  key: o._id, emp: o.employee, look: LOOK.on_duty,
+                  title: o.requestType === 'work_from_home' ? 'On duty · from home' : 'On duty · client visit',
+                  when: range(o.startDate, o.endDate),
+                  sub: o.unit === 'hours' && o.startTime ? `${fmt.time(o.startTime)} – ${fmt.time(o.endTime)}` : null,
+                  reason: o.reason, levels: o.approvalLevels, status: o.status, notes: behalf(o.approvalLevels),
+                  onView: () => setDetailOnDuty(o),
+                  actions: <ActionBtns endpoint="on-duty" id={o._id} canActLeave={o.canAct && o.employee?._id !== user?._id} status={o.status} />,
+                }))}
+                <ShowMoreFooter tabId="onduty" total={fd.onDuty.length} shown={getVisible('onduty', fd.onDuty).length} />
+              </>)}
 
-            {/* Comp-Off Requests */}
-            {tab === 'compoff' && (() => {
-              const list = (data.compOffs || []).filter(c => {
-                if (deptFilter && c.employee?.department !== deptFilter) return false;
-                if (!matchesDateRange(c.workedDate, c.workedDate, dateFilter)) return false;
-                return !searchFilter || `${c.employee?.firstName} ${c.employee?.lastName}`.toLowerCase().includes(searchFilter.toLowerCase());
-              });
-              return list.length === 0
-                ? <EmptyState icon={Gift} message="No pending comp-off requests" />
-                : <>
-                {getVisible('compoff', list).map(c => (
-                  <div key={c._id} className="p-5 flex items-start justify-between gap-4">
-                    <div className="flex items-start gap-4">
-                      <div className="w-10 h-10 bg-emerald-50 rounded-xl flex items-center justify-center text-emerald-600 flex-shrink-0">
-                        <Gift size={18} />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <p className="font-semibold text-slate-700">{c.employee?.firstName} {c.employee?.lastName}</p>
-                          <span className="text-sm text-slate-600">{c.employee?.employeeId}</span>
-                          <span className="text-sm bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full">{c.employee?.department}</span>
-                        </div>
-                        <p className="text-base text-slate-500 mt-1">
-                          Worked on: {fmtDay(c.workedDate)}
-                        </p>
-                        {c.compOffDate && (
-                          <p className="text-base text-slate-500 mt-0.5">
-                            Comp-off requested for: <span className="font-medium text-slate-700">{fmtDay(c.compOffDate)}</span>
-                          </p>
-                        )}
-                        <p className="text-sm text-slate-400 mt-0.5">
-                          {c.daysEarned} day{c.daysEarned !== 1 ? 's' : ''} comp-off earned
-                          {c.expiresAt ? ` · valid till ${fmtDay(c.expiresAt, { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}
-                        </p>
-                        {c.reason && <p className="text-sm text-slate-400 mt-0.5 max-w-xs">{c.reason}</p>}
-                      </div>
-                    </div>
-                    <ActionBtns endpoint="comp-off" id={c._id} type="Comp-Off" canActLeave={c.canAct && c.employee?._id !== user?._id} status={c.status} />
-                  </div>
-                ))}
-                <ShowMoreFooter tabId="compoff" total={list.length} shown={getVisible('compoff', list).length} />
-                </>;
-            })()}
+            {tab === 'compoff' && (fd.compOffs?.length === 0
+              ? <EmptyState icon={Gift} message="No comp-off requests waiting" />
+              : <>
+                {getVisible('compoff', fd.compOffs).map(c => row({
+                  pick: (c.status === 'pending' && c.canAct && c.employee?._id !== user?._id) ? { endpoint: 'comp-off', id: c._id, name: `${c.employee?.firstName || ''}` } : null,
+                  key: c._id, emp: c.employee, look: LOOK.comp_off, title: 'Comp-off',
+                  when: `Worked ${fmtDay(c.workedDate, { weekday: 'short', day: 'numeric', month: 'short' })}`,
+                  sub: `${c.daysEarned} day${Number(c.daysEarned) !== 1 ? 's' : ''}${c.expiresAt ? ` · valid till ${fmtDay(c.expiresAt, { day: 'numeric', month: 'short' })}` : ''}`,
+                  reason: c.reason, levels: c.approvalLevels, status: c.status,
+                  onView: () => setDetailCompOff(c),
+                  actions: <ActionBtns endpoint="comp-off" id={c._id} canActLeave={c.canAct && c.employee?._id !== user?._id} status={c.status} />,
+                }))}
+                <ShowMoreFooter tabId="compoff" total={fd.compOffs.length} shown={getVisible('compoff', fd.compOffs).length} />
+              </>)}
 
+            {tab === 'timesheets' && (data.timesheets?.length === 0
+              ? <EmptyState icon={Clock3} message="No timesheets waiting" />
+              : <>
+                {getVisible('timesheets', data.timesheets).map(t => row({
+                  pick: (t.status === 'submitted' && t.canAct && t.employee?._id !== user?._id) ? { endpoint: 'timesheets', id: t._id, name: `${t.employee?.firstName || ''}` } : null,
+                  key: t._id, emp: t.employee, look: LOOK.timesheet, title: 'Weekly timesheet',
+                  when: range(t.weekStartDate, t.weekEndDate),
+                  sub: `${Number(t.totalHours || 0).toFixed(1)} hours · ${(t.entries || []).length} entr${(t.entries || []).length === 1 ? 'y' : 'ies'}`,
+                  reason: t.notes, status: t.status,
+                  onView: () => setDetailTimesheet(t), clickable: true,
+                  actions: <ActionBtns endpoint="timesheets" id={t._id} canActLeave={t.canAct && t.employee?._id !== user?._id} status={t.status} />,
+                }))}
+                <ShowMoreFooter tabId="timesheets" total={data.timesheets.length} shown={getVisible('timesheets', data.timesheets).length} />
+              </>)}
 
+            {tab === 'expenses' && (data.expenses?.length === 0
+              ? <EmptyState icon={Wallet} message="No expense claims waiting" />
+              : <>
+                {getVisible('expenses', data.expenses).map(e => row({
+                  pick: (e.status === 'pending' && e.canAct && e.employee?._id !== user?._id) ? { endpoint: 'compensation', id: e._id, name: `${e.employee?.firstName || ''}` } : null,
+                  key: e._id, emp: e.employee, look: LOOK.expense,
+                  title: `${String(e.claimType || 'expense').replace(/_/g, ' ')} claim`,
+                  when: fmtDay(e.claimDate, { weekday: 'short', day: 'numeric', month: 'short' }),
+                  sub: `₹${Number(e.amount || 0).toLocaleString('en-IN')}`,
+                  reason: e.description, status: e.status,
+                  onView: () => setDetailExpense(e), clickable: true,
+                  actions: <ActionBtns endpoint="compensation" id={e._id} canActLeave={e.canAct && e.employee?._id !== user?._id} status={e.status} />,
+                }))}
+                <ShowMoreFooter tabId="expenses" total={data.expenses.length} shown={getVisible('expenses', data.expenses).length} />
+              </>)}
+
+            {tab === 'profileChanges' && (data.profileChanges?.filter(x => x.canAct).length === 0
+              ? <EmptyState icon={UserRound} message="No profile changes waiting" />
+              : <>
+                {getVisible('profileChanges', data.profileChanges.filter(x => x.canAct)).map(p => row({
+                  pick: (p.status === 'pending' && p.canAct) ? { endpoint: 'record-approvals/queue', id: p._id, name: `${p.employee?.firstName || ''}` } : null,
+                  key: p._id, emp: p.employee, look: LOOK.profile_change,
+                  title: 'Sensitive profile change',
+                  when: fmtDay(p.createdAt, { weekday: 'short', day: 'numeric', month: 'short' }),
+                  sub: `${(p.changes || []).length} field${(p.changes || []).length === 1 ? '' : 's'} changed`,
+                  reason: (p.changes || []).map(c => c.field).join(', '), status: p.status,
+                  onView: () => setDetailProfileChange(p), clickable: true,
+                  actions: <ActionBtns endpoint="record-approvals/queue" id={p._id} canActLeave={p.canAct} status={p.status} />,
+                }))}
+                <ShowMoreFooter tabId="profileChanges" total={data.profileChanges.filter(x => x.canAct).length} shown={getVisible('profileChanges', data.profileChanges.filter(x => x.canAct)).length} />
+              </>)}
           </div>
         )}
-      </div>
+      </section>
+
+      {pickedList.length > 0 && (
+        <div className="fixed left-1/2 -translate-x-1/2 bottom-12 z-[900] nx-qa">
+          <div className="flex items-center gap-3 pl-5 pr-2 h-14 rounded-2xl bg-[#17113d] text-white shadow-[0_24px_48px_-16px_rgba(14,10,38,.7)]">
+            <span className="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center text-[12.5px] font-semibold tabular-nums">{pickedList.length}</span>
+            <span className="text-[13px] text-white/80 mr-2">selected · {[...new Set(pickedList.map(x => x.name).filter(Boolean))].slice(0, 3).join(', ')}{pickedList.length > 3 ? '…' : ''}</span>
+            <button disabled={bulkBusy} onClick={() => bulk('approved')} className="h-10 px-4 rounded-xl bg-[#2f8f4e] hover:bg-[#2a8146] text-[13px] font-semibold flex items-center gap-1.5 disabled:opacity-60">
+              {bulkBusy ? <span className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" /> : <Check size={15} strokeWidth={2.5} />} Approve {pickedList.length}
+            </button>
+            <button disabled={bulkBusy} onClick={() => bulk('rejected')} className="h-10 px-3.5 rounded-xl bg-white/10 hover:bg-white/15 text-[13px] font-semibold flex items-center gap-1.5 disabled:opacity-60"><X size={14} strokeWidth={2.5} /> Reject</button>
+            <button onClick={() => setPicked({})} title="Clear" className="w-10 h-10 rounded-xl hover:bg-white/10 flex items-center justify-center text-white/60"><X size={16} /></button>
+          </div>
+        </div>
+      )}
 
       {/* WFH detail + approval timeline modal */}
       {detailWfh && (
@@ -1394,7 +1403,7 @@ export default function Approvals({ embedded = false }) {
           canAct={detailWfh.status === 'pending' && !!detailWfh.canAct && detailWfh.employee?._id !== user?._id}
           onApprove={(x, comment) => { setDetailWfh(null); action('wfh', x._id, 'approved', comment); }}
           onApproveAll={canApproveAll && detailWfh.status === 'pending' && !!detailWfh.canAct
-            ? (x, comment) => { if (confirm('Approve all remaining levels for this request? This skips any other pending approvers.')) { setDetailWfh(null); action('wfh', x._id, 'approved', comment, true); } }
+            ? async (x, comment) => { if (await askConfirm('Approve all remaining levels for this request? This skips any other pending approvers.')) { setDetailWfh(null); action('wfh', x._id, 'approved', comment, true); } }
             : undefined}
           onReject={(x, comment) => { setDetailWfh(null); action('wfh', x._id, 'rejected', comment); }}
         />
@@ -1421,15 +1430,76 @@ export default function Approvals({ embedded = false }) {
         />
       )}
 
+      {detailTimesheet && (
+        <div className="fixed inset-0 bg-[#0e0a26]/45 backdrop-blur-[2px] z-[1000] flex items-center justify-center p-4" onMouseDown={e => { if (e.target === e.currentTarget) setDetailTimesheet(null); }}>
+          <div className="bg-white rounded-2xl w-full max-w-3xl max-h-[90vh] overflow-hidden shadow-2xl flex flex-col">
+            <div className="px-6 py-5 border-b border-[#ececf2] flex items-start gap-4">
+              <span className="w-11 h-11 rounded-xl bg-[#e6f6fc] text-[#117c99] flex items-center justify-center"><Clock3 size={21} /></span>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-[18px] font-semibold text-[#17113d]">{detailTimesheet.employee?.firstName} {detailTimesheet.employee?.lastName}</h3>
+                <p className="text-[12.5px] text-[#8a8a98] mt-0.5">{range(detailTimesheet.weekStartDate, detailTimesheet.weekEndDate)} · {Number(detailTimesheet.totalHours || 0).toFixed(1)} hours</p>
+              </div>
+              <button onClick={() => setDetailTimesheet(null)} className="att-icon-btn" aria-label="Close"><X size={17} /></button>
+            </div>
+            <div className="overflow-y-auto px-6 py-5">
+              {detailTimesheet.notes && <div className="mb-4 rounded-xl bg-[#f7f7fa] px-4 py-3 text-[13px] text-[#5f5f70]"><span className="font-semibold text-[#2a2260]">Note: </span>{detailTimesheet.notes}</div>}
+              <div className="overflow-x-auto rounded-xl border border-[#ececf2]">
+                <table className="w-full min-w-[620px] text-left">
+                  <thead className="bg-[#f8f8fb] text-[11px] uppercase tracking-[.08em] text-[#8a8a98]"><tr><th className="px-4 py-3">Date</th><th className="px-4 py-3">Project</th><th className="px-4 py-3">Task / work</th><th className="px-4 py-3 text-right">Hours</th></tr></thead>
+                  <tbody className="divide-y divide-[#f0f0f4] text-[13px]">
+                    {(detailTimesheet.entries || []).map((entry, i) => <tr key={entry._id || i}><td className="px-4 py-3 whitespace-nowrap">{fmtDay(entry.date, { weekday: 'short', day: 'numeric', month: 'short' })}</td><td className="px-4 py-3 font-semibold text-[#2a2260]">{entry.project || 'General'}</td><td className="px-4 py-3 text-[#6e6d80]">{entry.task || entry.description || '—'}{entry.task && entry.description ? <span className="block text-[11.5px] text-[#9a9aa8] mt-0.5">{entry.description}</span> : null}</td><td className="px-4 py-3 text-right font-semibold tabular-nums">{Number(entry.hours || 0).toFixed(1)}</td></tr>)}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            {detailTimesheet.status === 'submitted' && detailTimesheet.canAct && detailTimesheet.employee?._id !== user?._id && (
+              <div className="px-6 py-4 border-t border-[#ececf2] flex justify-end gap-2">
+                <button onClick={() => { const t = detailTimesheet; setDetailTimesheet(null); setRejectModal({ endpoint: 'timesheets', id: t._id, reasonRequired: true }); setRejectReason(''); }} className="h-10 px-4 rounded-xl border border-[#f0caca] text-[#c43b3b] text-[13px] font-semibold hover:bg-[#fff6f6]">Reject</button>
+                <button onClick={() => { const t = detailTimesheet; setDetailTimesheet(null); action('timesheets', t._id, 'approved'); }} className="h-10 px-4 rounded-xl bg-[#2f8f4e] text-white text-[13px] font-semibold hover:bg-[#297e45]">Approve timesheet</button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {detailExpense && (
+        <div className="fixed inset-0 bg-[#0e0a26]/45 backdrop-blur-[2px] z-[1000] flex items-center justify-center p-4" onMouseDown={e => { if (e.target === e.currentTarget) setDetailExpense(null); }}>
+          <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
+            <div className="px-6 py-5 border-b border-[#ececf2] flex items-start gap-4">
+              <span className="w-11 h-11 rounded-xl bg-[#fff3d9] text-[#9a6500] flex items-center justify-center"><Wallet size={21} /></span>
+              <div className="min-w-0 flex-1"><h3 className="text-[18px] font-semibold text-[#17113d]">{detailExpense.employee?.firstName} {detailExpense.employee?.lastName}</h3><p className="text-[12.5px] text-[#8a8a98] mt-0.5 capitalize">{String(detailExpense.claimType || 'expense').replace(/_/g, ' ')} claim</p></div>
+              <button onClick={() => setDetailExpense(null)} className="att-icon-btn" aria-label="Close"><X size={17} /></button>
+            </div>
+            <div className="px-6 py-5 space-y-4">
+              <div className="grid grid-cols-2 gap-3"><div className="rounded-xl bg-[#f8f8fb] p-4"><p className="text-[11px] uppercase tracking-[.1em] text-[#9a9aa8]">Amount</p><p className="text-[20px] font-semibold text-[#17113d] mt-1">₹{Number(detailExpense.amount || 0).toLocaleString('en-IN')}</p></div><div className="rounded-xl bg-[#f8f8fb] p-4"><p className="text-[11px] uppercase tracking-[.1em] text-[#9a9aa8]">Claim date</p><p className="text-[14px] font-semibold text-[#17113d] mt-2">{fmtDay(detailExpense.claimDate, { day: 'numeric', month: 'short', year: 'numeric' })}</p></div></div>
+              {detailExpense.description && <div><p className="text-[11px] uppercase tracking-[.1em] text-[#9a9aa8] mb-1.5">Description</p><p className="text-[13px] text-[#4a4a5a]">{detailExpense.description}</p></div>}
+              {detailExpense.receiptUrl && <button onClick={() => openExpenseReceipt(detailExpense)} className="inline-flex h-9 items-center px-3 rounded-xl border border-[#e2e2ea] text-[12.5px] font-semibold text-[#2a2260] hover:bg-[#f7f7fa]">View receipt</button>}
+              {detailExpense.rejectionReason && <p className="rounded-xl bg-[#fff3f3] px-4 py-3 text-[12.5px] text-[#b84a4a]">Reason: {detailExpense.rejectionReason}</p>}
+            </div>
+            {detailExpense.status === 'pending' && detailExpense.canAct && detailExpense.employee?._id !== user?._id && <div className="px-6 py-4 border-t border-[#ececf2] flex justify-end gap-2"><button onClick={() => { const e = detailExpense; setDetailExpense(null); setRejectModal({ endpoint: 'compensation', id: e._id, reasonRequired: true }); setRejectReason(''); }} className="h-10 px-4 rounded-xl border border-[#f0caca] text-[#c43b3b] text-[13px] font-semibold hover:bg-[#fff6f6]">Reject</button><button onClick={() => { const e = detailExpense; setDetailExpense(null); action('compensation', e._id, 'approved'); }} className="h-10 px-4 rounded-xl bg-[#2f8f4e] text-white text-[13px] font-semibold hover:bg-[#297e45]">Approve claim</button></div>}
+          </div>
+        </div>
+      )}
+
+      {detailProfileChange && (
+        <div className="fixed inset-0 bg-[#0e0a26]/45 backdrop-blur-[2px] z-[1000] flex items-center justify-center p-4" onMouseDown={e => { if (e.target === e.currentTarget) setDetailProfileChange(null); }}>
+          <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden">
+            <div className="px-6 py-5 border-b border-[#ececf2] flex items-start gap-4"><span className="w-11 h-11 rounded-xl bg-[#f4eefb] text-[#6b4ba8] flex items-center justify-center"><UserRound size={21} /></span><div className="min-w-0 flex-1"><h3 className="text-[18px] font-semibold text-[#17113d]">{detailProfileChange.employee?.firstName} {detailProfileChange.employee?.lastName}</h3><p className="text-[12.5px] text-[#8a8a98] mt-0.5">Sensitive profile change · submitted {fmtDay(detailProfileChange.createdAt, { day: 'numeric', month: 'short', year: 'numeric' })}</p></div><button onClick={() => setDetailProfileChange(null)} className="att-icon-btn"><X size={17} /></button></div>
+            <div className="px-6 py-5"><div className="overflow-hidden rounded-xl border border-[#ececf2]"><div className="grid grid-cols-[1fr_1fr_1fr] bg-[#f8f8fb] px-4 py-2.5 text-[10.5px] uppercase tracking-[.08em] text-[#8a8a98]"><span>Field</span><span>Current</span><span>Requested</span></div>{(detailProfileChange.changes || []).map((change, i) => <div key={`${change.field}-${i}`} className="grid grid-cols-[1fr_1fr_1fr] gap-3 px-4 py-3 border-t border-[#f0f0f4] text-[12.5px]"><span className="font-semibold text-[#2a2260]">{change.field}</span><span className="text-[#8a8a98] break-all">{change.from || 'Not set'}</span><span className="font-medium text-[#17113d] break-all">{change.to || 'Cleared'}</span></div>)}</div>{detailProfileChange.decisionNote && <p className="mt-4 rounded-xl bg-[#f8f8fb] px-4 py-3 text-[12.5px] text-[#5f5f70]">Decision note: {detailProfileChange.decisionNote}</p>}</div>
+            {detailProfileChange.status === 'pending' && detailProfileChange.canAct && <div className="px-6 py-4 border-t border-[#ececf2] flex justify-end gap-2"><button onClick={() => { const p = detailProfileChange; setDetailProfileChange(null); setRejectModal({ endpoint: 'record-approvals/queue', id: p._id, reasonRequired: true }); setRejectReason(''); }} className="h-10 px-4 rounded-xl border border-[#f0caca] text-[#c43b3b] text-[13px] font-semibold hover:bg-[#fff6f6]">Reject</button><button onClick={() => { const p = detailProfileChange; setDetailProfileChange(null); action('record-approvals/queue', p._id, 'approved'); }} className="h-10 px-4 rounded-xl bg-[#2f8f4e] text-white text-[13px] font-semibold hover:bg-[#297e45]">Approve and apply</button></div>}
+          </div>
+        </div>
+      )}
+
       {rejectModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-[#0e0a26]/45 backdrop-blur-[2px] z-[1000] flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl p-6">
             <h3 className="font-display font-semibold text-slate-800 mb-4">Reject Request</h3>
-            <textarea value={rejectReason} onChange={e => setRejectReason(e.target.value)} rows={3} placeholder="Reason (optional)..."
+            <textarea value={rejectReason} onChange={e => setRejectReason(e.target.value)} rows={3} placeholder={rejectModal.reasonRequired ? 'Reason (required)...' : 'Reason (optional)...'}
               className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400 resize-none mb-4" />
             <div className="flex gap-3">
               <button onClick={() => setRejectModal(null)} className="flex-1 border border-slate-200 text-slate-600 py-2.5 rounded-xl text-base font-medium hover:bg-slate-50">Cancel</button>
-              <button onClick={() => { action(rejectModal.endpoint, rejectModal.id, 'rejected', rejectReason); setRejectModal(null); }} disabled={!!actionLoading}
+              <button onClick={() => { if (rejectModal.reasonRequired && !rejectReason.trim()) { toast.error('Add a reason before rejecting this request.'); return; } action(rejectModal.endpoint, rejectModal.id, 'rejected', rejectReason); setRejectModal(null); }} disabled={!!actionLoading}
                 className="flex-1 bg-red-500 hover:bg-red-400 text-white py-2.5 rounded-xl text-base font-medium transition-colors disabled:opacity-60">
                 Confirm Reject
               </button>
@@ -1455,7 +1525,7 @@ export default function Approvals({ embedded = false }) {
             canAct={detailLeave.status === 'pending' && !!detailLeave.canAct && detailLeave.employee?._id !== user?._id}
             onApprove={(x, comment) => { setDetailLeave(null); action(endpoint, x._id, 'approved', comment); }}
             onApproveAll={!isReg && canApproveAll && detailLeave.status === 'pending' && !!detailLeave.canAct
-              ? (x, comment) => { if (confirm('Approve all remaining levels for this request? This skips any other pending approvers.')) { setDetailLeave(null); action(endpoint, x._id, 'approved', comment, true); } }
+              ? async (x, comment) => { if (await askConfirm('Approve all remaining levels for this request? This skips any other pending approvers.')) { setDetailLeave(null); action(endpoint, x._id, 'approved', comment, true); } }
               : undefined}
             onReject={(x, comment) => { setDetailLeave(null); action(endpoint, x._id, 'rejected', comment); }}
             /* Regularizations have their own shape and are not edited here;

@@ -1,45 +1,77 @@
-﻿import React, { useState, useEffect } from 'react';
-import { Plus, X, Send, ChevronDown } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Plus, X, Send, ChevronDown, CalendarDays, FolderKanban, Clock3 } from 'lucide-react';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
 import BackButton from '../components/BackButton';
 import useSortable from '../components/table/useSortable';
 import SortableTh from '../components/table/SortableTh';
 
-const STATUS_STYLE = { draft:'bg-slate-100 text-slate-600', submitted:'bg-amber-100 text-amber-700', approved:'bg-emerald-100 text-emerald-700', rejected:'bg-red-100 text-red-700' };
+const STATUS_STYLE = {
+  draft: 'bg-slate-100 text-slate-600',
+  submitted: 'bg-amber-100 text-amber-700',
+  approved: 'bg-emerald-100 text-emerald-700',
+  rejected: 'bg-red-100 text-red-700',
+};
+
+const localDate = date => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
 
 const getWeekDates = (offset = 0) => {
   const now = new Date();
   const day = now.getDay();
   const monday = new Date(now);
   monday.setDate(now.getDate() - (day === 0 ? 6 : day - 1) + offset * 7);
-  monday.setHours(0,0,0,0);
+  monday.setHours(0, 0, 0, 0);
   const sunday = new Date(monday);
   sunday.setDate(monday.getDate() + 6);
   return { start: monday, end: sunday };
 };
 
-const emptyEntry = () => ({ date: new Date().toISOString().split('T')[0], project: '', task: '', hours: '', description: '' });
+const emptyEntry = date => ({
+  date: date || localDate(new Date()),
+  projectId: '', project: '', taskId: '', task: '', hours: '', description: '',
+});
+
+const fmtDate = iso => new Date(`${String(iso).slice(0, 10)}T12:00:00`).toLocaleDateString('en-IN', {
+  weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
+});
 
 export default function Timesheets() {
+  const { start, end } = useMemo(() => getWeekDates(), []);
+  const weekStart = localDate(start);
+  const weekEnd = localDate(end);
+  const weekLabel = `${start.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })} – ${end.toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}`;
+
   const [timesheets, setTimesheets] = useState([]);
+  const [projects, setProjects] = useState([]);
+  const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(false);
-  const [entries, setEntries] = useState([emptyEntry()]);
+  const [entries, setEntries] = useState([emptyEntry(weekStart)]);
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
   const [submittingId, setSubmittingId] = useState(null);
 
-  const { start, end } = getWeekDates();
-  const weekLabel = `${start.toLocaleDateString('en-US',{month:'short',day:'numeric'})} – ${end.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}`;
-
-  const load = () => {
+  const load = useCallback(() => {
     setLoading(true);
-    api.get('/timesheets/my').then(r => setTimesheets(r.data.data)).catch(console.error).finally(() => setLoading(false));
-  };
+    Promise.all([
+      api.get('/timesheets/my'),
+      api.get('/projects?limit=200&status=active'),
+      api.get('/tasks?limit=500'),
+    ]).then(([sheets, projectRows, taskRows]) => {
+      setTimesheets(sheets.data.data || []);
+      setProjects(projectRows.data.data || []);
+      setTasks(taskRows.data.data || []);
+    }).catch(err => toast.error(err.response?.data?.message || 'Could not load timesheets.'))
+      .finally(() => setLoading(false));
+  }, []);
 
-  useEffect(load, []);
+  useEffect(load, [load]);
 
   const entrySort = useSortable([], {
     id: 'timesheet-entries',
@@ -47,146 +79,206 @@ export default function Timesheets() {
       Date: { get: e => e.date, type: 'date' },
       Project: 'project',
       Task: 'task',
-      Hours: { get: e => parseFloat(e.hours), type: 'number' },
+      Hours: { get: e => Number(e.hours), type: 'number' },
       Notes: 'description',
     },
   });
 
+  const setEntry = (index, patch) => {
+    setEntries(current => current.map((row, i) => i === index ? { ...row, ...patch } : row));
+  };
+
+  const chooseProject = (index, projectId) => {
+    if (projectId === '__general__') {
+      setEntry(index, { projectId: '', project: 'General / Non-project', taskId: '', task: '' });
+      return;
+    }
+    const project = projects.find(item => item._id === projectId);
+    setEntry(index, { projectId, project: project?.name || '', taskId: '', task: '' });
+  };
+
+  const chooseTask = (index, taskId) => {
+    const task = tasks.find(item => item._id === taskId);
+    setEntry(index, { taskId, task: task?.title || '' });
+  };
+
+  const validEntries = entries.filter(row => row.project && Number(row.hours) > 0);
+  const totalHours = validEntries.reduce((sum, row) => sum + Number(row.hours), 0);
+
   const handleSave = async (submit = false) => {
+    if (submit && validEntries.length === 0) {
+      toast.error('Add at least one project and time entry before submitting.');
+      return;
+    }
     setSaving(true);
     try {
-      const payload = { weekStartDate: start, weekEndDate: end, entries: entries.filter(e => e.project && e.hours), notes, status: submit ? 'submitted' : 'draft' };
-      await api.post('/timesheets', payload);
-      toast.success(submit ? 'Timesheet submitted!' : 'Draft saved!');
-      setModal(false); setEntries([emptyEntry()]); setNotes(''); load();
-    } catch (err) { toast.error(err.response?.data?.message || 'Failed'); }
-    finally { setSaving(false); }
+      await api.post('/timesheets', {
+        weekStartDate: weekStart,
+        weekEndDate: weekEnd,
+        entries: validEntries,
+        notes,
+        status: submit ? 'submitted' : 'draft',
+      });
+      toast.success(submit ? 'Timesheet submitted for approval.' : 'Timesheet draft saved.');
+      setModal(false);
+      setEntries([emptyEntry(weekStart)]);
+      setNotes('');
+      load();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not save the timesheet.');
+    } finally { setSaving(false); }
   };
 
-  const handleSubmitExisting = async (id) => {
+  const handleSubmitExisting = async id => {
     setSubmittingId(id);
-    try { await api.put(`/timesheets/${id}/submit`); toast.success('Submitted!'); load(); }
-    catch (err) { toast.error(err.response?.data?.message || 'Failed'); }
-    finally { setSubmittingId(null); }
+    try {
+      await api.put(`/timesheets/${id}/submit`);
+      toast.success('Timesheet submitted for approval.');
+      load();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not submit the timesheet.');
+    } finally { setSubmittingId(null); }
   };
 
-  const totalHours = entries.reduce((s, e) => s + (parseFloat(e.hours) || 0), 0);
+  const openNew = () => {
+    setEntries([emptyEntry(weekStart)]);
+    setNotes('');
+    setModal(true);
+  };
 
   return (
-    <div className="p-5 space-y-5">
-      <div className="pt-5 pb-1">
+    <div className="min-h-full bg-[#f6f7fa] px-4 py-5 sm:px-6 space-y-5">
+      <div className="pt-1">
         <BackButton to="/time-tracker" label="Time Tracker" />
       </div>
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-        <div className="flex items-center justify-between p-5 border-b border-slate-100">
+
+      <section className="rounded-3xl bg-gradient-to-br from-[#17113d] via-[#2a2260] to-[#145f72] p-5 sm:p-7 text-white shadow-[0_24px_55px_-32px_rgba(23,17,61,.85)]">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h3 className="font-display font-semibold text-slate-800">My Timesheets</h3>
-            <p className="text-slate-400 text-base mt-0.5">Current week: {weekLabel}</p>
+            <p className="text-[11px] font-bold uppercase tracking-[.2em] text-white/55">Time tracker</p>
+            <h1 className="mt-2 text-2xl font-semibold tracking-[-.02em]">My timesheets</h1>
+            <p className="mt-1 max-w-xl text-[13px] leading-5 text-white/65">Log work against real projects and tasks. Weekly totals are calculated from the saved entries and sent to your manager for approval.</p>
           </div>
-          <button onClick={() => { setEntries([emptyEntry()]); setNotes(''); setModal(true); }}
-            className="flex items-center gap-2 bg-brand-600 hover:bg-brand-500 text-white px-4 py-2.5 rounded-xl text-base font-medium transition-colors shadow-sm shadow-brand-500/25">
-            <Plus size={16}/> New Timesheet
+          <button onClick={openNew} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-white px-4 text-[13px] font-semibold text-[#2a2260] shadow-lg shadow-black/10 hover:bg-[#f4f4f8]">
+            <Plus size={15} /> New timesheet
           </button>
         </div>
+        <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {[
+            [CalendarDays, 'Current week', weekLabel],
+            [FolderKanban, 'Active projects', String(projects.length)],
+            [Clock3, 'This week logged', `${timesheets.filter(s => String(s.weekStartDate).slice(0, 10) === weekStart).reduce((n, s) => n + Number(s.totalHours || 0), 0).toFixed(1)}h`],
+          ].map(([Icon, label, value]) => (
+            <div key={label} className="rounded-2xl border border-white/10 bg-white/[.07] p-4 backdrop-blur-sm">
+              <Icon size={16} className="text-cyan-200" />
+              <p className="mt-3 text-[11px] uppercase tracking-[.12em] text-white/50">{label}</p>
+              <p className="mt-1 text-[14px] font-semibold">{value}</p>
+            </div>
+          ))}
+        </div>
+      </section>
 
-        {loading ? <div className="flex justify-center py-12"><div className="w-6 h-6 border-4 border-brand-500 border-t-transparent rounded-full animate-spin"/></div> : (
-          <div className="divide-y divide-slate-50">
-            {timesheets.length === 0 ? (
-              <div className="text-center py-16">
-                <p className="text-slate-400 font-medium">No timesheets yet</p>
-                <p className="text-slate-300 text-base mt-1">Log your work hours for the week</p>
-              </div>
-            ) : timesheets.map(ts => (
-              <div key={ts._id}>
-                <div className="p-5 flex items-center justify-between hover:bg-slate-50 transition-colors cursor-pointer" onClick={() => setExpandedId(expandedId === ts._id ? null : ts._id)}>
-                  <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 bg-brand-50 rounded-xl flex items-center justify-center text-brand-600 font-display font-bold text-base">
-                      {ts.totalHours?.toFixed(0)}h
+      <section className="overflow-hidden rounded-2xl border border-[#ececf2] bg-white shadow-[0_10px_26px_-22px_rgba(23,17,61,.25)]">
+        <div className="flex items-center justify-between border-b border-[#efeff4] px-5 py-4">
+          <div>
+            <h2 className="text-[15px] font-semibold text-[#17113d]">Timesheet history</h2>
+            <p className="mt-0.5 text-[12px] text-[#8a8a98]">Draft, submit, and track each approval in one place.</p>
+          </div>
+          <span className="text-[12px] text-[#9a9aa8]">{timesheets.length} sheet{timesheets.length === 1 ? '' : 's'}</span>
+        </div>
+
+        {loading ? (
+          <div className="flex justify-center py-16"><div className="h-6 w-6 animate-spin rounded-full border-[3px] border-[#2a2260] border-t-transparent" /></div>
+        ) : timesheets.length === 0 ? (
+          <div className="px-6 py-16 text-center">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#ecebf6] text-[#2a2260]"><Clock3 size={24} /></div>
+            <p className="mt-4 text-[14px] font-semibold text-[#17113d]">No timesheets yet</p>
+            <p className="mt-1 text-[12.5px] text-[#8a8a98]">Start with this week and add the project work you completed.</p>
+            <button onClick={openNew} className="mt-5 inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#e2e2ea] px-4 text-[12.5px] font-semibold text-[#2a2260] hover:bg-[#f4f4f8]"><Plus size={14} /> New timesheet</button>
+          </div>
+        ) : (
+          <div className="divide-y divide-[#f0f0f4]">
+            {timesheets.map(sheet => {
+              const rows = Array.isArray(sheet.entries) ? sheet.entries : [];
+              const hours = Number(sheet.totalHours || 0);
+              const expanded = expandedId === sheet._id;
+              return (
+                <div key={sheet._id}>
+                  <button type="button" className="flex w-full flex-col gap-3 p-4 text-left hover:bg-[#fbfbfd] sm:flex-row sm:items-center sm:justify-between sm:p-5" onClick={() => setExpandedId(expanded ? null : sheet._id)}>
+                    <div className="flex min-w-0 items-center gap-4">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#ecebf6] text-[14px] font-bold text-[#2a2260]">{hours.toFixed(0)}h</div>
+                      <div className="min-w-0">
+                        <p className="truncate text-[14px] font-semibold text-[#17113d]">{fmtDate(sheet.weekStartDate)} – {fmtDate(sheet.weekEndDate)}</p>
+                        <p className="mt-0.5 text-[12px] text-[#8a8a98]">{rows.length} entr{rows.length === 1 ? 'y' : 'ies'} · {hours.toFixed(1)} hours</p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="font-medium text-slate-700">
-                        {new Date(ts.weekStartDate).toLocaleDateString('en-US',{month:'short',day:'numeric'})} – {new Date(ts.weekEndDate).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}
-                      </p>
-                      <p className="text-base text-slate-400">{ts.entries?.length} entries · {ts.totalHours?.toFixed(1)} hours total</p>
+                    <div className="flex items-center gap-2 self-end sm:self-auto">
+                      <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold capitalize ${STATUS_STYLE[sheet.status] || STATUS_STYLE.draft}`}>{sheet.status}</span>
+                      {sheet.status === 'draft' && (
+                        <span role="button" tabIndex={0} onClick={event => { event.stopPropagation(); handleSubmitExisting(sheet._id); }} onKeyDown={event => { if (event.key === 'Enter') { event.stopPropagation(); handleSubmitExisting(sheet._id); } }} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#ecebf6] px-3 text-[11px] font-semibold text-[#2a2260] hover:bg-[#dfdeef]">
+                          <Send size={12} /> {submittingId === sheet._id ? 'Submitting…' : 'Submit'}
+                        </span>
+                      )}
+                      <ChevronDown size={16} className={`text-[#9a9aa8] transition-transform ${expanded ? 'rotate-180' : ''}`} />
                     </div>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className={`px-2.5 py-1 rounded-full text-sm font-medium capitalize ${STATUS_STYLE[ts.status]}`}>{ts.status}</span>
-                    {ts.status === 'draft' && (
-                      <button onClick={e => { e.stopPropagation(); handleSubmitExisting(ts._id); }}
-                        disabled={submittingId === ts._id}
-                        className="flex items-center gap-1.5 text-sm bg-brand-50 text-brand-600 px-3 py-1.5 rounded-lg hover:bg-brand-100 transition-colors font-medium disabled:opacity-60">
-                        <Send size={12}/> {submittingId === ts._id ? 'Submitting...' : 'Submit'}
-                      </button>
-                    )}
-                    <ChevronDown size={16} className={`text-slate-400 transition-transform ${expandedId === ts._id ? 'rotate-180' : ''}`}/>
-                  </div>
+                  </button>
+                  {expanded && (
+                    <div className="border-t border-[#efeff4] bg-[#fbfbfd] px-4 pb-4 sm:px-5">
+                      <div className="overflow-x-auto">
+                        <table className="mt-3 min-w-[680px] w-full">
+                          <thead><tr>{['Date', 'Project', 'Task', 'Hours', 'Notes'].map(label => <SortableTh key={label} sort={entrySort} k={label} className="py-2 pr-4 text-left text-[11px] font-semibold uppercase tracking-[.08em] text-[#8a8a98]">{label}</SortableTh>)}</tr></thead>
+                          <tbody>{entrySort.apply(rows).map((row, index) => (
+                            <tr key={row._id || index} className="border-t border-[#ededf2]">
+                              <td className="py-2.5 pr-4 text-[12.5px] text-[#555467]">{fmtDate(row.date)}</td>
+                              <td className="py-2.5 pr-4 text-[12.5px] font-semibold text-[#17113d]">{row.project}</td>
+                              <td className="py-2.5 pr-4 text-[12.5px] text-[#555467]">{row.task || '—'}</td>
+                              <td className="py-2.5 pr-4 text-[12.5px] font-semibold text-[#2a2260]">{Number(row.hours).toFixed(1)}h</td>
+                              <td className="py-2.5 text-[12.5px] text-[#8a8a98]">{row.description || '—'}</td>
+                            </tr>
+                          ))}</tbody>
+                        </table>
+                      </div>
+                      {rows.length === 0 && <p className="py-5 text-center text-[12.5px] text-[#9a9aa8]">This older timesheet has no saved line items.</p>}
+                      {sheet.notes && <p className="mt-2 border-t border-[#ededf2] pt-3 text-[12px] text-[#777685]">Notes: {sheet.notes}</p>}
+                      {sheet.rejectionReason && <p className="mt-2 text-[12px] font-medium text-red-600">Rejected: {sheet.rejectionReason}</p>}
+                    </div>
+                  )}
                 </div>
-                {expandedId === ts._id && (
-                  <div className="bg-slate-50 px-5 pb-4 border-t border-slate-100">
-                    <table className="w-full mt-3">
-                      <thead><tr>{['Date','Project','Task','Hours','Notes'].map(h=><SortableTh key={h} sort={entrySort} k={h} className="text-left text-sm font-semibold text-slate-500 py-2 pr-4">{h}</SortableTh>)}</tr></thead>
-                      <tbody>
-                        {entrySort.apply(ts.entries).map((e,i) => (
-                          <tr key={i} className="border-t border-slate-100">
-                            <td className="py-2 pr-4 text-base text-slate-600">{new Date(e.date).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})}</td>
-                            <td className="py-2 pr-4 text-base text-slate-700 font-medium">{e.project}</td>
-                            <td className="py-2 pr-4 text-base text-slate-600">{e.task}</td>
-                            <td className="py-2 pr-4 text-base font-medium text-brand-600">{e.hours}h</td>
-                            <td className="py-2 text-base text-slate-400">{e.description}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                    {ts.notes && <p className="text-sm text-slate-400 mt-2 border-t border-slate-100 pt-2">Notes: {ts.notes}</p>}
-                    {ts.rejectionReason && <p className="text-sm text-red-500 mt-2">Rejected: {ts.rejectionReason}</p>}
-                  </div>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
-      </div>
+      </section>
 
       {modal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between p-6 border-b border-slate-100 flex-shrink-0">
-              <div>
-                <h3 className="font-display font-semibold text-slate-800 text-xl">New Timesheet</h3>
-                <p className="text-slate-400 text-base mt-0.5">{weekLabel}</p>
-              </div>
-              <button onClick={() => setModal(false)} className="w-8 h-8 flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"><X size={16}/></button>
+        <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-[#0e0a26]/45 p-3 backdrop-blur-[2px] sm:p-5">
+          <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between border-b border-[#efeff4] p-5 sm:p-6">
+              <div><h3 className="text-lg font-semibold text-[#17113d]">New timesheet</h3><p className="mt-0.5 text-[12.5px] text-[#8a8a98]">{weekLabel}</p></div>
+              <button onClick={() => setModal(false)} className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#f3f3f7] text-[#6b6b7b] hover:bg-[#e9e9ef]" aria-label="Close"><X size={16} /></button>
             </div>
-            <div className="overflow-y-auto flex-1 p-6 space-y-4">
-              {entries.map((entry, idx) => (
-                <div key={idx} className="grid grid-cols-12 gap-2 items-start bg-slate-50 rounded-xl p-3">
-                  <input type="date" value={entry.date} onChange={e => { const n=[...entries]; n[idx].date=e.target.value; setEntries(n); }} className="col-span-3 border border-slate-200 rounded-lg px-2 py-2 text-base focus:outline-none focus:border-brand-400 bg-white"/>
-                  <input placeholder="Project" value={entry.project} onChange={e => { const n=[...entries]; n[idx].project=e.target.value; setEntries(n); }} className="col-span-3 border border-slate-200 rounded-lg px-2 py-2 text-base focus:outline-none focus:border-brand-400 bg-white"/>
-                  <input placeholder="Task" value={entry.task} onChange={e => { const n=[...entries]; n[idx].task=e.target.value; setEntries(n); }} className="col-span-2 border border-slate-200 rounded-lg px-2 py-2 text-base focus:outline-none focus:border-brand-400 bg-white"/>
-                  <input type="number" placeholder="Hrs" min="0" max="24" step="0.5" value={entry.hours} onChange={e => { const n=[...entries]; n[idx].hours=e.target.value; setEntries(n); }} className="col-span-1 border border-slate-200 rounded-lg px-2 py-2 text-base focus:outline-none focus:border-brand-400 bg-white"/>
-                  <input placeholder="Description" value={entry.description} onChange={e => { const n=[...entries]; n[idx].description=e.target.value; setEntries(n); }} className="col-span-2 border border-slate-200 rounded-lg px-2 py-2 text-base focus:outline-none focus:border-brand-400 bg-white"/>
-                  <button onClick={() => setEntries(entries.filter((_,i)=>i!==idx))} className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors flex-shrink-0"><X size={14}/></button>
-                </div>
-              ))}
-              <button onClick={() => setEntries([...entries, emptyEntry()])} className="w-full border border-dashed border-slate-300 text-slate-400 hover:text-brand-600 hover:border-brand-400 py-2.5 rounded-xl text-base transition-colors flex items-center justify-center gap-2">
-                <Plus size={14}/> Add Row
-              </button>
-              <div className="flex items-center justify-between bg-brand-50 rounded-xl px-4 py-3">
-                <span className="text-base font-medium text-brand-700">Total Hours</span>
-                <span className="font-display font-bold text-brand-700 text-xl">{totalHours.toFixed(1)}h</span>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-600 mb-1.5">Notes (optional)</label>
-                <textarea value={notes} onChange={e=>setNotes(e.target.value)} rows={2} placeholder="Any notes for this week..." className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400 focus:ring-1 focus:ring-brand-400 resize-none"/>
-              </div>
+            <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
+              {entries.map((entry, index) => {
+                const projectTasks = tasks.filter(task => task.project?._id === entry.projectId);
+                return (
+                  <div key={index} className="grid grid-cols-1 gap-3 rounded-2xl border border-[#ececf2] bg-[#fbfbfd] p-4 sm:grid-cols-2 lg:grid-cols-[1.05fr_1.3fr_1.3fr_.65fr_1.6fr_auto]">
+                    <label className="text-[11px] font-semibold uppercase tracking-[.08em] text-[#8a8a98]">Date<input type="date" min={weekStart} max={weekEnd} value={entry.date} onChange={event => setEntry(index, { date: event.target.value })} className="mt-1.5 h-10 w-full rounded-xl border border-[#dddde6] bg-white px-3 text-[13px] font-normal normal-case tracking-normal text-[#34324b] outline-none focus:border-[#2a2260]" /></label>
+                    <label className="text-[11px] font-semibold uppercase tracking-[.08em] text-[#8a8a98]">Project<select required value={entry.projectId || (entry.project === 'General / Non-project' ? '__general__' : '')} onChange={event => chooseProject(index, event.target.value)} className="mt-1.5 h-10 w-full rounded-xl border border-[#dddde6] bg-white px-3 text-[13px] font-normal normal-case tracking-normal text-[#34324b] outline-none focus:border-[#2a2260]"><option value="">Select project</option><option value="__general__">General / Non-project</option>{projects.map(project => <option key={project._id} value={project._id}>{project.name}</option>)}</select></label>
+                    <label className="text-[11px] font-semibold uppercase tracking-[.08em] text-[#8a8a98]">Task<select value={entry.taskId} onChange={event => chooseTask(index, event.target.value)} disabled={!entry.projectId} className="mt-1.5 h-10 w-full rounded-xl border border-[#dddde6] bg-white px-3 text-[13px] font-normal normal-case tracking-normal text-[#34324b] outline-none disabled:bg-[#f1f1f5] disabled:text-[#aaa9b5] focus:border-[#2a2260]"><option value="">{entry.projectId ? 'Optional task' : 'Choose a project first'}</option>{projectTasks.map(task => <option key={task._id} value={task._id}>{task.title}</option>)}</select></label>
+                    <label className="text-[11px] font-semibold uppercase tracking-[.08em] text-[#8a8a98]">Hours<input type="number" min="0.25" max="24" step="0.25" value={entry.hours} onChange={event => setEntry(index, { hours: event.target.value })} className="mt-1.5 h-10 w-full rounded-xl border border-[#dddde6] bg-white px-3 text-[13px] font-normal normal-case tracking-normal text-[#34324b] outline-none focus:border-[#2a2260]" /></label>
+                    <label className="text-[11px] font-semibold uppercase tracking-[.08em] text-[#8a8a98]">What did you work on?<input value={entry.description} maxLength={2000} onChange={event => setEntry(index, { description: event.target.value })} placeholder="Short work summary" className="mt-1.5 h-10 w-full rounded-xl border border-[#dddde6] bg-white px-3 text-[13px] font-normal normal-case tracking-normal text-[#34324b] outline-none placeholder:text-[#aaa9b5] focus:border-[#2a2260]" /></label>
+                    <button onClick={() => setEntries(current => current.filter((_, i) => i !== index))} disabled={entries.length === 1} className="mt-5 flex h-10 w-10 items-center justify-center rounded-xl text-[#aaa9b5] hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-35" aria-label="Remove entry"><X size={15} /></button>
+                  </div>
+                );
+              })}
+              <button onClick={() => setEntries(current => [...current, emptyEntry(weekStart)])} className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#cfcfda] text-[12.5px] font-semibold text-[#6b6b7b] hover:border-[#2a2260] hover:text-[#2a2260]"><Plus size={14} /> Add another entry</button>
+              <div className="flex items-center justify-between rounded-2xl bg-[#ecebf6] px-4 py-3 text-[#2a2260]"><span className="text-[13px] font-semibold">Weekly total</span><span className="text-xl font-bold">{totalHours.toFixed(2)}h</span></div>
+              <label className="block text-[12px] font-semibold text-[#555467]">Notes for your approver<textarea value={notes} onChange={event => setNotes(event.target.value)} maxLength={2000} rows={2} placeholder="Optional context for this week" className="mt-1.5 w-full resize-none rounded-xl border border-[#dddde6] px-3 py-2.5 text-[13px] font-normal text-[#34324b] outline-none placeholder:text-[#aaa9b5] focus:border-[#2a2260]" /></label>
             </div>
-            <div className="p-6 border-t border-slate-100 flex gap-3 flex-shrink-0">
-              <button onClick={()=>setModal(false)} className="flex-1 border border-slate-200 text-slate-600 py-2.5 rounded-xl text-base font-medium hover:bg-slate-50 transition-colors">Cancel</button>
-              <button onClick={()=>handleSave(false)} disabled={saving} className="flex-1 border border-brand-300 text-brand-600 py-2.5 rounded-xl text-base font-medium hover:bg-brand-50 transition-colors disabled:opacity-60">Save Draft</button>
-              <button onClick={()=>handleSave(true)} disabled={saving} className="flex-1 bg-brand-600 hover:bg-brand-500 text-white py-2.5 rounded-xl text-base font-medium transition-colors shadow-sm disabled:opacity-60 flex items-center justify-center gap-2">
-                <Send size={14}/>{saving ? 'Submitting...' : 'Submit'}
-              </button>
+            <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-[#efeff4] p-4 sm:flex-row sm:justify-end sm:p-5">
+              <button onClick={() => setModal(false)} className="h-10 rounded-xl border border-[#dddde6] px-4 text-[12.5px] font-semibold text-[#6b6b7b] hover:bg-[#f5f5f8]">Cancel</button>
+              <button onClick={() => handleSave(false)} disabled={saving} className="h-10 rounded-xl border border-[#c8c5dc] px-4 text-[12.5px] font-semibold text-[#2a2260] hover:bg-[#f4f4f8] disabled:opacity-50">Save draft</button>
+              <button onClick={() => handleSave(true)} disabled={saving || validEntries.length === 0} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#2a2260] px-5 text-[12.5px] font-semibold text-white hover:bg-[#1f184d] disabled:opacity-50"><Send size={14} /> {saving ? 'Saving…' : 'Submit for approval'}</button>
             </div>
           </div>
         </div>

@@ -3594,6 +3594,13 @@ router.get('/attendance/expected-vs-worked', authorize('admin', 'director', 'hr_
       // zero, so the ledger opens at the period itself.
       const since = firstSeen.get(emp._id) || start;
       let expected = 0, payable = 0;
+      // What the LEDGER owes: every day on the rolls, as the reference's own
+      // ledger does (Jan = 31 x 8h = 248:00). `expected` above is only what the
+      // Expected Hours column shows (working days). The balance must be paid
+      // against the same days it is owed on: payable includes the flat credit
+      // for a paid weekly off / holiday, so subtracting only working-day hours
+      // would bank that credit as phantom overtime and carry it forward.
+      let ledgerExpected = 0;
       // The report's own "Worked Hours" column: the literal logged duration on
       // Present days only, uncapped. Kept apart from `payable` above, which
       // still feeds Paid/Balance/Previous Balance for the per-employee ledger
@@ -3649,10 +3656,11 @@ router.get('/attendance/expected-vs-worked', authorize('admin', 'director', 'hr_
         if (ymd < start) {
           const key = ymd.slice(0, 7);
           const bucket = priorMonths.get(key) || { expected: 0, payable: 0 };
-          if (isWorkingDay) bucket.expected += shiftHours;
+          bucket.expected += shiftHours;
           bucket.payable += dayPayable;
           priorMonths.set(key, bucket);
         } else {
+          ledgerExpected += shiftHours;
           if (isWorkingDay) {
             expected += shiftHours;
             overtime += Math.max(0, dayPayable - shiftHours);
@@ -3699,7 +3707,7 @@ router.get('/attendance/expected-vs-worked', authorize('admin', 'director', 'hr_
        * not processed it — which is why the current month reads 00:00 rather
        * than a figure that will change tomorrow. */
       const periodClosed = end < todayYmd;
-      const paidHours = periodClosed ? Math.min(payable, expected) : 0;
+      const paidHours = periodClosed ? Math.min(payable, ledgerExpected) : 0;
 
       return {
         _id: emp._id, firstName: emp.firstName, lastName: emp.lastName, department: emp.department,
@@ -3713,7 +3721,7 @@ router.get('/attendance/expected-vs-worked', authorize('admin', 'director', 'hr_
          * reported rather than omitted because the column is part of the
          * ledger's arithmetic, and a missing column reads as a missing term. */
         adjustmentHours: 0,
-        balanceHours: round(Math.max(0, previousBalance + payable - expected)),
+        balanceHours: round(Math.max(0, previousBalance + payable - ledgerExpected)),
         // "Allow overtime and deviation" off means the organization does not
         // measure this. Null rather than zero — not measured and worked their
         // hours exactly are different facts, and a column of zeros would claim

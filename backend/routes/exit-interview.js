@@ -447,6 +447,14 @@ async function applyRelievedIfDue(reportId, dbClient = pool) {
     RETURNING id`,
     [report.final_relieving_date, report.employee_id]
   );
+  if (upd.rows.length) {
+    // The relieving letter, issued once the caller's transaction has
+    // committed. The daily sweep in server.js catches any that miss.
+    setTimeout(() => {
+      require('../utils/letters').issueAutoRelieving(report.employee_id)
+        .catch(err => console.error('[letters] automatic relieving letter failed', err.message));
+    }, 5000).unref();
+  }
   return { applied: upd.rows.length > 0, employeeId: report.employee_id };
 }
 
@@ -645,6 +653,11 @@ function serializeReport(report, stages) {
     fnfLeaveEncashment: report.fnf_leave_encashment,
     fnfNetAmount: report.fnf_net_amount,
     fnfPaidOn: report.fnf_paid_on,
+    fnfSalaryDue: report.fnf_salary_due,
+    fnfGratuity: report.fnf_gratuity,
+    fnfBreakdown: report.fnf_breakdown,
+    fnfComputedAt: report.fnf_computed_at,
+    fnfDueBy: report.fnf_due_by,
     finalRehireEligibility: report.final_rehire_eligibility,
     rehireOverrideReason: report.rehire_override_reason,
     alumniOptIn: report.alumni_opt_in,
@@ -762,6 +775,11 @@ function redactForEmployeeView(user, report, serialized) {
     delete r.fnfLeaveEncashment;
     delete r.fnfNetAmount;
     delete r.fnfPaidOn;
+    delete r.fnfSalaryDue;
+    delete r.fnfGratuity;
+    delete r.fnfBreakdown;
+    delete r.fnfComputedAt;
+    delete r.fnfDueBy;
     delete r.finalRehireEligibility;
     delete r.rehireOverrideReason;
     delete r.alumniOptIn;

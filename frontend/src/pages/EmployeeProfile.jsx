@@ -43,6 +43,8 @@ const LeaveTabs = lazy(() => import('./moreservices/leavetracker/OpsUserSpecific
 const AttendanceTabs = lazy(() => import('./moreservices/attendance/OpsUserSpecific')
   .then(m => ({ default: m.UserAttendanceTabs })));
 const EmployeeDocuments = lazy(() => import('./moreservices/employeeinfo/EmployeeDocuments'));
+const CareerTab = lazy(() => import('../components/profile/EmployeeRecords').then(m => ({ default: m.CareerTab })));
+const RecordsTab = lazy(() => import('../components/profile/EmployeeRecords').then(m => ({ default: m.RecordsTab })));
 
 const DATE_OPTS = { day: '2-digit', month: '2-digit', year: 'numeric' };
 
@@ -786,9 +788,15 @@ export default function EmployeeProfile() {
       list.push({ key: 'attendance', label: 'Attendance' });
       list.push({ key: 'files', label: 'Files' });
     }
+    // Career history, nominees and custom fields: the person and HR only,
+    // the same two the /employee-lifecycle endpoints allow.
+    if (emp && (self || full)) {
+      list.push({ key: 'career', label: 'Career' });
+      list.push({ key: 'records', label: 'Records' });
+    }
     if (relatedSpecs.length) list.push({ key: 'related', label: 'Related Data' });
     return list;
-  }, [maySeePrivate, relatedSpecs.length]);
+  }, [maySeePrivate, relatedSpecs.length, !!emp, self, full]);
 
   /* The open tab lives in the URL so it can be linked to and survives a
    * refresh; an unknown or no-longer-permitted one falls back to Profile
@@ -923,7 +931,7 @@ export default function EmployeeProfile() {
               onClick={() => setTab(t.key)}
               className={`px-6 py-3 text-[15px] font-semibold border-b-[2.5px] transition-colors -mb-px whitespace-nowrap ${
                 tab === t.key
-                  ? 'border-[#1a73e8] text-[#1a73e8]'
+                  ? 'border-[#2a2260] text-[#2a2260]'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
@@ -972,6 +980,22 @@ export default function EmployeeProfile() {
           <div className={panel('files')}>
             <Suspense fallback={<Spinner />}>
               <EmployeeDocuments employeeId={emp._id} canEdit={false} emptyText="No files to display" />
+            </Suspense>
+          </div>
+        )}
+
+        {(self || full) && visited.has('career') && (
+          <div className={panel('career')}>
+            <Suspense fallback={<Spinner />}>
+              <CareerTab employeeId={emp._id} status={emp.status} canManage={full} onChanged={fetchEmployee} />
+            </Suspense>
+          </div>
+        )}
+
+        {(self || full) && visited.has('records') && (
+          <div className={panel('records')}>
+            <Suspense fallback={<Spinner />}>
+              <RecordsTab employeeId={emp._id} isHr={full} />
             </Suspense>
           </div>
         )}

@@ -62,96 +62,126 @@ export default function Reportees({ showLeaveBooked = false, embedded = false, o
         (p.designation || '').toLowerCase().includes(term))
     : rows;
 
+  const PRES = [
+    ['in', 'In', '#2f8f4e', '#e8f5ec'],
+    ['yetToCheckIn', 'Yet to check in', '#a06a0a', '#fdf4e3'],
+    ['onLeave', 'On leave', '#6b4ba8', '#f4eefb'],
+    ['out', 'Checked out', '#6e6d80', '#f1f1f5'],
+  ];
+  const countOf = (k) => rows.filter(p => (p.presence || 'yetToCheckIn') === k).length;
+  const [only, setOnly] = useState(null);
+  const visible = only ? shown.filter(p => (p.presence || 'yetToCheckIn') === only) : shown;
+
   return (
-    <div className={embedded ? 'p-5' : 'p-6'}>
-      <div className="flex flex-wrap items-center gap-3 mb-4">
-        <div className="relative w-full max-w-xs">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search reportees…"
-            className="w-full pl-9 pr-3 py-2 text-[14px] border border-slate-200 rounded-lg bg-white
-                       focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200" />
-        </div>
-        <div className="ml-auto flex items-center gap-3">
-          <div className="text-right">
-            <p className="text-[13px] font-semibold text-slate-600">{rows.length} reportee{rows.length === 1 ? '' : 's'}</p>
-            <DirectScopeNote scope={scope.scope} />
+    <div className={`${embedded ? 'p-5' : 'px-6 py-5'} min-h-full bg-[#f6f7fa] space-y-5`}>
+      {!embedded && (
+        <div className="flex flex-wrap items-end gap-4">
+          <div className="mr-auto">
+            <h1 className="text-[22px] font-semibold text-[#17113d] tracking-[-0.01em]">Reportees</h1>
+            <p className="text-[13px] text-[#8a8a98] mt-0.5">The people who report to you, and where each of them stands today.</p>
           </div>
-          <ScopeSwitch ctl={scope} />
-        </div>
-      </div>
-
-      {loading ? <Spinner /> : shown.length === 0 ? (
-        <Empty icon={Users}
-          title={rows.length === 0 ? 'Nobody reports to you yet' : 'No reportee matches that search'}
-          sub={rows.length === 0
-            ? 'A reporting manager or approving authority has to point at you before anyone appears here.'
-            : 'Clear the search to see the whole team.'} />
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-          {shown.map(p => {
-            const open = onOpen && (!directIds || directIds.has(String(p.id))) ? onOpen : null;
-            return (
-              /* A div rather than a button: the card already holds the phone and
-                 mail links, and interactive-inside-interactive is invalid markup
-                 that browsers resolve by guessing. The keyboard gets the same
-                 affordance explicitly instead. */
-              <div key={p.id}
-                {...(open ? {
-                  role: 'button', tabIndex: 0,
-                  onClick: () => open(p),
-                  onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(p); } },
-                  title: `Open ${p.firstName}'s attendance`,
-                } : {})}
-                className={`bg-white rounded-lg border border-slate-200 p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)]
-                           hover:shadow-[0_2px_8px_rgba(0,0,0,0.1)] transition-all
-                           ${open ? 'cursor-pointer hover:border-blue-300 focus:outline-none focus:ring-2 focus:ring-blue-200' : ''}`}>
-                <div className="flex items-start gap-3">
-                  <Avatar person={p} size={44} />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[14px] font-semibold text-slate-800 truncate">
-                      {p.firstName} {p.lastName}
-                    </p>
-                    <p className="text-[12px] text-slate-400 font-mono">{p.employeeId || '—'}</p>
-                    <p className="text-[13px] text-slate-500 truncate mt-0.5">{p.designation || 'No designation'}</p>
-                  </div>
-                  <PresenceBadge person={p} />
-                </div>
-
-                <div className="mt-3 pt-3 border-t border-slate-100 space-y-1.5">
-                  <Line icon={Clock} text={p.shift?.name
-                    ? `${p.shift.name}${p.shift.startTime && p.shift.endTime ? ` · ${to12(p.shift.startTime, timeFormat)} – ${to12(p.shift.endTime, timeFormat)}` : ''}`
-                    : 'No shift assigned'} muted={!p.shift?.name} />
-
-                  {/* Times only where there are times. A dash beside "In" reads
-                      as a failed lookup rather than as somebody who is not in. */}
-                  {p.checkIn && (
-                    <Line icon={Clock}
-                      text={`In ${fmtTime(p.checkIn, timeFormat)}${p.checkOut ? ` · Out ${fmtTime(p.checkOut, timeFormat)}` : ''}`} />
-                  )}
-
-                  {showLeaveBooked && (
-                    <Line icon={CalendarDays}
-                      text={`${Number(p.leaveBookedThisYear) || 0} day${Number(p.leaveBookedThisYear) === 1 ? '' : 's'} booked this year`} />
-                  )}
-
-                  {/* Calling somebody is not asking to open their attendance. */}
-                  <div className="flex items-center gap-3 pt-1" onClick={e => e.stopPropagation()}>
-                    {p.phone && (
-                      <a href={`tel:${p.phone}`} title={p.phone}
-                        className="text-slate-400 hover:text-blue-600"><Phone size={14} /></a>
-                    )}
-                    {p.email && (
-                      <a href={`mailto:${p.email}`} title={p.email}
-                        className="text-slate-400 hover:text-blue-600"><Mail size={14} /></a>
-                    )}
-                    {p.workLocation && <span className="text-[12px] text-slate-400 truncate">{p.workLocation}</span>}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
         </div>
       )}
+
+      {/* Today, in one row — each tile filters the cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {PRES.map(([k, l, fg, bg]) => {
+          const n = countOf(k);
+          const on = only === k;
+          return (
+            <button key={k} onClick={() => setOnly(on ? null : k)}
+              className={`att-kpi !p-4 text-left flex items-center gap-3 ${on ? '!border-[#2a2260] shadow-[0_0_0_3px_rgba(42,34,96,.1)]' : ''}`}>
+              <span className="w-10 h-10 rounded-xl flex items-center justify-center text-[17px] font-semibold tabular-nums" style={{ background: bg, color: fg }}>{n}</span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-[13px] font-semibold text-[#17113d]">{l}</span>
+                <span className="block mt-1.5 h-1.5 rounded-full bg-[#f1f1f5] overflow-hidden">
+                  <span className="block h-full rounded-full att-kpi-bar" style={{ width: `${rows.length ? (n / rows.length) * 100 : 0}%`, background: fg }} />
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <section className="bg-white rounded-2xl border border-[#ececf2] shadow-[0_10px_26px_-22px_rgba(23,17,61,.25)] overflow-hidden">
+        <div className="flex flex-wrap items-center gap-3 px-5 py-3.5 border-b border-[#efeff4]">
+          <div className="relative w-full max-w-xs">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9a9aa8]" />
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search reportees…"
+              className="h-9 w-full pl-8 pr-3 rounded-xl bg-[#f6f6f9] border border-transparent focus:bg-white text-[13px] outline-none" />
+          </div>
+          {only && (
+            <button onClick={() => setOnly(null)} className="h-8 pl-3 pr-2 rounded-full bg-[#ecebf6] text-[#2a2260] text-[12px] font-semibold flex items-center gap-1">
+              {PRES.find(x => x[0] === only)?.[1]} <span className="w-4 h-4 rounded-full hover:bg-white flex items-center justify-center">×</span>
+            </button>
+          )}
+          <div className="ml-auto flex items-center gap-3">
+            <div className="text-right">
+              <p className="text-[12.5px] font-semibold text-[#4a4a5a]">{rows.length} reportee{rows.length === 1 ? '' : 's'}</p>
+              <DirectScopeNote scope={scope.scope} />
+            </div>
+            <ScopeSwitch ctl={scope} />
+          </div>
+        </div>
+
+        {loading ? <Spinner /> : visible.length === 0 ? (
+          <Empty icon={Users}
+            title={rows.length === 0 ? 'Nobody reports to you yet' : 'No reportee matches that'}
+            sub={rows.length === 0
+              ? 'A reporting manager or approving authority has to point at you before anyone appears here.'
+              : 'Clear the search or the filter to see the whole team.'} />
+        ) : (
+          <div className="p-5 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+            {visible.map(p => {
+              const open = onOpen && (!directIds || directIds.has(String(p.id))) ? onOpen : null;
+              const pres = PRES.find(x => x[0] === (p.presence || 'yetToCheckIn')) || PRES[1];
+              return (
+                <div key={p.id}
+                  {...(open ? {
+                    role: 'button', tabIndex: 0,
+                    onClick: () => open(p),
+                    onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(p); } },
+                    title: `Open ${p.firstName}'s attendance`,
+                  } : {})}
+                  className={`group relative rounded-2xl border border-[#ececf2] p-4 transition-all hover:border-[#dcdbe8] hover:-translate-y-0.5 hover:shadow-[0_18px_34px_-26px_rgba(23,17,61,.45)] ${open ? 'cursor-pointer' : ''}`}>
+                  <span className="absolute left-0 top-4 bottom-4 w-[3px] rounded-r-full" style={{ background: pres[2] }} />
+                  <div className="flex items-start gap-3">
+                    <Avatar person={p} size={46} />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[14px] font-semibold text-[#17113d] truncate">{p.firstName} {p.lastName}</p>
+                      <p className="text-[12px] text-[#8a8a98] truncate">{p.designation || 'No designation'} · {p.employeeId || '—'}</p>
+                    </div>
+                    <PresenceBadge person={p} />
+                  </div>
+
+                  <div className="mt-3.5 grid grid-cols-2 gap-2">
+                    <div className="rounded-xl bg-[#f8f8fb] px-3 py-2">
+                      <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[#9a9aa8]">Shift</p>
+                      <p className={`text-[12.5px] mt-0.5 truncate ${p.shift?.name ? 'text-[#17113d] font-medium' : 'text-[#9a9aa8]'}`}>
+                        {p.shift?.name ? (p.shift.startTime && p.shift.endTime ? `${to12(p.shift.startTime, timeFormat)} – ${to12(p.shift.endTime, timeFormat)}` : p.shift.name) : 'Not assigned'}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-[#f8f8fb] px-3 py-2">
+                      <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[#9a9aa8]">{showLeaveBooked ? 'Leave booked' : 'Today'}</p>
+                      <p className="text-[12.5px] mt-0.5 truncate text-[#17113d] font-medium">
+                        {showLeaveBooked
+                          ? `${Number(p.leaveBookedThisYear) || 0} day${Number(p.leaveBookedThisYear) === 1 ? '' : 's'}`
+                          : p.checkIn ? `In ${fmtTime(p.checkIn, timeFormat)}${p.checkOut ? ` · Out ${fmtTime(p.checkOut, timeFormat)}` : ''}` : <span className="text-[#9a9aa8] font-normal">No punch yet</span>}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex items-center gap-2" onClick={e => e.stopPropagation()}>
+                    {p.email && <a href={`mailto:${p.email}`} title={p.email} className="h-8 px-2.5 rounded-lg bg-[#f6f6f9] text-[#4a4a5a] hover:bg-[#ecebf3] hover:text-[#2a2260] text-[12px] font-medium flex items-center gap-1.5"><Mail size={13} /> Email</a>}
+                    {p.phone && <a href={`tel:${p.phone}`} title={p.phone} className="h-8 px-2.5 rounded-lg bg-[#f6f6f9] text-[#4a4a5a] hover:bg-[#e8f5ec] hover:text-[#2f8f4e] text-[12px] font-medium flex items-center gap-1.5"><Phone size={13} /> Call</a>}
+                    {p.workLocation && <span className="ml-auto text-[11.5px] text-[#9a9aa8] truncate">{p.workLocation}</span>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

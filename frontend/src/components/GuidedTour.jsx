@@ -1,282 +1,203 @@
-import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+/**
+ * GuidedTour — "Take a Tour" from the bottom bar.
+ *
+ * Welcome screen → a spotlight that glides between the real controls on the
+ * screen (menu rail, quick actions, search, help bar) with a card beside each
+ * → a "You're all set" finish with confetti. It does not change the page you
+ * are on; each step offers "Open it" if you want to go there.
+ * Keys: → / Enter next, ← back, Esc close.
+ */
+import React, { useEffect, useLayoutEffect, useRef, useState, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { X, ChevronLeft, ChevronRight, Clock, Calendar, CheckCircle, Users, BarChart2, FileText } from 'lucide-react';
+import {
+  X, ChevronLeft, ChevronRight, Home, Plus, Search, CalendarCheck, CalendarDays, Users, LayoutGrid,
+  MessageCircle, PieChart, LifeBuoy, Sparkles, ArrowUpRight, Clock3, Check, Lightbulb, HeartPulse, KeyRound, Wallet,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { Confetti } from './celebrate/Celebrate';
+import './celebrate/celebrate.css';
 
-// Role gates mirroring App.jsx's ProtectedRoute for the routes the tour visits.
-const ROUTE_ROLES = {
-  '/team/approvals': ['admin', 'director', 'hr_admin', 'manager', 'team_incharge'],
-  '/reports': ['admin', 'director', 'hr_admin', 'manager'],
-};
+const DONE_KEY = 'nx.tour.done';
+const rail = (href) => `.nx-rail .nx-rail-item[href="${href}"]`;
 
 const ALL_STEPS = [
-  {
-    icon: Clock,
-    iconColor: 'text-blue-600',
-    iconBg: 'bg-blue-100',
-    title: 'Check In & Out',
-    desc: 'Click the "Check In" button on your Dashboard to start your day. A live timer tracks your hours. Click "Check Out" when done to save your total working hours.',
-    tip: 'Your location is captured automatically for attendance records.',
-    route: '/',
-    selector: '[data-tour="checkin-btn"]',
-    position: 'right',
-  },
-  {
-    icon: Calendar,
-    iconColor: 'text-emerald-600',
-    iconBg: 'bg-emerald-100',
-    title: 'Apply for Leave',
-    desc: 'Click "Leave Tracker" in the left sidebar to apply for Casual, Permission, Comp-Off, or Unpaid leave. Track your requests and see the approval status.',
-    tip: 'Your manager gets a notification and must approve each request.',
-    route: '/leave-tracker',
-    selector: 'a[href="/leave-tracker"]',
-    position: 'right',
-  },
-  {
-    icon: Clock,
-    iconColor: 'text-sky-600',
-    iconBg: 'bg-sky-100',
-    title: 'Work From Home',
-    desc: 'Click the blue + button (top-right corner) to open Quick Actions. From there you can apply for WFH, Leave, Comp-Off, and more — all in one place.',
-    tip: 'WFH requests should be submitted before or on the day of work.',
-    route: '/',
-    selector: '[data-tour="quick-actions"]',
-    position: 'bottom-left',
-  },
-  {
-    icon: CheckCircle,
-    iconColor: 'text-amber-600',
-    iconBg: 'bg-amber-100',
-    title: 'Approvals',
-    desc: 'Managers: click Home → Team → Approvals to see all pending requests — leaves, permissions, regularizations, WFH, Comp-Off, and timesheets.',
-    tip: 'Notification links take you directly to the specific request waiting for action.',
-    route: '/team/approvals',
-    selector: 'a[href="/team/approvals"]',
-    position: 'bottom',
-  },
-  {
-    icon: Users,
-    iconColor: 'text-violet-600',
-    iconBg: 'bg-violet-100',
-    title: 'Team & Organization',
-    desc: 'Click "Team" in the top navigation to see your team members, their attendance status, and manage approvals. "Organization" shows the full org chart and directory.',
-    tip: 'The Peers view shows your reporting chain based on your role.',
-    route: '/team-space',
-    selector: '[data-tour="topbar-team"]',
-    position: 'bottom',
-  },
-  {
-    icon: FileText,
-    iconColor: 'text-orange-600',
-    iconBg: 'bg-orange-100',
-    title: 'Documents',
-    desc: 'Click "More Services" in the left sidebar to access document storage, HR letters, payslips, and company files. Upload personal documents or download company ones.',
-    tip: 'HR letters are processed and approved by HR before they can be downloaded.',
-    route: '/more-services/files',
-    selector: 'a[href="/more-services/files"]',
-    position: 'right',
-  },
-  {
-    icon: BarChart2,
-    iconColor: 'text-rose-600',
-    iconBg: 'bg-rose-100',
-    title: 'Reports (Admin)',
-    desc: 'Admins and HR: access detailed attendance and payroll reports under the Reports section in the sidebar. Filter by date, department, or employee and export as CSV.',
-    tip: 'For leave admin view, go to Leave Tracker → Team → All Requests.',
-    route: '/reports',
-    selector: 'a[href="/reports"]',
-    position: 'right',
-  },
+  { icon: Home, tint: ['#ecebf6', '#2a2260'], title: 'Your home base', selector: rail('/'), place: 'right', to: '/',
+    desc: 'Your day at a glance — check in, see what needs you, and catch up on the team.', tip: 'Check in here as soon as you start work; a live timer tracks your hours.' },
+  { icon: Plus, tint: ['#ecebf6', '#2a2260'], title: 'Quick actions', selector: '[data-tour="quick-actions"]', place: 'bottom-end',
+    desc: 'The + button does the common things in one click: apply leave, work from home, comp-off and more.', tip: 'Submit WFH before or on the day you work from home.' },
+  { icon: Search, tint: ['#e6f0fc', '#2f6fc0'], title: 'Search anything', selector: '[data-tour="search"]', place: 'bottom-end',
+    desc: 'Find people, pages and actions from anywhere. Type a name or what you want to do.', tip: 'Press Ctrl + K from any screen to open it instantly.' },
+  { icon: CalendarCheck, tint: ['#e8f5ec', '#2f8f4e'], title: 'Attendance', selector: rail('/attendance'), place: 'right', to: '/attendance',
+    desc: 'Your days, hours and status. Forgot to check in? Ask for a regularization here.', tip: 'Your manager approves regularization requests.' },
+  { icon: CalendarDays, tint: ['#fdf1d8', '#a06a0a'], title: 'Leave', selector: rail('/leave-tracker/summary'), place: 'right', to: '/leave-tracker/summary',
+    desc: 'Apply for leave, see your balances and follow every request until it is approved.', tip: 'Your manager is notified the moment you apply.' },
+  { icon: MessageCircle, tint: ['#e6f6fc', '#1b7fa6'], title: 'Chat', selector: rail('/chat'), place: 'right', to: '/chat',
+    desc: 'Message any colleague or group. Unread messages show as a badge right here.', tip: 'Most profile cards have a Message button that opens a chat directly.' },
+  { icon: Users, tint: ['#f4eefb', '#6b4ba8'], title: 'People', selector: rail('/team-space'), place: 'right', to: '/team-space',
+    desc: 'Your team, the directory, org chart, departments, birthdays and new hires — all in one place.', tip: 'Managers find their Approvals under People too.' },
+  { icon: LayoutGrid, tint: ['#fdeeee', '#b84a4a'], title: 'Services', selector: rail('/more-services/files'), place: 'right', to: '/more-services/files',
+    desc: 'Keep your documents safe and request official HR letters — download them when they are ready.', tip: 'Upload the 5 essentials (ID, address, education, offer letter, resume) once.' },
+  { icon: PieChart, tint: ['#ecebf6', '#2a2260'], title: 'Reports', selector: rail('/reports'), place: 'right', to: '/reports', roles: ['admin', 'director', 'hr_admin', 'manager'],
+    desc: 'Attendance, leave and employee reports with filters and exports.', tip: 'Filter by date, department or person, then export.' },
+  { icon: HeartPulse, tint: ['#fdeeee', '#b84a4a'], title: 'Benefits & wellbeing', selector: rail('/more-services/files'), place: 'right', to: '/benefits',
+    desc: 'Your insurance and dependants, health check-ups and counselling, a quick weekly check-in, and night cab requests — whichever your company has switched on.', tip: 'The weekly check-in is private: HR only sees group totals, never your answer.' },
+  { icon: KeyRound, tint: ['#e6f0fc', '#2f6fc0'], title: 'Check in at the entrance tablet', selector: rail('/attendance'), place: 'right', to: '/profile',
+    desc: 'If your office has an entrance tablet, set your own PIN under Profile → Security. Then enter your employee ID and PIN on the tablet to check in or out.', tip: 'Never share your PIN. Five wrong tries lock it for 10 minutes.' },
+  { icon: Wallet, tint: ['#e8f5ec', '#2f8f4e'], title: 'PF return file', selector: rail('/payroll/run'), place: 'right', to: '/payroll/pf-ecr', roles: ['admin', 'director', 'hr_admin'],
+    desc: 'After you finalise payroll, build the monthly PF (ECR) upload file and see the challan totals. Anyone missing a valid UAN is listed so you can fix them first.', tip: 'Try the first file in the PF portal validator before relying on it.' },
+  { icon: Users, tint: ['#f4eefb', '#6b4ba8'], title: 'Headcount plan', selector: rail('/team-space'), place: 'right', to: '/headcount', roles: ['admin', 'director', 'hr_admin'],
+    desc: 'Plan how many people each department should have this year, and see the gap against who is there today and the open positions.', tip: 'Removing a plan row has an Undo for a few seconds.' },
+  { icon: Lightbulb, tint: ['#fdf1d8', '#a06a0a'], title: 'People insights', selector: rail('/reports'), place: 'right', to: '/reports/insights', roles: ['admin', 'director', 'hr_admin', 'manager'],
+    desc: 'A people dashboard, heads-up alerts, who may be at risk of leaving, plain-English questions and a build-your-own report.', tip: 'Try asking “Who was late this week?”' },
+  { icon: LifeBuoy, tint: ['#e8f5ec', '#2f8f4e'], title: 'Help is always here', selector: '[data-tour="help-bar"]', place: 'top',
+    desc: 'Answers in the Help Center, this tour any time, and a quick way to tell us what to improve.', tip: 'Give feedback on any page — it goes straight to the HR & product team.' },
 ];
 
-const TOOLTIP_W = 350;
-const SPOT_PAD = 8;
+const GAP = 16;
+const PAD = 8;
+const isVisible = (r) => r && r.width > 0 && r.height > 0;
 
-const TOOLTIP_H = 390; // conservative height estimate so clamp never cuts off footer
-
-function computeTooltipPos(rect, position) {
-  const gap = 14;
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-
-  if (position === 'right') {
-    let left = rect.right + gap;
-    if (left + TOOLTIP_W > vw - 10) left = rect.left - TOOLTIP_W - gap;
-    // Center on the element, then clamp so the whole card fits in the viewport
-    let top = rect.top + rect.height / 2 - TOOLTIP_H / 2;
-    if (top < 10) top = 10;
-    if (top + TOOLTIP_H > vh - 10) top = Math.max(10, vh - TOOLTIP_H - 10);
-    // Arrow offset: where element center falls relative to tooltip top
-    const arrowTop = Math.max(20, Math.min(TOOLTIP_H - 20, rect.top + rect.height / 2 - top));
-    return { left, top, arrow: 'left', arrowTop };
+function place(rect, size, side) {
+  const vw = window.innerWidth, vh = window.innerHeight, m = 12;
+  const { w, h } = size;
+  let left, top, arrow;
+  if (side === 'right' && rect.right + GAP + w < vw - m) {
+    left = rect.right + GAP + PAD; top = rect.top + rect.height / 2 - h / 2; arrow = 'left';
+  } else if (side === 'top' && rect.top - GAP - h > m) {
+    left = rect.left; top = rect.top - GAP - PAD - h; arrow = 'bottom';
+  } else {
+    left = side === 'bottom-end' ? rect.right - w : rect.left + rect.width / 2 - w / 2; top = rect.bottom + GAP + PAD; arrow = 'top';
+    if (top + h > vh - m) { top = rect.top - GAP - PAD - h; arrow = 'bottom'; }
   }
-
-  if (position === 'bottom' || position === 'bottom-left') {
-    let left = position === 'bottom-left'
-      ? rect.right - TOOLTIP_W
-      : rect.left + rect.width / 2 - TOOLTIP_W / 2;
-    const top = rect.bottom + gap;
-    if (left < 10) left = 10;
-    if (left + TOOLTIP_W > vw - 10) left = vw - TOOLTIP_W - 10;
-    const arrowOffset = Math.max(12, Math.min(TOOLTIP_W - 20, rect.left + rect.width / 2 - left));
-    return { left, top, arrow: 'top', arrowOffset };
-  }
-
-  return { left: vw / 2 - TOOLTIP_W / 2, top: vh / 2 - TOOLTIP_H / 2, arrow: null };
+  left = Math.max(m, Math.min(left, vw - w - m));
+  top = Math.max(m, Math.min(top, vh - h - m));
+  const ax = Math.max(18, Math.min(w - 18, rect.left + rect.width / 2 - left));
+  const ay = Math.max(18, Math.min(h - 18, rect.top + rect.height / 2 - top));
+  return { left, top, arrow, ax, ay };
 }
 
 export default function GuidedTour({ onClose }) {
-  const { user } = useAuth();
-  const STEPS = useMemo(() => ALL_STEPS.filter((s) => {
-    const roles = ROUTE_ROLES[s.route];
-    return !roles || roles.includes(user?.role);
-  }), [user?.role]);
-
-  const [step, setStep] = useState(0);
-  const [spotRect, setSpotRect] = useState(null);
+  const { user } = useAuth() || {};
   const navigate = useNavigate();
-  const timerRef = useRef(null);
+  const steps = useMemo(() => ALL_STEPS.filter(s => !s.roles || s.roles.includes(user?.role)), [user?.role]);
+  const [phase, setPhase] = useState('welcome');
+  const [i, setI] = useState(0);
+  const [rect, setRect] = useState(null);
+  const [size, setSize] = useState({ w: 360, h: 260 });
+  const [burst, setBurst] = useState(0);
+  const cardRef = useRef(null);
+  const step = steps[i];
 
-  const current = STEPS[step];
-  const Icon = current.icon;
-  const isFirst = step === 0;
-  const isLast = step === STEPS.length - 1;
+  const locate = useCallback(() => {
+    if (phase !== 'step') { setRect(null); return; }
+    const el = document.querySelector(step.selector);
+    const r = el?.getBoundingClientRect();
+    setRect(isVisible(r) ? { top: r.top, left: r.left, width: r.width, height: r.height, right: r.right, bottom: r.bottom } : null);
+  }, [phase, step]);
 
-  const locateElement = useCallback((selector) => {
-    if (!selector) { setSpotRect(null); return; }
-    const el = document.querySelector(selector);
-    setSpotRect(el ? el.getBoundingClientRect() : null);
-  }, []);
+  useEffect(() => { locate(); }, [locate]);
+  useEffect(() => {
+    window.addEventListener('resize', locate);
+    window.addEventListener('scroll', locate, true);
+    return () => { window.removeEventListener('resize', locate); window.removeEventListener('scroll', locate, true); };
+  }, [locate]);
+  useLayoutEffect(() => {
+    const el = cardRef.current;
+    if (el) { const r = el.getBoundingClientRect(); if (Math.abs(r.width - size.w) > 1 || Math.abs(r.height - size.h) > 1) setSize({ w: r.width, h: r.height }); }
+  });
+
+  const finish = () => { try { localStorage.setItem(DONE_KEY, '1'); } catch (_) {} setPhase('done'); setBurst(b => b + 1); };
+  const next = () => (phase === 'welcome' ? (setI(0), setPhase('step')) : phase === 'step' ? (i < steps.length - 1 ? setI(i + 1) : finish()) : onClose());
+  const back = () => { if (phase === 'step') (i > 0 ? setI(i - 1) : setPhase('welcome')); };
 
   useEffect(() => {
-    setSpotRect(null);
-    if (current.route) navigate(current.route);
-    clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => locateElement(current.selector), 450);
-    return () => clearTimeout(timerRef.current);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step]);
+    const k = (e) => {
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); next(); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); back(); }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  });
 
-  useEffect(() => {
-    const onResize = () => locateElement(current.selector);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current.selector]);
+  // Spotlight: one element whose huge shadow is the dim layer; it glides between targets.
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const spot = rect
+    ? { top: rect.top - PAD, left: rect.left - PAD, width: rect.width + PAD * 2, height: rect.height + PAD * 2 }
+    : { top: vh / 2, left: vw / 2, width: 0, height: 0 };
+  const pos = phase === 'step' && rect ? place(rect, size, step.place) : { left: vw / 2 - size.w / 2, top: vh / 2 - size.h / 2, arrow: null };
+  const firstName = user?.firstName || user?.name?.split(' ')[0] || '';
 
-  const tooltipPos = spotRect
-    ? computeTooltipPos(spotRect, current.position)
-    : { left: window.innerWidth / 2 - TOOLTIP_W / 2, top: window.innerHeight / 2 - 150, arrow: null };
-
-  return (
+  return createPortal(
     <>
-      {/* Click-catcher — closes tour when clicking outside spotlight/tooltip */}
-      <div className="fixed inset-0 z-[9997]" onClick={onClose} />
+      <Confetti burst={burst} />
+      <div className="fixed inset-0 z-[9997]" aria-hidden="true" />
+      <div className={`gt-spot ${rect ? 'has-target' : ''}`} style={spot} />
 
-      {/* Spotlight or solid overlay */}
-      {spotRect ? (
-        <div
-          className="fixed z-[9998] rounded-lg pointer-events-none"
-          style={{
-            top: spotRect.top - SPOT_PAD,
-            left: spotRect.left - SPOT_PAD,
-            width: spotRect.width + SPOT_PAD * 2,
-            height: spotRect.height + SPOT_PAD * 2,
-            boxShadow: '0 0 0 9999px rgba(0,0,0,0.65)',
-            outline: '2px solid rgba(255,255,255,0.75)',
-          }}
-        />
-      ) : (
-        <div
-          className="fixed inset-0 z-[9998] pointer-events-none"
-          style={{ background: 'rgba(0,0,0,0.65)' }}
-        />
-      )}
+      <div ref={cardRef} key={`${phase}-${i}`} role="dialog" aria-modal="true" aria-label="Product tour"
+        className={`gt-card ${phase !== 'step' ? 'is-wide' : ''}`} style={{ left: pos.left, top: pos.top }}>
+        {pos.arrow && <span className={`gt-arrow is-${pos.arrow}`} style={pos.arrow === 'left' ? { top: pos.ay } : { left: pos.ax }} />}
 
-      {/* Tooltip card */}
-      <div
-        className="fixed z-[10000] bg-white rounded-2xl shadow-2xl"
-        style={{ width: TOOLTIP_W, top: tooltipPos.top, left: tooltipPos.left }}
-        onClick={e => e.stopPropagation()}
-      >
-        {/* Left arrow (tooltip to the right of element) — position tracks element center */}
-        {tooltipPos.arrow === 'left' && spotRect && (
-          <div
-            className="absolute -left-[9px]"
-            style={{ top: tooltipPos.arrowTop ?? '50%', transform: tooltipPos.arrowTop ? 'translateY(-50%)' : 'translateY(-50%)', width: 0, height: 0, borderTop: '9px solid transparent', borderBottom: '9px solid transparent', borderRight: '9px solid white' }}
-          />
-        )}
-        {/* Top arrow (tooltip below element) */}
-        {tooltipPos.arrow === 'top' && spotRect && (
-          <div
-            className="absolute -top-[9px]"
-            style={{
-              left: tooltipPos.arrowOffset,
-              transform: 'translateX(-50%)',
-              width: 0, height: 0,
-              borderLeft: '9px solid transparent',
-              borderRight: '9px solid transparent',
-              borderBottom: '9px solid white',
-            }}
-          />
+        {phase === 'welcome' && (
+          <div className="p-7 text-center">
+            <span className="gt-badge"><Sparkles size={26} /></span>
+            <p className="text-[20px] font-semibold text-[#17113d] mt-5">Welcome{firstName ? `, ${firstName}` : ''}! 👋</p>
+            <p className="text-[13.5px] text-[#6b6b7b] mt-1.5">Let's take a quick look around so you know where everything lives.</p>
+            <div className="flex flex-wrap justify-center gap-1.5 mt-5">
+              {steps.map(s => (
+                <span key={s.title} className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-[11.5px] font-medium" style={{ background: s.tint[0], color: s.tint[1] }}><s.icon size={12} /> {s.title}</span>
+              ))}
+            </div>
+            <p className="text-[12px] text-[#9a9aa8] mt-4 inline-flex items-center gap-1.5"><Clock3 size={12} /> About 1 minute · {steps.length} stops</p>
+            <div className="flex justify-center gap-2 mt-6">
+              <button onClick={onClose} className="pro-btn !h-10">Maybe later</button>
+              <button onClick={next} className="pro-btn is-primary !h-10 !px-5">Start the tour <ChevronRight size={15} /></button>
+            </div>
+          </div>
         )}
 
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-slate-100">
-          <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-widest">
-            Step {step + 1} / {STEPS.length}
-          </span>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 transition-colors">
-            <X size={14} />
-          </button>
-        </div>
+        {phase === 'step' && (
+          <>
+            <div className="flex items-center gap-2 px-5 pt-4">
+              <div className="flex gap-1 flex-1">
+                {steps.map((s, n) => <button key={s.title} onClick={() => setI(n)} aria-label={`Go to ${s.title}`} className={`gt-dot ${n === i ? 'is-on' : n < i ? 'is-done' : ''}`} />)}
+              </div>
+              <span className="text-[11px] font-semibold text-[#9a9aa8] tabular-nums">{i + 1}/{steps.length}</span>
+              <button onClick={onClose} aria-label="Close tour" className="w-7 h-7 -mr-1.5 rounded-lg text-[#9a9aa8] hover:bg-[#f4f4f8] flex items-center justify-center"><X size={14} /></button>
+            </div>
+            <div className="px-5 pt-4 pb-4">
+              <div className="flex items-center gap-3">
+                <span className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: step.tint[0], color: step.tint[1] }}><step.icon size={19} /></span>
+                <h2 className="text-[16px] font-semibold text-[#17113d]">{step.title}</h2>
+              </div>
+              <p className="text-[13.5px] text-[#4a4a5a] leading-relaxed mt-3">{step.desc}</p>
+              <p className="gt-tip mt-3"><Lightbulb size={13} className="flex-shrink-0 mt-[1px]" /> {step.tip}</p>
+              {!rect && <p className="text-[11.5px] text-[#9a9aa8] mt-2.5">This one is in the menu — widen the window to see it highlighted.</p>}
+            </div>
+            <div className="flex items-center gap-2 px-5 py-3.5 border-t border-[#efeff4] bg-[#fafafc]">
+              {step.to ? <button onClick={() => navigate(step.to)} className="text-[12.5px] font-semibold text-[#2a2260] hover:underline inline-flex items-center gap-1 mr-auto">Open it <ArrowUpRight size={13} /></button> : <span className="mr-auto" />}
+              <button onClick={back} className="pro-btn is-sm"><ChevronLeft size={13} /> Back</button>
+              <button onClick={next} className="pro-btn is-primary is-sm">{i === steps.length - 1 ? <>Finish <Check size={13} /></> : <>Next <ChevronRight size={13} /></>}</button>
+            </div>
+          </>
+        )}
 
-        {/* Progress bar */}
-        <div className="h-[3px] bg-slate-100">
-          <div
-            className="h-[3px] bg-blue-500 transition-all duration-300"
-            style={{ width: `${((step + 1) / STEPS.length) * 100}%` }}
-          />
-        </div>
-
-        {/* Content */}
-        <div className="px-5 pt-4 pb-3">
-          <div className={`w-10 h-10 rounded-xl flex items-center justify-center mb-3 ${current.iconBg}`}>
-            <Icon size={20} className={current.iconColor} />
+        {phase === 'done' && (
+          <div className="p-7 text-center">
+            <span className="fb-done"><Check size={30} strokeWidth={3} /></span>
+            <p className="text-[20px] font-semibold text-[#17113d] mt-5">You're all set! 🎉</p>
+            <p className="text-[13.5px] text-[#6b6b7b] mt-1.5">You know your way around. Restart this tour any time from <b className="font-semibold text-[#17113d]">Take a Tour</b> at the bottom.</p>
+            <div className="flex justify-center gap-2 mt-6">
+              <button onClick={() => { onClose(); navigate('/help'); }} className="pro-btn !h-10"><LifeBuoy size={14} /> Help Center</button>
+              <button onClick={onClose} className="pro-btn is-primary !h-10 !px-5">Start working</button>
+            </div>
           </div>
-          <h2 className="text-[15px] font-bold text-slate-900 mb-1.5">{current.title}</h2>
-          <p className="text-[13px] text-slate-600 leading-relaxed mb-3">{current.desc}</p>
-          <div className="bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
-            <p className="text-[12px] text-amber-700 font-medium">💡 {current.tip}</p>
-          </div>
-        </div>
+        )}
 
-        {/* Footer */}
-        <div className="flex items-center justify-between px-5 pb-4 pt-3 border-t border-slate-100">
-          <button
-            onClick={() => setStep(s => s - 1)}
-            disabled={isFirst}
-            className="flex items-center gap-1 text-[13px] font-medium text-slate-500 hover:text-slate-800 disabled:opacity-30 transition-colors px-2 py-1.5"
-          >
-            <ChevronLeft size={13} /> Previous
-          </button>
-          {isLast ? (
-            <button
-              onClick={onClose}
-              className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-[13px] font-semibold rounded-lg transition-colors"
-            >
-              Done
-            </button>
-          ) : (
-            <button
-              onClick={() => setStep(s => s + 1)}
-              className="flex items-center gap-1 px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-[13px] font-semibold rounded-lg transition-colors"
-            >
-              Next <ChevronRight size={13} />
-            </button>
-          )}
-        </div>
+        {phase === 'step' && pos.arrow !== 'bottom' && <p className="gt-keys">← → to move · Esc to close</p>}
       </div>
-    </>
+    </>,
+    document.body
   );
 }

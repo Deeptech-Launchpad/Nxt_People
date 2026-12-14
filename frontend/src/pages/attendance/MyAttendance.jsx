@@ -1,9 +1,7 @@
-﻿import React, { useState, useEffect, useRef } from 'react';
-import {
-  ChevronLeft, ChevronRight, Grid3X3, List, Calendar,
-  ChevronDown, Filter, MoreHorizontal, RotateCcw, Minus,
-  LogIn, LogOut, Download, Eye, Pencil
-} from 'lucide-react';
+﻿import KioskPinPrompt from '../../components/KioskPinPrompt';
+import React, { useState, useEffect, useRef } from 'react';
+import StreakBadge from './StreakBadge';
+import { ChevronLeft, ChevronRight, Grid3X3, List, Calendar, ChevronDown, Filter, MoreHorizontal, RotateCcw, Minus, LogIn, LogOut, Download, Eye, Pencil, TimerReset, Briefcase, CalendarDays, Gift, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../utils/api';
 import RegularizeModal from '../../components/requests/RegularizeModal';
@@ -12,6 +10,7 @@ import { useAttendance } from '../../context/AttendanceContext';
 import { useWeekendRules } from '../../context/WeekendRulesContext';
 import toast from 'react-hot-toast';
 import { useFormat } from '../../utils/datetime';
+import { Portal } from '../../components/celebrate/Celebrate';
 import { AttendanceTimelineList, AttendanceListTable, AttendanceCalendarMonth, DayDetailPanel } from './attendanceViews';
 
 /* ── helpers ────────────────────────────────────────────────────────── */
@@ -100,10 +99,10 @@ const RequestMenu = ({ buttonRect, onClose, canRegularize = false, date = null }
      instead of on the Regularization screen, which is where it used to go. */
   const forDay = { openNew: true, date };
   const options = [
-    canRegularize && { label: 'Regularize Attendance', path: '/attendance/regularization', icon: '✏️', state: forDay },
-    { label: 'Apply OnDuty',           path: '/attendance/on-duty',     icon: '📍', state: forDay },
-    { label: 'Apply Leave',            path: '/leave-tracker/requests',    icon: '📅' },
-    { label: 'Apply Compensatory Off', path: '/leave-tracker/comp-off',    icon: '🔁' },
+    canRegularize && { label: 'Regularize', hint: 'Fix check-in / out times', path: '/attendance/regularization', icon: TimerReset, bg: '#fdf4e3', fg: '#a06a0a', state: forDay },
+    { label: 'On duty',    hint: 'Client visit or field work', path: '/attendance/on-duty', icon: Briefcase, bg: '#e6f6fc', fg: '#1b7fa6', state: forDay },
+    { label: 'Leave',      hint: 'Take the day off',           path: '/leave-tracker/requests?apply=1', icon: CalendarDays, bg: '#ecebf6', fg: '#2a2260' },
+    { label: 'Comp-off',   hint: 'Worked a weekend or holiday', path: '/leave-tracker/comp-off', icon: Gift, bg: '#fdeeee', fg: '#b84a4a' },
   ].filter(Boolean);
 
   React.useLayoutEffect(() => {
@@ -128,33 +127,29 @@ const RequestMenu = ({ buttonRect, onClose, canRegularize = false, date = null }
   return (
     <div
       ref={menuRef}
-      className="request-menu-popup fixed z-50 bg-white rounded-xl shadow-[0_10px_40px_rgba(0,0,0,0.12)] border border-slate-100 w-56 overflow-hidden"
+      className="request-menu-popup nx-qa fixed z-50 bg-white rounded-2xl shadow-[0_24px_48px_-20px_rgba(23,17,61,.45)] border border-[#ececf2] w-[248px] p-2"
       style={{ left: pos.left, top: pos.top, opacity: pos.ready ? 1 : 0 }}
       onClick={e => e.stopPropagation()}
     >
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-100 bg-slate-50/60">
-        <span className="text-[12px] font-bold uppercase tracking-wider text-slate-400">Add Request</span>
-        <button
-          onClick={onClose}
-          className="w-5 h-5 flex items-center justify-center rounded text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors"
-          aria-label="Close"
-        >
-          ×
-        </button>
+      <div className="flex items-center justify-between px-2 pt-1 pb-2">
+        <span className="text-[11px] font-bold uppercase tracking-[.14em] text-[#9a9aa8]">
+          Add request{date ? ` · ${new Date(String(date).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : ''}
+        </span>
+        <button onClick={onClose} aria-label="Close" className="w-6 h-6 flex items-center justify-center rounded-lg text-[#9a9aa8] hover:text-[#17113d] hover:bg-[#f4f4f8]"><X size={13} /></button>
       </div>
-      <div className="py-1.5">
+      <div className="space-y-0.5">
         {options.map((opt, idx) => (
-          <button
-            key={idx}
+          <button key={idx} style={{ animationDelay: `${idx * 40}ms` }}
             onClick={() => { navigate(opt.path, opt.state ? { state: opt.state } : undefined); onClose(); }}
-            className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-blue-50/50 transition-colors text-left group"
-          >
-            <span className="text-base bg-slate-50 group-hover:bg-blue-100/50 w-7 h-7 flex items-center justify-center rounded-lg border border-slate-100 group-hover:border-blue-200 transition-colors">
-              {opt.icon}
+            className="nx-qa-item w-full flex items-center gap-3 px-2 py-2 rounded-xl hover:bg-[#f6f6f9] transition-colors text-left group">
+            <span className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 transition-transform group-hover:scale-110 group-hover:-rotate-6" style={{ background: opt.bg, color: opt.fg }}>
+              <opt.icon size={17} />
             </span>
-            <span className="text-[15px] font-semibold text-slate-700 group-hover:text-blue-700 transition-colors">
-              {opt.label}
+            <span className="flex-1 min-w-0">
+              <span className="block text-[13.5px] font-semibold text-[#17113d]">{opt.label}</span>
+              <span className="block text-[11.5px] text-[#8a8a98] truncate">{opt.hint}</span>
             </span>
+            <ChevronRight size={14} className="text-[#c4c4cf] opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all" />
           </button>
         ))}
       </div>
@@ -494,352 +489,281 @@ export default function MyAttendance() {
     ? `${shift.name} [ ${fmt.time(shift.start_time || '09:30')} - ${fmt.time(shift.end_time || '18:00')} ]`
     : `General Shift [ ${fmt.time('09:30')} - ${fmt.time('18:00')} ]`;
 
+  const state = isCheckedOut ? 'done' : isCheckedIn ? 'in' : 'idle';
+  const periodWord = byMonth ? 'this month' : 'this week';
+
+  const doExport = () => {
+    const start = isoDate(byMonth ? new Date(weekStart.getFullYear(), weekStart.getMonth(), 1) : weekStart);
+    const end = isoDate(byMonth ? new Date(weekStart.getFullYear(), weekStart.getMonth() + 1, 0) : weekEndDate);
+    // Fetch + anchor so the browser saves the file under the server's name.
+    const token = localStorage.getItem('nxt_token');
+    fetch(`${api.defaults.baseURL}/attendance/export?startDate=${start}&endDate=${end}`, { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => r.blob())
+      .then(blob => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = `attendance_${start}_to_${end}.csv`;
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      })
+      .catch(() => toast.error('Export failed. Please try again.'));
+  };
+
+  // ── Today's shift progress ──
+  const toMin = (t) => { const [h, m] = String(t || '').split(':').map(Number); return Number.isFinite(h) ? h * 60 + (m || 0) : null; };
+  const shiftMins = (() => { const a = toMin(shift?.start_time), b = toMin(shift?.end_time); return a !== null && b !== null ? ((b - a + 1440) % 1440) || 510 : 510; })();
+  const tParts = String(timerDisplay || '00:00:00').split(':').map(x => x.trim().padStart(2, '0'));
+  const workedMins = (() => { const [h, m] = String(timerDisplay || '0:0').split(':').map(Number); return (h || 0) * 60 + (m || 0); })();
+  const shiftPct = Math.min(1, workedMins / shiftMins);
+  const remainingMin = shiftMins - workedMins;
+  const todayRec = recordMap[todayStr];
+  const todayIn = todayRec?.checkIn ? fmt.instant(todayRec.checkIn) : null;
+
+  // ── Period figures with something to measure them against ──
+  const workDays = Math.max(1, summary?.payableDays ?? 0);
+  const targetHrs = workDays * (shiftMins / 60);
+  const Seg = ({ items, value, onChange }) => (
+    <div className="inline-flex rounded-xl bg-[#f1f1f6] p-1">
+      {items.map(it => (
+        <button key={it.val} onClick={() => onChange(it.val)} title={it.label}
+          className={`h-8 px-3 rounded-lg flex items-center gap-1.5 text-[13px] font-medium transition-all ${
+            value === it.val ? 'bg-white text-[#17113d] shadow-sm' : 'text-[#6b6b7b] hover:text-[#17113d]'}`}>
+          {it.icon}{it.label}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
-    <div className="flex flex-col h-full font-sans bg-[#f2f3f7] min-h-screen pb-10">
+    <div className="min-h-full font-sans bg-[#f6f7fa] px-6 py-5 space-y-5 att-page">
+      <StreakBadge />
+      <KioskPinPrompt />
 
-      {/* ── Top bar: shift + check-out ──────────────────────────────── */}
-      <div className="bg-white border-b border-slate-200 px-5 py-2.5 flex items-center gap-4 shadow-sm">
-        {/* No back link: /attendance now lands here, so it pointed at the page
-            you were already on. The section's own tabs are in the navy bar. */}
-        <span className="text-[15px] font-semibold text-slate-700">{shiftLabel}</span>
-        <input
-          placeholder="Add notes for check-out"
-          className="flex-1 max-w-[340px] border border-slate-200 rounded-md text-[14px] px-3 py-1.5 text-slate-600 placeholder:text-slate-400 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 transition"
-        />
-        <div className="ml-auto flex items-center gap-2">
-          <span className="text-[15px] font-bold text-slate-700 font-mono">{timerDisplay}</span>
-          {isCheckedIn ? (
-            <button
-              onClick={() => checkOut()}
-              disabled={attLoading}
-              className="flex items-center gap-1.5 border-2 border-rose-500 text-rose-500 hover:bg-rose-50 text-[14px] font-bold px-4 py-1.5 rounded-lg transition-all disabled:opacity-60"
-            >
-              <LogOut size={14} /> Check-out
-            </button>
-          ) : isCheckedOut ? (
-            <button
-              onClick={() => checkIn()}
-              disabled={attLoading}
-              className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[14px] font-bold px-4 py-1.5 rounded-lg transition-all disabled:opacity-60"
-            >
-              <LogIn size={14} /> Re-check-in
-            </button>
-          ) : (
-            <button
-              onClick={() => checkIn()}
-              disabled={attLoading}
-              className="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-800 text-white text-[14px] font-bold px-4 py-1.5 rounded-lg transition-all disabled:opacity-60"
-            >
-              <LogIn size={14} /> Check-in
-            </button>
-          )}
-        </div>
-      </div>
+      {/* ── Today + this period at a glance ─────────────────────────── */}
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-5 items-stretch">
+        {/* Today */}
+        <section className="pro-card at-today flex flex-col overflow-hidden">
+          <div className="px-6 pt-5 flex flex-wrap items-center gap-2">
+            <div className="mr-auto min-w-0">
+              <p className="pro-label">Today</p>
+              <p className="text-[16px] font-semibold text-[#17113d] mt-0.5">{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+            </div>
+            <span className={`at-pill is-${state}`}><i />{state === 'in' ? 'Checked in' : state === 'done' ? 'Checked out' : 'Not checked in'}</span>
+          </div>
 
-      {/* ── Week navigator + view toggles ──────────────────────────────
-       *  Forward navigation is blocked once the week being viewed already
-       *  contains today — employees only need to look at past attendance. */}
-      <div className="bg-white border-b border-slate-200 px-5 py-2.5 flex items-center gap-3">
-        <button onClick={() => step(-1)} title={byMonth ? 'Previous month' : 'Previous week'} className="w-7 h-7 flex items-center justify-center rounded hover:bg-slate-100 text-slate-500 transition-colors">
-          <ChevronLeft size={16} />
-        </button>
-        <button onClick={goToday} className="w-7 h-7 flex items-center justify-center rounded hover:bg-slate-100 text-slate-500 transition-colors">
-          <Calendar size={14} />
-        </button>
-        <button
-          onClick={() => step(1)}
-          disabled={atLatest}
-          className="w-7 h-7 flex items-center justify-center rounded hover:bg-slate-100 text-slate-500 transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-          title={atLatest ? 'No future attendance to view' : byMonth ? 'Next month' : 'Next week'}
-        >
-          <ChevronRight size={16} />
-        </button>
-        <span className="text-[15px] font-semibold text-slate-700 ml-1">
-          {headerLabel}
-        </span>
+          <div className="px-6 pt-5 flex flex-wrap items-end gap-x-8 gap-y-4">
+            <div>
+              <p className="text-[12px] text-[#8a8a98]">{state === 'idle' ? 'Ready when you are' : 'Worked today'}</p>
+              <p className="at-clock mt-1">
+                {tParts[0]}<span className={state === 'in' ? 'ci-colon' : ''}>:</span>{tParts[1]}
+                <span className="at-sec"><span key={tParts[2]} className={state === 'in' ? 'nx-tick inline-block' : 'inline-block'}>{tParts[2]}</span></span>
+              </p>
+            </div>
+            <div className="flex gap-6 pb-1.5">
+              <div><p className="text-[11.5px] text-[#8a8a98]">Checked in</p><p className="text-[15px] font-semibold text-[#17113d] tabular-nums mt-0.5">{todayIn || '—'}</p></div>
+              <div><p className="text-[11.5px] text-[#8a8a98]">{remainingMin < 0 ? 'Overtime' : 'Time left'}</p>
+                <p className={`text-[15px] font-semibold tabular-nums mt-0.5 ${remainingMin < 0 ? 'text-[#a06a0a]' : 'text-[#17113d]'}`}>{state === 'idle' ? '—' : `${Math.floor(Math.abs(remainingMin) / 60)}h ${String(Math.abs(remainingMin) % 60).padStart(2, '0')}m`}</p></div>
+              <div><p className="text-[11.5px] text-[#8a8a98]">Of shift</p><p className="text-[15px] font-semibold text-[#2f8f4e] tabular-nums mt-0.5">{Math.round(shiftPct * 100)}%</p></div>
+            </div>
+          </div>
 
-        <div className="ml-auto flex items-center gap-2">
-          {/* View mode */}
-          <div className="flex items-center border border-slate-200 rounded-md overflow-hidden">
+          {/* Shift as a timeline: start → end, with when you came in and where "now" is */}
+          {(() => {
+            const sStart = toMin(shift?.start_time || '09:30');
+            const nowD = new Date(); const nowMin = nowD.getHours() * 60 + nowD.getMinutes();
+            const inD = todayRec?.checkIn ? new Date(todayRec.checkIn) : null;
+            const inMin = inD ? inD.getHours() * 60 + inD.getMinutes() : null;
+            const pctOf = (m) => Math.max(0, Math.min(100, (((m - sStart + 1440) % 1440) / shiftMins) * 100));
+            const a = inMin !== null ? pctOf(inMin) : null;
+            const b = state === 'in' ? pctOf(nowMin) : todayRec?.checkOut ? pctOf(new Date(todayRec.checkOut).getHours() * 60 + new Date(todayRec.checkOut).getMinutes()) : a;
+            const late = todayRec?.lateMinutes || 0;
+            return (
+              <div className="px-6 pt-6">
+                <div className="at-track">
+                  {a !== null && <span className="at-fill" style={{ left: `${a}%`, width: `${Math.max(0.8, (b ?? a) - a)}%` }} />}
+                  {a !== null && <span className="at-mark is-in" style={{ left: `${a}%` }} title="Checked in" />}
+                  {state === 'in' && <span className="at-mark is-now" style={{ left: `${b}%` }}><em>Now</em></span>}
+                </div>
+                <div className="flex justify-between mt-2 text-[11.5px] text-[#8a8a98]">
+                  <span>{fmt.time(shift?.start_time || '09:30')} start</span>
+                  {late > 0 && <span className="at-late">Late by {Math.floor(late / 60) ? `${Math.floor(late / 60)}h ` : ''}{late % 60}m</span>}
+                  <span>{fmt.time(shift?.end_time || '18:00')} end</span>
+                </div>
+                <p className="text-[11.5px] text-[#9a9aa8] mt-1 truncate">{shiftLabel}</p>
+              </div>
+            );
+          })()}
+
+          <div className="mt-auto px-6 pt-5 pb-5 flex gap-3">
+            <input placeholder="Add a note (optional)" className="flex-1 min-w-0 h-11 px-4 rounded-xl border border-[#e4e4ec] bg-[#fafafc] text-[13.5px] outline-none focus:bg-white focus:border-[#2a2260] focus:ring-4 focus:ring-[#2a2260]/10 transition" />
+            {state === 'in' ? (
+              <button onClick={() => checkOut()} disabled={attLoading} className="at-btn is-out"><LogOut size={16} /> Check out</button>
+            ) : (
+              <button onClick={() => checkIn()} disabled={attLoading} className="at-btn is-in"><LogIn size={16} /> {state === 'done' ? 'Check in again' : 'Check in'}</button>
+            )}
+          </div>
+        </section>
+
+        {/* This period */}
+        <section className="pro-card flex flex-col overflow-hidden">
+          <div className="px-6 pt-5 flex items-center gap-2">
+            <div className="mr-auto">
+              <p className="pro-label">{byMonth ? 'This month' : 'This week'}</p>
+              <p className="text-[16px] font-semibold text-[#17113d] mt-0.5">{headerLabel}</p>
+            </div>
+            <button onClick={() => { setReportTab('days'); setShowReport(true); }} className="pro-btn is-sm">Full report <ChevronRight size={13} /></button>
+          </div>
+
+          {/* Day-by-day hours */}
+          <div className="px-6 pt-5">
+            {byMonth && <p className="text-[11.5px] text-[#9a9aa8] mb-2">Week of {fmtRange(weekStart, weekEndDate)}</p>}
+            <div className="grid grid-cols-7 gap-2 items-end h-[112px]">
+              {week.map(day => {
+                const ds = isoDate(day);
+                const r = recordMap[ds];
+                const off = dayInfo(day);
+                const isT = ds === todayStr;
+                const hrs = isT && state === 'in' ? workedMins / 60 : parseFloat(r?.workingHours) || 0;
+                const pct = Math.min(1, hrs / (shiftMins / 60));
+                const tone = isT && state === 'in' ? 'is-live' : r?.status === 'late' ? 'is-late' : r?.status === 'half-day' ? 'is-half' : r?.status === 'leave' ? 'is-leave' : hrs > 0 ? 'is-ok' : '';
+                return (
+                  <div key={ds} className="flex flex-col items-center justify-end h-full gap-1.5" title={`${day.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' })}${hrs ? ` · ${fmtHHMM(hrs)} hrs` : off.holiday ? ` · ${off.name || 'Holiday'}` : off.weekend ? ' · Weekend' : ''}`}>
+                    <span className="text-[10.5px] font-semibold text-[#6b6b7b] tabular-nums h-3.5">{hrs ? fmtHHMM(hrs) : ''}</span>
+                    <span className={`at-col ${tone} ${off.weekend || off.holiday ? 'is-off' : ''} ${ds > todayStr ? 'is-future' : ''}`} style={{ height: `${hrs ? Math.max(8, pct * 100) : 100}%` }} />
+                  </div>
+                );
+              })}
+            </div>
+            <div className="grid grid-cols-7 gap-2 mt-2 border-t border-[#efeff4] pt-2">
+              {week.map(day => {
+                const ds = isoDate(day);
+                return <span key={ds} className={`text-center text-[11px] ${ds === todayStr ? 'font-bold text-[#2a2260]' : 'text-[#9a9aa8]'}`}>{day.toLocaleDateString('en-GB', { weekday: 'short' }).slice(0, 2)}<span className="block text-[10px] font-normal">{day.getDate()}</span></span>;
+              })}
+            </div>
+          </div>
+
+          {/* Period figures */}
+          <div className="mt-auto grid grid-cols-2 sm:grid-cols-4 border-t border-[#efeff4] mt-5">
             {[
-              { icon: <Grid3X3 size={13} />, val: 'timeline', label: 'Timeline' },
-              { icon: <List size={13} />, val: 'list', label: 'List' },
-              { icon: <Calendar size={13} />, val: 'calendar', label: 'Calendar' },
-            ].map(({ icon, val, label }) => (
-              <button
-                key={val}
-                onClick={() => setView(val)}
-                title={label}
-                aria-label={label}
-                className={`px-2.5 py-1.5 transition-colors ${view === val ? 'bg-blue-600 text-white' : 'text-slate-500 hover:bg-slate-50'}`}
-              >
-                {icon}
+              { label: 'Present', val: `${summary?.present ?? 0}`, sub: `of ${workDays} days`, tab: 'days', fg: '#2f8f4e' },
+              { label: 'Hours', val: fmtHHMM(summary?.totalHours ?? 0), sub: `of ${Math.round(targetHrs)}h`, tab: 'hours', fg: '#2f6fc0' },
+              { label: 'Late', val: fmtHHMM((summary?.totalLateMinutes ?? 0) / 60), sub: (summary?.totalLateMinutes ?? 0) ? 'hrs late' : 'on time', tab: 'hours', fg: (summary?.totalLateMinutes ?? 0) ? '#c0612b' : '#2f8f4e' },
+              { label: 'Leave', val: `${(summary?.leave ?? 0) + (summary?.halfDay ?? 0) / 2}`, sub: `${summary?.halfDay ?? 0} half day${(summary?.halfDay ?? 0) === 1 ? '' : 's'}`, tab: 'days', fg: '#6b4ba8' },
+            ].map(k => (
+              <button key={k.label} onClick={() => { setReportTab(k.tab); setShowReport(true); }} className="co-stat text-left">
+                <span className="flex items-center gap-1.5 text-[12px] text-[#6b6b7b]"><span className="w-1.5 h-1.5 rounded-full" style={{ background: k.fg }} />{k.label}</span>
+                <span className="block text-[20px] font-semibold text-[#17113d] tabular-nums leading-none mt-2">{loading ? '–' : k.val}</span>
+                <span className="block text-[11px] text-[#9a9aa8] mt-1">{k.sub}</span>
               </button>
             ))}
-           </div>
+          </div>
+        </section>
+      </div>
 
-           {/* Filter — Weekly vs Monthly period. Feeds into `byMonth`, which
-               is what the header, row list, calendar and footer all key off,
-               so this actually switches the whole page's range. */}
-           <div className="relative">
-             <button
-               onClick={() => { setShowFilter(s => !s); setShowMoreMenu(false); }}
-               className={`w-7 h-7 flex items-center justify-center rounded transition-colors ${
-                 showFilter ? 'bg-blue-50 text-blue-600' : 'hover:bg-slate-100 text-slate-500'
-               }`}
-               title="Filter"
-             >
-               <Filter size={13} />
-             </button>
-             {showFilter && (
-               <div className="absolute right-0 mt-1 w-56 bg-white border border-slate-200 rounded-md shadow-lg z-30">
-                 <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-                   <span className="text-[15px] font-bold text-slate-800">Filter</span>
-                   <button onClick={() => setShowFilter(false)} className="text-slate-400 hover:text-slate-700">✕</button>
-                 </div>
-                 <div className="p-4 space-y-3">
-                   <div>
-                     <label className="block text-[13px] font-medium text-slate-500 uppercase mb-1.5">Period</label>
-                     <select
-                       value={filterPeriod}
-                       onChange={(e) => { setFilterPeriod(e.target.value); setShowFilter(false); }}
-                       className="w-full border border-slate-200 rounded px-2.5 py-1.5 text-[14px] focus:outline-none focus:border-blue-400"
-                     >
-                       <option value="weekly">Weekly</option>
-                       <option value="monthly">Monthly</option>
-                     </select>
-                   </div>
-                   <div className="flex gap-2 pt-1">
-                     <button
-                       onClick={() => { setFilterPeriod('weekly'); setShowFilter(false); }}
-                       className="flex-1 text-[14px] font-medium text-slate-600 border border-slate-200 rounded px-3 py-1.5 hover:bg-slate-50"
-                     >
-                       Reset
-                     </button>
-                   </div>
-                 </div>
-               </div>
-             )}
-           </div>
+      {/* ── Records ───────────────────────────────────────────────── */}
+      <section className="pro-card overflow-hidden">
+        <div className="flex flex-wrap items-center gap-3 px-5 py-3.5 border-b border-[#efeff4]">
+          <div className="flex items-center gap-1">
+            <button onClick={() => step(-1)} title={byMonth ? 'Previous month' : 'Previous week'} className="att-icon-btn"><ChevronLeft size={16} /></button>
+            <button onClick={goToday} className="h-8 px-3 rounded-lg text-[13px] font-medium text-[#17113d] hover:bg-[#f4f4f8] transition-colors">Today</button>
+            <button onClick={() => step(1)} disabled={atLatest} title={atLatest ? 'No future attendance to view' : byMonth ? 'Next month' : 'Next week'} className="att-icon-btn"><ChevronRight size={16} /></button>
+          </div>
+          <h2 className="text-[15px] font-semibold text-[#17113d]">{headerLabel}</h2>
 
-           {/* 3-dot menu: Export + Audit History (matches Zoho's overflow menu) */}
-           <div className="relative">
-             <button
-               onClick={() => { setShowMoreMenu(s => !s); setShowFilter(false); }}
-               className={`w-7 h-7 flex items-center justify-center rounded transition-colors ${
-                 showMoreMenu ? 'bg-blue-50 text-blue-600' : 'hover:bg-slate-100 text-slate-500'
-               }`}
-               title="More"
-             >
-               <MoreHorizontal size={14} />
-             </button>
-             {showMoreMenu && (
-               <div className="absolute right-0 mt-1 w-44 bg-white border border-slate-200 rounded-md shadow-lg z-30 py-1">
-                 <button
-                   onClick={() => {
-                     setShowMoreMenu(false);
-                     const start = isoDate(byMonth
-                       ? new Date(weekStart.getFullYear(), weekStart.getMonth(), 1)
-                       : weekStart);
-                     const end = isoDate(byMonth
-                       ? new Date(weekStart.getFullYear(), weekStart.getMonth() + 1, 0)
-                       : weekEndDate);
-                     // Programmatic anchor click → forces the browser to use
-                     // the Content-Disposition filename instead of opening it.
-                     // We can't use api.get() here because axios buffers the
-                     // body; we want the browser to stream the download.
-                     const token = localStorage.getItem('nxt_token');
-                     fetch(`${api.defaults.baseURL}/attendance/export?startDate=${start}&endDate=${end}`, {
-                       headers: { Authorization: `Bearer ${token}` },
-                     })
-                       .then(r => r.blob())
-                       .then(blob => {
-                         const url = URL.createObjectURL(blob);
-                         const a = document.createElement('a');
-                         a.href = url;
-                         a.download = `attendance_${start}_to_${end}.csv`;
-                         document.body.appendChild(a); a.click();
-                         document.body.removeChild(a);
-                         URL.revokeObjectURL(url);
-                       })
-                       .catch(() => toast.error('Export failed. Please try again.'));
-                   }}
-                   className="w-full text-left px-3 py-2 text-[14px] text-slate-700 hover:bg-slate-50 flex items-center gap-2"
-                 >
-                   <Download size={13} className="text-slate-500" /> Export
-                 </button>
-                 <button
-                   onClick={() => setShowMoreMenu(false)}
-                   className="w-full text-left px-3 py-2 text-[14px] text-slate-400 hover:bg-slate-50 flex items-center gap-2 cursor-not-allowed"
-                   title="Audit history not enabled yet"
-                 >
-                   <Eye size={13} className="text-slate-400" /> Audit History
-                 </button>
-               </div>
-             )}
-           </div>
-         </div>
-       </div>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <Seg value={byMonth ? 'monthly' : 'weekly'}
+              onChange={(v) => { setFilterPeriod(v); if (v === 'weekly' && view === 'calendar') setView('timeline'); }}
+              items={[{ val: 'weekly', label: 'Week' }, { val: 'monthly', label: 'Month' }]} />
+            <Seg value={view} onChange={setView} items={[
+              { val: 'timeline', label: 'Timeline', icon: <Grid3X3 size={13} /> },
+              { val: 'list', label: 'List', icon: <List size={13} /> },
+              { val: 'calendar', label: 'Calendar', icon: <Calendar size={13} /> },
+            ]} />
+            <button onClick={doExport} className="h-9 px-3.5 rounded-xl border border-[#e2e2ea] text-[13px] font-medium text-[#17113d] hover:bg-[#f7f7fb] flex items-center gap-1.5 transition-colors">
+              <Download size={14} /> Export
+            </button>
+          </div>
+        </div>
 
-      {/* ── Timeline view ────────────────────────────────────────────── */}
-      {view === 'timeline' && (
-        <div className="mx-4 my-4">
+        <div className="att-embed">
           {loading ? (
-            <div className="flex justify-center py-16 bg-white rounded-lg border border-slate-200 shadow-sm">
-              <div className="w-6 h-6 border-[3px] border-blue-500 border-t-transparent rounded-full animate-spin" />
+            <div className="flex justify-center py-16">
+              <div className="w-6 h-6 border-[3px] border-[#2a2260] border-t-transparent rounded-full animate-spin" />
             </div>
-          ) : (
+          ) : view === 'timeline' ? (
             <AttendanceTimelineList
               days={sharedDays}
               timeFormat={fmt.timeFormat}
               onRowClick={(ds) => setDetailDay(ds)}
               onAddRequest={(ds, buttonRect) => {
-                /* Not gated on a record existing. Requiring one hid Regularize
-                 * on days with no punch at all — the days it exists for — and
-                 * offered it only where attendance was already recorded. The
-                 * server accepts a date with no attendance row and creates one
-                 * when the request is approved, and it owns the deadline. */
-                const isPastDay = ds < todayStr;
-                const canRegularize = regularizationOn && ((ds === todayStr) || isPastDay);
+                // Today and past days can be regularized, punch or not; the server owns the deadline.
+                const canRegularize = regularizationOn && ds <= todayStr;
                 setShowRequestMenu({ buttonRect, canRegularize, date: ds });
               }}
             />
+          ) : view === 'list' ? (
+            <AttendanceListTable
+              days={sharedDays}
+              timeFormat={fmt.timeFormat}
+              sortId="my-attendance-list"
+              onRowClick={(ds) => setDetailDay(ds)}
+              onQuickRegularize={regularizationOn ? (ds) => setRegularizeDate(ds) : undefined}
+              canQuickRegularize={(ds) => ds <= todayStr}
+            />
+          ) : (
+            <div className="p-4">
+              <AttendanceCalendarMonth
+                year={weekStart.getFullYear()} month={weekStart.getMonth()}
+                title={new Date(weekStart.getFullYear(), weekStart.getMonth(), 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+                days={sharedDays}
+                onDayClick={(ymd) => setWeekStart(weekOf(parseLocalDate(ymd)))}
+              />
+            </div>
           )}
         </div>
-      )}
-
-      {/* ── List view ────────────────────────────────────────────────── */}
-      {view === 'list' && (
-        <div className="mx-4 my-4">
-          <AttendanceListTable
-            days={sharedDays}
-            timeFormat={fmt.timeFormat}
-            sortId="my-attendance-list"
-            onRowClick={(ds) => setDetailDay(ds)}
-            onQuickRegularize={regularizationOn ? (ds) => setRegularizeDate(ds) : undefined}
-            /* Same rule the timeline's Add Request uses: today or any past
-               day, and not gated on a record existing. */
-            canQuickRegularize={(ds) => ds <= todayStr}
-          />
-        </div>
-      )}
-
-      {/* ── Calendar view ────────────────────────────────────────────────
-       *  Full-month grid (Sun–Sat columns) with each cell showing the
-       *  status + hours worked. Matches Zoho's monthly calendar layout —
-       *  clicking any cell jumps the week navigator to that date so the
-       *  user can drill into the timeline view for that week.
-       */}
-      {view === 'calendar' && (() => {
-        const m = weekStart.getMonth();
-        const y = weekStart.getFullYear();
-        const monthName = new Date(y, m, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-        return (
-          <div className="mx-4 my-4">
-            <AttendanceCalendarMonth
-              year={y} month={m} title={monthName}
-              days={sharedDays}
-              onDayClick={(ymd) => setWeekStart(weekOf(parseLocalDate(ymd)))}
-            />
-          </div>
-        );
-      })()}
-
-      {/* ── Summary footer bar ────────────────────────────────────────── */}
-      <div className="mx-4 bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
-        <div className="flex items-center px-5 py-3 gap-6 flex-wrap">
-          {/* Days/Hours toggle — clicks open the report panel */}
-          <div className="flex items-center gap-2">
-            <div className="flex border border-slate-200 rounded overflow-hidden">
-              <button onClick={() => { setReportTab('days'); setShowReport(true); }}
-                className={`px-3 py-1 text-[13px] font-semibold transition-colors ${reportTab === 'days' && showReport ? 'bg-[#1a73e8] text-white' : 'text-slate-500 hover:bg-slate-50'}`}>Days</button>
-              <button onClick={() => { setReportTab('hours'); setShowReport(true); }}
-                className={`px-3 py-1 text-[13px] font-medium transition-colors ${reportTab === 'hours' && showReport ? 'bg-[#1a73e8] text-white' : 'text-slate-500 hover:bg-slate-50'}`}>Hours</button>
-            </div>
-          </div>
-
-          <div className="w-px h-5 bg-slate-200" />
-
-          {[
-            // payableDays is now backend-computed: working days in the visible
-            // range that are today or earlier (excludes future days; today
-            // still counts even while the shift is in progress).
-            { label: 'Payable Days', val: summary?.payableDays ?? 0, color: '#f59e0b' },
-            { label: 'Present',      val: summary?.present ?? 0,     color: '#a78bfa' },
-            /* A half-day adds nothing to Present and nothing to Paid leave, so
-               without a stat of its own the day simply disappeared from the
-               footer. Counted as its own figure rather than as 0.5 of a present
-               day — what half a day is worth in pay is payroll's call, not this
-               footer's. */
-            { label: 'Half Day',     val: summary?.halfDay ?? 0,     color: '#3b82f6' },
-            { label: 'On Duty',      val: summary?.onDuty ?? 0,      color: '#6366f1' },
-            { label: 'Paid leave',   val: summary?.leave ?? 0,       color: '#22c55e' },
-            { label: 'Holidays',     val: summary?.holidays ?? 0,    color: '#f97316' },
-            { label: 'Weekend',      val: summary?.weekend ?? 0,     color: '#94a3b8' },
-          ].map(({ label, val, color }) => (
-            <div key={label} className="flex items-center gap-2">
-              <div className="w-[3px] h-[14px] rounded-full" style={{ backgroundColor: color }} />
-              <span className="text-[13px] text-slate-500">{label}</span>
-              <span className="text-[14px] font-bold text-slate-700">{val} {label === 'Paid leave' ? 'Day' : 'Days'}</span>
-            </div>
-          ))}
-        </div>
-      </div>
+      </section>
 
       {/* ── Slide-in Attendance Report panel ────────────────────────── */}
       {showReport && (
-        <div className="fixed inset-0 z-40" onClick={() => setShowReport(false)}>
-          <div className="absolute right-0 top-0 h-full w-[320px] bg-white shadow-2xl border-l border-slate-200 flex flex-col"
-            onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
-              <h3 className="text-[17px] font-bold text-slate-800">Attendance Report</h3>
-              <button onClick={() => setShowReport(false)}
-                className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-400">
-                ✕
-              </button>
+        <Portal>
+          <div className="dv-scrim" onClick={() => setShowReport(false)} />
+          <aside className="dv-panel" role="dialog" aria-label="Attendance report">
+            <div className="flex items-center justify-between px-5 h-14 border-b border-[#efeff4] flex-shrink-0">
+              <div><p className="text-[15px] font-semibold text-[#17113d]">Attendance report</p><p className="text-[11.5px] text-[#8a8a98]">{headerLabel}</p></div>
+              <button onClick={() => setShowReport(false)} aria-label="Close" className="w-8 h-8 rounded-lg hover:bg-[#f4f4f8] flex items-center justify-center text-[#6b6b7b]"><X size={16} /></button>
             </div>
-            {/* Days / Hours sub-tabs */}
-            <div className="flex border-b border-slate-100">
+            <div className="flex gap-5 px-5 border-b border-[#efeff4] flex-shrink-0">
               {['days', 'hours'].map(t => (
-                <button key={t} onClick={() => setReportTab(t)}
-                  className={`flex-1 py-2.5 text-[15px] font-semibold capitalize border-b-2 transition-colors
-                    ${reportTab === t ? 'border-[#1a73e8] text-[#1a73e8]' : 'border-transparent text-slate-400 hover:text-slate-700'}`}>
-                  {t.charAt(0).toUpperCase() + t.slice(1)}
-                </button>
+                <button key={t} onClick={() => setReportTab(t)} className={`py-3 text-[13px] font-medium border-b-2 -mb-px capitalize ${reportTab === t ? 'border-[#2a2260] text-[#17113d]' : 'border-transparent text-[#8a8a98] hover:text-[#17113d]'}`}>{t}</button>
               ))}
             </div>
-            {/* Report items */}
-            <div className="flex-1 overflow-y-auto py-2">
-              {/* The Hours tab used to render the Days rows verbatim, so both
-                  tabs answered the same question. /summary reports exactly two
-                  aggregates measured in hours — worked and late — and those are
-                  what this tab now shows; everything else it returns is a count
-                  of days and belongs on the other tab. */}
+            <ul className="flex-1 overflow-y-auto p-3 space-y-1.5">
+              {/* /summary reports exactly two aggregates measured in hours —
+                  worked and late; everything else is a count of days. */}
               {(reportTab === 'hours' ? [
-                { label: 'Total Hours',  val: `${fmtHHMM(summary?.totalHours ?? 0)} Hrs`, color: '#22c55e' },
-                { label: 'Late Hours',   val: `${fmtHHMM((summary?.totalLateMinutes ?? 0) / 60)} Hrs`, color: '#F5A623' },
+                { label: 'Total hours', val: fmtHHMM(summary?.totalHours ?? 0), unit: 'hrs', color: '#2f8f4e' },
+                { label: 'Late hours',  val: fmtHHMM((summary?.totalLateMinutes ?? 0) / 60), unit: 'hrs', color: '#c0612b' },
               ] : [
-                { label: 'Payable Days', val: `${summary?.payableDays ?? 0} Days`, color: '#f59e0b' },
-                { label: 'Present',      val: `${summary?.present ?? 0} Days`,     color: '#22c55e' },
-                { label: 'Half Day',     val: `${summary?.halfDay ?? 0} Day`,      color: '#3b82f6' },
-                { label: 'On Duty',      val: `${summary?.onDuty ?? 0} Day`,       color: '#6366f1' },
-                { label: 'Paid leave',   val: `${summary?.leave ?? 0} Day`,        color: '#34a853' },
-                { label: 'Holidays',     val: `${summary?.holidays ?? 0} Day`,     color: '#f97316' },
-                { label: 'Weekend',      val: `${summary?.weekend ?? 0} Day`,      color: '#94a3b8' },
-                { label: 'Unpaid leave', val: `${summary?.unpaid ?? 0} Day`,       color: '#e53935' },
-              ]).map(({ label, val, color }) => (
-                <div key={label} className="flex items-center gap-3 px-5 py-3.5 border-b border-slate-50 last:border-0">
-                  <div className="w-[3px] h-[18px] rounded-full flex-shrink-0" style={{ backgroundColor: color }} />
-                  <div className="flex-1">
-                    <p className="text-[15px] font-semibold text-slate-700">{label}</p>
-                    <p className="text-[14px] text-slate-500">{val}</p>
-                  </div>
-                </div>
+                { label: 'Payable days', val: summary?.payableDays ?? 0, color: '#2a2260' },
+                { label: 'Present',      val: summary?.present ?? 0,     color: '#2f8f4e' },
+                { label: 'Half day',     val: summary?.halfDay ?? 0,     color: '#a06a0a' },
+                { label: 'On duty',      val: summary?.onDuty ?? 0,      color: '#2f6fc0' },
+                { label: 'Paid leave',   val: summary?.leave ?? 0,       color: '#6b4ba8' },
+                { label: 'Holidays',     val: summary?.holidays ?? 0,    color: '#e3a21a' },
+                { label: 'Weekend',      val: summary?.weekend ?? 0,     color: '#9a9aa8' },
+                { label: 'Unpaid leave', val: summary?.unpaid ?? 0,      color: '#b84a4a' },
+              ]).map(({ label, val, unit, color }) => (
+                <li key={label} className="flex items-center gap-3 px-3 py-3 rounded-xl border border-[#f0f0f5]">
+                  <span className="w-1 h-8 rounded-full flex-shrink-0" style={{ background: color }} />
+                  <span className="flex-1 text-[13.5px] text-[#4a4a5a]">{label}</span>
+                  <span className="text-[16px] font-semibold text-[#17113d] tabular-nums">{val}</span>
+                  <span className="text-[12px] text-[#9a9aa8] w-9">{unit || (val === 1 ? 'day' : 'days')}</span>
+                </li>
               ))}
-            </div>
-           </div>
-         </div>
-       )}
+            </ul>
+          </aside>
+        </Portal>
+      )}
 
        {/* ── One day's detail, opened from a list row ────────────────── */}
        {detailDay && (

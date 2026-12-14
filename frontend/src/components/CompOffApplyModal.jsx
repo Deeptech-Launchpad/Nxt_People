@@ -25,6 +25,7 @@ export default function CompOffApplyModal({
   employee = null,        // one person already on screen, shown rather than picked
   expiryMonths = 3,
   currentUserId = null,
+  initialWorkedDate = '',  // pre-filled from a "worked recently" shortcut
 }) {
   const [form, setForm] = useState(BLANK);
   const [saving, setSaving] = useState(false);
@@ -34,8 +35,8 @@ export default function CompOffApplyModal({
   const forOthers = Array.isArray(people) || (!!employee && String(employee._id) !== String(currentUserId));
 
   useEffect(() => {
-    if (open) { setForm({ ...BLANK, employeeId: employee?._id || '' }); setEligibility(null); }
-  }, [open, employee?._id]);
+    if (open) { setForm({ ...BLANK, employeeId: employee?._id || '', workedDate: initialWorkedDate || '' }); setEligibility(null); }
+  }, [open, employee?._id, initialWorkedDate]);
 
   // Asked as the date or the person changes, so the answer is on screen before
   // Submit is pressed rather than arriving as a refusal afterwards.

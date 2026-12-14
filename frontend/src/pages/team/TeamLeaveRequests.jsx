@@ -13,6 +13,7 @@ import {
   Avatar, DirectScopeNote, Spinner, Empty, fmtDay,
   useTeamScope, ScopeSwitch, withScope, useFilingPeople, addButtonClass,
 } from './teamShared';
+import { askConfirm } from '../../utils/confirm';
 
 /* ── Leave Requests ───────────────────────────────────────────────────────
  *  The team's leave history — every status, not just the pending queue.
@@ -239,7 +240,7 @@ export default function TeamLeaveRequests({ embedded = false, scopeKey = null })
           canAct={detail.status === 'pending' && !!detail.canAct && detail.employee?._id !== user?._id}
           onApprove={(x, comment) => { closeDetail(); action(x._id, 'approved', comment); }}
           onApproveAll={canApproveAll && detail.status === 'pending' && !!detail.canAct
-            ? (x, comment) => { if (confirm('Approve all remaining levels for this request? This skips any other pending approvers.')) { closeDetail(); action(x._id, 'approved', comment, true); } }
+            ? async (x, comment) => { if (await askConfirm('Approve all remaining levels for this request? This skips any other pending approvers.')) { closeDetail(); action(x._id, 'approved', comment, true); } }
             : undefined}
           onReject={(x, comment) => { closeDetail(); action(x._id, 'rejected', comment); }}
         />

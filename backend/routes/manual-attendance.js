@@ -32,6 +32,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
+const { blockIfLocked, monthsBetween } = require('../utils/attendanceLock');
 const { protect, authorize } = require('../middleware/auth');
 const { serverError } = require('../utils/serverError');
 const { audit } = require('../middleware/audit');
@@ -348,6 +349,7 @@ router.post('/mark', canMark, audit('UPDATE', 'manual_attendance_mark'), async (
     if (!isDate(date)) throw bad('Choose a date');
     if (date > new Date().toISOString().slice(0, 10)) throw bad('That day has not happened yet');
     if (!['present', 'absent', 'clear'].includes(state)) throw bad('State must be present, absent or clear');
+    if (await blockIfLocked(res, date)) return;
 
     const assigned = (await client.query(
       `SELECT s.pay_mode, s.start_time, s.end_time
@@ -410,6 +412,7 @@ router.post('/mark-all', canMark, audit('UPDATE', 'manual_attendance_mark'), asy
     const { date } = req.body || {};
     if (!isDate(date)) throw bad('Choose a date');
     if (date > new Date().toISOString().slice(0, 10)) throw bad('That day has not happened yet');
+    if (await blockIfLocked(res, date)) return;
 
     const holidays = await holidaySet(date, date);
     const { rows } = await client.query(

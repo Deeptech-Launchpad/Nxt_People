@@ -6,6 +6,9 @@ const { serverError } = require('../utils/serverError');
 const { isFullAccess, subtreeClause, teamScope } = require('../utils/roles');
 const { shiftConfig, mayEditMapping, mayViewMapping } = require('../utils/shiftConfig');
 const { resolveTargets } = require('../utils/employeeCriteria');
+const { isNonWorkingDay } = require('../utils/workingDays');
+const night = require('../utils/nightSafety');
+const { reportsScope } = require('../utils/roles');
 router.use(protect);
 
 // Shifts → General → "Shift mapping permission" decides who may look at and
@@ -165,6 +168,56 @@ router.get('/', async (req, res) => {
   } catch (err) { serverError(res, err); }
 });
 
+
+/**
+ * Weekly day-off check (#42): who has no day off in the week starting at
+ * ?weekStart (a Monday). A day off is a day the work calendar closes (weekend
+ * rules / holidays) or that the person's own shift does not work. Approved
+ * leave is not a day off — rest is not the same as being away.
+ */
+router.get('/checks', authorize('admin', 'director', 'hr_admin', 'manager', 'team_incharge'), async (req, res) => {
+  try {
+    const ws = String(req.query.weekStart || '');
+    if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(ws)) return res.status(400).json({ success: false, message: 'weekStart (YYYY-MM-DD) required' });
+    const start = new Date(`${ws}T00:00:00`);
+    const days = [...Array(7)].map((_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return d; });
+    const dates = days.map(ymd);
+    const ABBR = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const closed = await Promise.all(days.map(d => isNonWorkingDay(d)));
+
+    const sc = reportsScope(req.user, 'e', 3, 'direct');
+    const rows = (await pool.query(
+      `SELECT e.id, e.first_name, e.last_name, e.employee_id AS code, e.department,
+              s.weekend_source, s.working_days, s.name AS shift_name, sr.date::text AS roster_date,
+              rs.weekend_source AS r_source, rs.working_days AS r_days
+         FROM employees e
+         LEFT JOIN shifts s ON s.id = e.shift_id
+         LEFT JOIN shift_roster sr ON sr.employee_id = e.id AND sr.date BETWEEN $1::date AND $2::date
+         LEFT JOIN shifts rs ON rs.id = sr.shift_id
+        WHERE e.status = 'active' AND e.deleted_at IS NULL${sc.clause}`,
+      [dates[0], dates[6], ...sc.params])).rows;
+
+    const byEmp = new Map();
+    for (const r of rows) {
+      const e = byEmp.get(r.id) || { r, perDate: {} };
+      if (r.roster_date) e.perDate[r.roster_date] = { source: r.r_source, days: r.r_days };
+      byEmp.set(r.id, e);
+    }
+    const flagged = [];
+    for (const { r, perDate } of byEmp.values()) {
+      let off = 0;
+      dates.forEach((dt, i) => {
+        const sh = perDate[dt] || { source: r.weekend_source, days: r.working_days };
+        const own = sh.source === 'shift' && Array.isArray(sh.days) && sh.days.length > 0;
+        const isOff = own ? !sh.days.includes(ABBR[days[i].getDay()]) : closed[i];
+        if (isOff) off += 1;
+      });
+      if (off === 0) flagged.push({ _id: r.id, name: `${r.first_name} ${r.last_name || ''}`.trim(), code: r.code, department: r.department, shift: r.shift_name });
+    }
+    res.json({ success: true, data: { weekStart: dates[0], weekEnd: dates[6], noDayOff: flagged } });
+  } catch (err) { serverError(res, err); }
+});
+
 /**
  * Assign one shift across a DATE RANGE — the reference's "Assign shift" form,
  * which takes a shift, a from/to pair and a reason, not a single day.
@@ -220,6 +273,11 @@ router.post('/assign-range', authorize('admin', 'director', 'hr_admin', 'manager
         message: refused[0]?.reason || 'You may not change the roster for these people' });
     }
 
+    const safety = await night.assess(client, allowed, shiftId, fromDate);
+    if (safety.flagged.length && safety.mode === 'require') {
+      return res.status(422).json({ success: false, code: 'NIGHT_SAFETY', message: night.describe(safety), data: { flagged: safety.flagged } });
+    }
+
     await client.query('BEGIN');
     // generate_series rather than a loop in JS: one statement, and the range
     // is expanded by the database that is going to store it.
@@ -243,6 +301,7 @@ router.post('/assign-range', authorize('admin', 'director', 'hr_admin', 'manager
       skipped: refused,
       message: `${shift.name} assigned to ${allowed.length} employee(s) across ${written.rowCount} day(s)`
         + (refused.length ? ` — ${refused.length} skipped` : ''),
+      safetyWarning: safety.flagged.length ? night.describe(safety) : undefined,
     });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -261,13 +320,18 @@ router.post('/assign', authorize('admin', 'director', 'hr_admin', 'manager', 'te
     const refusal = await refuseEdit(req.user, employeeId, date);
     if (refusal) return res.status(403).json({ success: false, message: refusal });
 
+    const safety = await night.assess(pool, [employeeId], shiftId, date);
+    if (safety.flagged.length && safety.mode === 'require') {
+      return res.status(422).json({ success: false, code: 'NIGHT_SAFETY', message: night.describe(safety) });
+    }
+
     const r = await pool.query(
       `INSERT INTO shift_roster (employee_id, shift_id, date, created_by) VALUES ($1,$2,$3,$4)
        ON CONFLICT (employee_id, date) DO UPDATE SET shift_id=$2, created_by=$4
        RETURNING id as "_id"`,
       [employeeId, shiftId, date, req.user._id]
     );
-    res.json({ success: true, data: r.rows[0] });
+    res.json({ success: true, data: r.rows[0], safetyWarning: safety.flagged.length ? night.describe(safety) : undefined });
   } catch (err) { serverError(res, err); }
 });
 

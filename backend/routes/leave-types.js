@@ -32,7 +32,7 @@ router.get('/policies', authorize('admin', 'director', 'hr_admin'), async (req, 
       `SELECT id AS "_id", name, code, icon, color, is_active AS "isActive",
               pay_type AS "payType", unit, accrual_mode AS "accrualMode",
               accrual_amount AS "accrualAmount", carry_forward AS "carryForward",
-              policy_type AS "policyType",
+              policy_type AS "policyType", eligible_after_days AS "eligibleAfterDays",
               max_days_per_year AS "maxDaysPerYear", sort_order AS "sortOrder"
          FROM leave_types ORDER BY sort_order, name`
     );
@@ -52,7 +52,7 @@ const POLICY_TYPES = ['fixed', 'experience', 'grant', 'attendance'];
 router.patch('/policies/:id', authorize('admin', 'director', 'hr_admin'), async (req, res) => {
   try {
     const { name, color, isActive, payType, unit, accrualMode, accrualAmount,
-      carryForward, maxDaysPerYear, policyType } = req.body;
+      carryForward, maxDaysPerYear, policyType, eligibleAfterDays } = req.body;
 
     if (payType !== undefined && !PAY_TYPES.includes(payType)) {
       return res.status(400).json({ success: false, message: 'Invalid pay type' });
@@ -71,6 +71,10 @@ router.patch('/policies/:id', authorize('admin', 'director', 'hr_admin'), async 
     if (maxDaysPerYear !== undefined && maxDaysPerYear !== null
         && (Number.isNaN(Number(maxDaysPerYear)) || Number(maxDaysPerYear) < 0)) {
       return res.status(400).json({ success: false, message: 'The carry-forward cap must be a non-negative number' });
+    }
+    if (eligibleAfterDays !== undefined && eligibleAfterDays !== null
+        && (!Number.isInteger(Number(eligibleAfterDays)) || Number(eligibleAfterDays) < 0 || Number(eligibleAfterDays) > 3650)) {
+      return res.status(400).json({ success: false, message: 'Waiting period must be a whole number of days (0 to 3650)' });
     }
     if (policyType !== undefined && policyType && !POLICY_TYPES.includes(policyType)) {
       return res.status(400).json({ success: false, message: 'Invalid policy type' });
@@ -94,6 +98,8 @@ router.patch('/policies/:id', authorize('admin', 'director', 'hr_admin'), async 
     // Blank is a real value here: comp-off and no-entitlement types show no
     // policy type at all, so null has to be settable rather than ignored.
     if (policyType !== undefined) add('policy_type', policyType || null);
+    // Blank/null = no waiting period.
+    if (eligibleAfterDays !== undefined) add('eligible_after_days', eligibleAfterDays === null || eligibleAfterDays === '' ? null : Number(eligibleAfterDays));
     if (!sets.length) return res.status(400).json({ success: false, message: 'Nothing to update' });
 
     sets.push('updated_at = NOW()');
@@ -103,7 +109,8 @@ router.patch('/policies/:id', authorize('admin', 'director', 'hr_admin'), async 
        RETURNING id AS "_id", name, code, color, is_active AS "isActive",
                  pay_type AS "payType", unit, accrual_mode AS "accrualMode",
                  accrual_amount AS "accrualAmount", carry_forward AS "carryForward",
-                 max_days_per_year AS "maxDaysPerYear", policy_type AS "policyType"`,
+                 max_days_per_year AS "maxDaysPerYear", policy_type AS "policyType",
+                 eligible_after_days AS "eligibleAfterDays"`,
       params
     );
     if (!r.rows[0]) return res.status(404).json({ success: false, message: 'Leave policy not found' });

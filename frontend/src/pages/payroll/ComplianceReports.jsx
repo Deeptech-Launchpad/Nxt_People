@@ -9,6 +9,7 @@ import { Download, Calendar, Building2, ShieldCheck, FileSpreadsheet, FileBarCha
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
 import { MONTH_NAMES, currentFY } from './_shared';
+import { askConfirm } from '../../utils/confirm';
 
 // Written out as literal class strings (not built via template interpolation)
 // so Tailwind's build-time scanner can actually find and generate them —
@@ -89,7 +90,7 @@ export default function ComplianceReports() {
           const exportedAt = status.data.lastExportedAt
             ? new Date(status.data.lastExportedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
             : 'previously';
-          const ok = window.confirm(
+          const ok = await askConfirm(
             `⚠ ${status.data.alreadyExported} of ${status.data.total} payslip(s) for this month were already sent to the bank on ${exportedAt}.\n\n` +
             `Downloading again and uploading to the bank could DOUBLE-PAY salaries.\n\n` +
             `Continue anyway?`
@@ -115,7 +116,7 @@ export default function ComplianceReports() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto p-6 space-y-5">
+    <div className="pay-page min-h-full bg-[#f6f7fa] px-6 py-5 space-y-5">
       <div>
         <h1 className="text-[20px] font-bold text-slate-800">Compliance Reports</h1>
         <p className="text-[15px] text-slate-500 mt-1">

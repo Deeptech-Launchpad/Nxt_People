@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, CalendarCheck, CalendarDays, Clock, History } from 'lucide-react';
+import { Users, CalendarCheck, CalendarDays, Clock, History, Settings2, ArrowRight, MessageSquare } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { roleLabel } from '../../utils/roles';
 import api from '../../utils/api';
@@ -45,77 +45,68 @@ export default function ServiceHub() {
 
   const initials = `${user?.firstName?.[0] || ''}${user?.lastName?.[0] || ''}`.toUpperCase() || 'U';
 
+  const TINT = [['#ecebf6', '#2a2260'], ['#e8f5ec', '#2f8f4e'], ['#e6f6fc', '#1b7fa6'], ['#fdf4e3', '#a06a0a'], ['#f4eefb', '#6b4ba8']];
   return (
-    <div className="p-5 space-y-4">
-      <div className="bg-white rounded-xl border border-slate-200 px-5 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="min-w-0">
-          <p className="text-[16px] font-semibold text-slate-900 truncate">
-            {org.name || 'Settings'}
-          </p>
-          {org.headcount != null && (
-            <p className="text-[13.5px] text-slate-500 mt-0.5">
-              {org.headcount} employee{org.headcount === 1 ? '' : 's'}
-            </p>
-          )}
+    <div className="min-h-full bg-[#f6f7fa] px-6 py-5 space-y-5">
+      <section className="att-today !p-6 flex flex-wrap items-center gap-5">
+        <span className="w-14 h-14 rounded-2xl bg-white/10 flex items-center justify-center"><Settings2 size={24} /></span>
+        <div className="flex-1 min-w-0">
+          <p className="text-[11px] font-bold uppercase tracking-[.18em] text-white/55">Settings</p>
+          <h1 className="text-[24px] font-semibold mt-1 truncate">{org.name || 'Your workspace'}</h1>
+          <p className="text-[13px] text-white/60 mt-0.5">{org.headcount != null ? `${org.headcount} employee${org.headcount === 1 ? '' : 's'} · ` : ''}Set the rules once — the whole app follows them.</p>
         </div>
-
-        <div className="flex items-center gap-2.5 flex-shrink-0">
-          <div className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center text-[13px] font-semibold">
-            {initials}
-          </div>
+        <div className="flex items-center gap-2.5 rounded-2xl bg-white/[.07] border border-white/10 px-3.5 py-2.5">
+          <span className="w-9 h-9 rounded-full bg-white text-[#17113d] flex items-center justify-center text-[13px] font-semibold">{initials}</span>
           <div className="min-w-0">
-            <p className="text-[13.5px] font-medium text-slate-800 truncate">
-              {[user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email}
-            </p>
-            <p className="text-[12.5px] text-slate-500">{roleLabel(user?.role)}</p>
+            <p className="text-[13px] font-semibold truncate">{[user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email}</p>
+            <p className="text-[11.5px] text-white/60">{roleLabel(user?.role)}</p>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div className="bg-white rounded-xl border border-slate-200 px-5 sm:px-6 py-5 min-h-[calc(100vh-18rem)]">
-        <h3 className="text-[13px] font-semibold text-slate-500 uppercase tracking-wide mb-4">Services</h3>
-
+      <div>
+        <p className="text-[12px] font-bold uppercase tracking-[.14em] text-[#9a9aa8] mb-3">What would you like to set up?</p>
         {services.length === 0 ? (
-          <p className="text-[14px] text-slate-500">No services are available to your role.</p>
+          <p className="text-[14px] text-[#8a8a98]">No services are available to your role.</p>
         ) : (
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-3">
-            {services.map(s => {
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            {services.map((s, i) => {
               const Icon = ICONS[s.icon] || Users;
+              const [bg, fg] = TINT[i % TINT.length];
               return (
-                <button
-                  key={s.key}
-                  type="button"
-                  onClick={() => navigate(`${BASE}/${s.key}`)}
-                  title={s.description}
-                  className="group flex flex-col items-center justify-center gap-2.5 rounded-xl border border-slate-200 bg-white hover:border-blue-300 hover:shadow-sm px-2 py-5 transition-all"
-                >
-                  <Icon size={26} strokeWidth={1.6} className="text-blue-600" />
-                  <span className="text-[13px] font-medium text-center leading-tight text-slate-800">
-                    {s.label}
-                  </span>
+                <button key={s.key} type="button" onClick={() => navigate(`${BASE}/${s.key}`)}
+                  className="group relative overflow-hidden text-left rounded-2xl bg-white border border-[#ececf2] p-5 hover:border-[#dcdbe8] hover:shadow-[0_22px_40px_-28px_rgba(23,17,61,.5)]">
+                  <span className="absolute -right-6 -top-6 w-24 h-24 rounded-full opacity-60 transition-transform duration-500 group-hover:scale-[1.6]" style={{ background: bg }} />
+                  <span className="relative w-12 h-12 rounded-2xl flex items-center justify-center" style={{ background: bg, color: fg }}><Icon size={22} /></span>
+                  <p className="relative text-[15px] font-semibold text-[#17113d] mt-4">{s.label}</p>
+                  <p className="relative text-[12.5px] text-[#8a8a98] mt-0.5 line-clamp-2">{s.description || 'Configure this area'}</p>
+                  <span className="relative mt-4 inline-flex items-center gap-1 text-[12.5px] font-semibold" style={{ color: fg }}>Configure <ArrowRight size={14} /></span>
                 </button>
               );
             })}
           </div>
         )}
+      </div>
 
-        {/* Not a service — it configures nothing. It is the record of what the
-            services above were changed to, and it belongs on this page because
-            this is where somebody goes after asking "who changed that?". */}
-        <h3 className="text-[13px] font-semibold text-slate-500 uppercase tracking-wide mt-8 mb-4">Records</h3>
-        <button
-          type="button"
-          onClick={() => navigate('/audit')}
-          className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-white hover:border-blue-300 hover:shadow-sm px-4 py-3.5 transition-all text-left"
-        >
-          <History size={22} strokeWidth={1.6} className="text-blue-600 flex-shrink-0" />
-          <span className="min-w-0">
-            <span className="block text-[13.5px] font-medium text-slate-800">Change history</span>
-            <span className="block text-[12.5px] text-slate-500">
-              Every configuration change, who made it, and what it moved
-            </span>
-          </span>
-        </button>
+      <div className="flex flex-wrap gap-4">
+      <button type="button" onClick={() => navigate('/insights')}
+        className="w-full sm:w-auto group flex items-center gap-4 rounded-2xl bg-white border border-[#ececf2] hover:border-[#dcdbe8] px-5 py-4 text-left hover:shadow-[0_18px_34px_-26px_rgba(23,17,61,.45)]">
+        <span className="w-11 h-11 rounded-2xl bg-[#e8f5ec] text-[#2f8f4e] flex items-center justify-center"><MessageSquare size={20} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] font-semibold text-[#17113d]">User feedback & usage</span>
+          <span className="block text-[12.5px] text-[#8a8a98]">What people say about the portal and how they use it.</span>
+        </span>
+        <ArrowRight size={16} className="text-[#c4c4cf] group-hover:text-[#2a2260]" />
+      </button>
+      <button type="button" onClick={() => navigate('/audit')}
+        className="w-full sm:w-auto group flex items-center gap-4 rounded-2xl bg-white border border-[#ececf2] hover:border-[#dcdbe8] px-5 py-4 text-left hover:shadow-[0_18px_34px_-26px_rgba(23,17,61,.45)]">
+        <span className="w-11 h-11 rounded-2xl bg-[#f1f1f5] text-[#4a4a5a] flex items-center justify-center"><History size={20} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] font-semibold text-[#17113d]">Change history</span>
+          <span className="block text-[12.5px] text-[#8a8a98]">Every configuration change — who made it, and what it changed.</span>
+        </span>
+        <ArrowRight size={16} className="text-[#c4c4cf] group-hover:text-[#2a2260]" />
+      </button>
       </div>
     </div>
   );

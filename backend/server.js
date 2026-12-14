@@ -23,6 +23,10 @@ const { sweepReportEmails } = require('./utils/reportEmailSender');
 const { sweepShiftRotations } = require('./utils/shiftRotation');
 const { runYearEndRollover } = require('./utils/leaveYearEnd');
 const { sweepHolidayReminders } = require('./utils/holidayReminders');
+const { sweepFnfDeadlines } = require('./utils/fnfAlerts');
+const { sweepDocumentExpiry } = require('./utils/docExpiry');
+const { applyDueTransfers } = require('./utils/transfers');
+const { sweepRelievingLetters } = require('./utils/letters');
 const { sweepMonthlyApprovalReminder } = require('./utils/monthlyApprovalReminder');
 // The email-alerts cron below has called automationConfig.* since it was
 // written without this line, so every run logged "automationConfig is not
@@ -468,6 +472,66 @@ cron.schedule('0 7 * * *', async () => {
   }
 }, cronOpts);
 
+// 6c. Full & final settlement deadline — HR is told every morning about any
+//     unpaid settlement due today or tomorrow, or already late (Code on Wages:
+//     2 working days after the last day). See utils/fnfAlerts.js.
+cron.schedule('0 9 * * *', async () => {
+  try {
+    const { checked, sent } = await sweepFnfDeadlines();
+    if (sent > 0) logger.info({ checked, sent }, 'F&F deadline alerts sent');
+  } catch (err) {
+    logger.error({ err }, 'F&F deadline cron failed');
+  }
+}, cronOpts);
+
+// 6d. Employee records: apply transfers whose date has come (00:15), and
+//     remind employees and HR about documents nearing expiry (08:00).
+cron.schedule('15 0 * * *', async () => {
+  try {
+    const n = await applyDueTransfers(pool);
+    if (n > 0) logger.info({ applied: n }, 'Scheduled transfers applied');
+  } catch (err) {
+    logger.error({ err }, 'Transfer cron failed');
+  }
+}, cronOpts);
+// A short morning note to HR when attendance alerts of high priority exist.
+cron.schedule('10 9 * * 1-6', async () => {
+  try {
+    const n = await require('./routes/insights').sendAlertDigest();
+    if (n > 0) logger.info({ notified: n }, 'Attendance alert digest sent');
+  } catch (err) {
+    logger.error({ err }, 'Alert digest failed');
+  }
+}, cronOpts);
+// Selfies are personal data — kept only for the period HR set, then deleted.
+cron.schedule('40 1 * * *', async () => {
+  try {
+    const n = await require('./utils/selfies').purgeOldSelfies();
+    if (n > 0) logger.info({ deleted: n }, 'Old attendance selfies deleted');
+  } catch (err) {
+    logger.error({ err }, 'Selfie purge failed');
+  }
+}, cronOpts);
+cron.schedule('0 8 * * *', async () => {
+  try {
+    const { checked, sent } = await sweepDocumentExpiry();
+    if (sent > 0) logger.info({ checked, sent }, 'Document expiry reminders sent');
+  } catch (err) {
+    logger.error({ err }, 'Document expiry cron failed');
+  }
+}, cronOpts);
+
+// 6e. Relieving letters for anyone relieved in the last 30 days who has
+//     none yet (backs up the one issued the moment they are relieved).
+cron.schedule('30 9 * * *', async () => {
+  try {
+    const r = await sweepRelievingLetters();
+    if (r.issued || r.failed.length) logger.info(r, 'Relieving letter sweep');
+  } catch (err) {
+    logger.error({ err }, 'Relieving letter cron failed');
+  }
+}, cronOpts);
+
 // 7. Auto-draft payroll on the 1st of each month at 00:30 — generates
 //    draft payslips for the *previous* month. Admins still need to lock
 //    each slip manually (so a final review step exists before employees
@@ -886,8 +950,14 @@ async function exitNotifyEmailOnce(employeeId, subject, text) {
 cron.schedule('30 0 * * *', async () => {
   try {
     const due = await pool.query(
-      `SELECT id, employee_id, overall_status FROM exit_interview_reports
-        WHERE final_relieving_date = CURRENT_DATE AND overall_status IN ('in_progress', 'completed')`
+      // A completed process whose last working day is today OR EARLIER and who
+      // is not yet relieved: catches up a missed run (server down or restarting
+      // at 00:30), which an exact-date match would skip for good.
+      // applyRelievedIfDue is idempotent. The HR alert stays on the day itself.
+      `SELECT r.id, r.employee_id, r.overall_status
+         FROM exit_interview_reports r JOIN employees e ON e.id = r.employee_id
+        WHERE (r.overall_status = 'completed' AND r.final_relieving_date <= CURRENT_DATE AND e.status <> 'relieved')
+           OR (r.overall_status = 'in_progress' AND r.final_relieving_date = CURRENT_DATE)`
     );
     for (const row of due.rows) {
       if (row.overall_status === 'completed') {

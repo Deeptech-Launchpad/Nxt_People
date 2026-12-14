@@ -116,10 +116,10 @@ export default function DeclarationWindows() {
   };
 
   return (
-    <div className="max-w-3xl mx-auto p-6 space-y-5">
+    <div className="pay-page min-h-full bg-[#f6f7fa] px-6 py-5 space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-[20px] font-bold text-slate-800">Payroll · Declaration Windows</h1>
+          <h1 className="text-[20px] font-bold text-slate-800">Declaration Windows</h1>
           <p className="text-[15px] text-slate-500 mt-1">Control when employees can submit or revise their tax declaration, per financial year.</p>
         </div>
         <button onClick={() => setCreating(true)} className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-[15px] font-semibold">

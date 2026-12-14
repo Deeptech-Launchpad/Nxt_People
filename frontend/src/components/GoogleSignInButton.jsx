@@ -2,6 +2,7 @@
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
+import { queueWelcome } from './welcome/WelcomeSplash';
 
 /* ── Google Sign-In (company accounts only) ───────────────────────────────
  *  Renders the official Google Identity Services button. On success it hands
@@ -72,7 +73,7 @@ export default function GoogleSignInButton({ onMfaRequired }) {
           onMfaRequired?.(result.mfaTicket, emailFromCredential(response.credential));
           return;
         }
-        toast.success('Signed in with Google');
+        queueWelcome();
         navigate('/');
       } catch (err) {
         toast.error(err.response?.data?.message || err.message || 'Google sign-in failed');

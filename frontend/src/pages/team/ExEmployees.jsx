@@ -63,13 +63,18 @@ export default function ExEmployees({ embedded = false }) {
   });
 
   return (
-    <div className={embedded ? 'p-5' : 'p-6'}>
-      <div className="flex flex-wrap items-center gap-3 mb-4">
+    <div className={`${embedded ? 'p-5' : 'px-6 py-5'} min-h-full bg-[#f6f7fa] space-y-4`}>
+      {!embedded && (
+        <div>
+          <h1 className="text-[22px] font-semibold text-[#17113d] tracking-[-0.01em]">Ex-employees</h1>
+          <p className="text-[13px] text-[#8a8a98] mt-0.5">People who used to report to you, with how long they were with the team.</p>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
         <div className="relative w-full max-w-xs">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search former reportees…"
-            className="w-full pl-9 pr-3 py-2 text-[14px] border border-slate-200 rounded-lg bg-white
-                       focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200" />
+            className="h-10 w-full pl-9 pr-3 text-[13px] border border-[#e6e6ee] rounded-xl bg-white outline-none" />
         </div>
         <div className="ml-auto text-right">
           <p className="text-[13px] font-semibold text-slate-600">{rows.length} record{rows.length === 1 ? '' : 's'}</p>
@@ -77,7 +82,7 @@ export default function ExEmployees({ embedded = false }) {
         </div>
       </div>
 
-      <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-2xl border border-[#ececf2] shadow-[0_10px_26px_-22px_rgba(23,17,61,.25)] overflow-hidden">
         {loading ? <Spinner /> : shown.length === 0 ? (
           <Empty icon={UserMinus}
             title={rows.length === 0 ? 'No former reportees on record' : 'No record matches that search'}
@@ -88,7 +93,7 @@ export default function ExEmployees({ embedded = false }) {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[820px]">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200">
+                <tr className="bg-[#fbfbfd] border-b border-[#efeff4]">
                   {COLUMNS.map(([k, h]) => (
                     <SortableTh key={k} sort={sort} k={k} className="px-5 py-2.5 text-left text-[12px] font-medium text-slate-500 uppercase tracking-wider">
                       {h}

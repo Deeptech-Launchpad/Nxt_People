@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { X, Pencil, Hourglass, CheckCircle2, XCircle } from 'lucide-react';
+import { X, Pencil, Hourglass, CheckCircle2, XCircle, Palmtree, Gift, Wallet, Clock, CalendarDays, Check, Mail, Send, Info, AlertTriangle, Loader2 } from 'lucide-react';
+import { Portal } from '../../../components/celebrate/Celebrate';
+import { undoToast } from '../../../components/UndoToast';
 import api from '../../../utils/api';
 import EmployeePicker from './EmployeePicker';
 import TimeInput from '../../../components/TimeInput';
@@ -154,6 +156,19 @@ export default function LeaveRequestDialog({
     return () => { live = false; };
   }, [isPermission, startDate, endDate]);
 
+  /* Who on my team is already away on these days — shaded on the day tiles so
+     a clash is visible before the request goes in. Self-service only: the
+     endpoint answers for the caller's own department. */
+  const [team, setTeam] = useState(null);
+  useEffect(() => {
+    if (!selfOnly || !editable || isPermission || !startDate || !endDate) { setTeam(null); return; }
+    let live = true;
+    api.get(`/leaves/team-availability?from=${startDate}&to=${endDate}`)
+      .then(r => { if (live) setTeam(r.data.data); })
+      .catch(() => { if (live) setTeam(null); });
+    return () => { live = false; };
+  }, [selfOnly, editable, isPermission, startDate, endDate]);
+
   useEffect(() => {
     if (!employeeId) { setBalances(null); return; }
     let live = true;
@@ -199,10 +214,24 @@ export default function LeaveRequestDialog({
             isHalfDay: singleDay ? isHalfDay : false,
             halfDayType: singleDay && isHalfDay ? halfDayType : null };
 
+      let created = null;
       if (mode === 'edit') await api.put(`/leaves/${leave._id || leave.id}`, body);
-      else await api.post('/leaves', body);
+      else created = (await api.post('/leaves', body)).data?.data || null;
 
-      toast.success(mode === 'edit' ? 'Request updated' : 'Leave applied');
+      /* Undo for 10 seconds — only for your own request (the cancel endpoint
+         withdraws your own leave; an on-behalf request goes through Ops). */
+      if (mode !== 'edit' && selfOnly && created?._id) {
+        const what = isPermission
+          ? `Permission applied · ${hoursLabel(permHours).replace(' Hr(s)', ' hrs')}`
+          : `Leave applied · ${days} day${days === 1 ? '' : 's'}`;
+        undoToast(what, async () => {
+          await api.put(`/leaves/${created._id}/cancel`, { reason: 'Withdrawn right after applying (undo)' });
+          toast.success('Request withdrawn');
+          onSaved?.();
+        }, { sub: 'Sent to your manager' });
+      } else {
+        toast.success(mode === 'edit' ? 'Request updated' : 'Leave applied');
+      }
       onSaved?.();
       onClose();
     } catch (err) {
@@ -221,333 +250,309 @@ export default function LeaveRequestDialog({
   const title = mode === 'apply' ? (isPermission ? 'Apply Permission' : 'Apply Leave')
     : mode === 'edit' ? 'Edit Leave' : `${leave?.employee?.employeeId || ''} - ${leave?.employee?.firstName || 'Leave'}`;
 
+
+  /* ── Presentation helpers (logic above is unchanged) ───────────────── */
+  const TYPE_LOOK = {
+    casual:     [Palmtree, '#e8f5ec', '#2f8f4e'],
+    comp_off:   [Gift, '#fdeeee', '#b84a4a'],
+    unpaid:     [Wallet, '#f1f1f6', '#4a4a5a'],
+    permission: [Clock, '#e6f0fc', '#2f6fc0'],
+  };
+  const lookOf = (code) => TYPE_LOOK[code] || [CalendarDays, '#ecebf6', '#2a2260'];
+  const balOf = (code) => (balances || []).find(b => b.code === code);
+  /* The caller passes the types; when it has none yet (Home before its balance
+     cards load), fall back to the balance list this dialog already fetched. */
+  const typeList = types.length ? types : (balances || []).filter(x => x.code).map(x => ({ code: x.code, name: x.name || TYPE_LABEL[x.code] || x.code }));
+  const tomorrowStr = (() => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toLocaleDateString('en-CA'); })();
+  const setDay = (d) => { setStartDate(d); setEndDate(d); };
+  const REASONS = isPermission ? ['Personal work', 'Doctor appointment', 'Bank work', 'Commute delay'] : ['Personal work', 'Not feeling well', 'Family function', 'Travel', 'Medical appointment'];
+  const missing = !employeeId ? 'Pick who this is for' : !leaveType ? 'Pick a leave type' : !startDate ? 'Pick a date'
+    : (isPermission ? permHours <= 0 : days <= 0) ? (isPermission ? 'Set the time window' : 'Pick at least one working day') : reason.trim().length < 3 ? 'Add a short reason' : '';
+  const submitLabel = mode === 'edit' ? 'Save changes'
+    : isPermission ? (permHours > 0 ? `Apply for ${hoursLabel(permHours).replace(' Hr(s)', ' hrs')}` : 'Apply')
+    : days > 0 ? `Apply for ${days} day${days === 1 ? '' : 's'}` : 'Apply';
+  const after = unlimited ? null : r2(available - booking);
+  const usePct = unlimited || !available ? 0 : Math.min(100, (booking / Math.max(available, 0.0001)) * 100);
+  const [TI, tbg, tfg] = lookOf(leaveType);
+  const label = 'block text-[12.5px] font-medium text-[#4a4a5a] mb-1.5';
+  const ctl = 'w-full h-10 px-3 rounded-xl border border-[#e4e4ec] bg-white text-[13.5px] text-[#17113d] outline-none focus:border-[#2a2260] focus:ring-4 focus:ring-[#2a2260]/10 disabled:bg-[#f7f7fa] disabled:text-[#9a9aa8]';
+
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-      <form onSubmit={submit}
-        className="bg-white rounded-xl w-full max-w-5xl max-h-[92vh] shadow-2xl flex flex-col overflow-hidden">
+    <Portal>
+    <div className="bd-overlay fixed inset-0 z-[1000] flex items-center justify-center p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <form onSubmit={submit} className="bd-modal lv-modal w-full max-w-[980px] !overflow-hidden flex flex-col">
 
         {/* ── Header ─────────────────────────────────────────────────── */}
-        <div className="flex items-center justify-between px-5 py-3 border-b border-slate-100 flex-shrink-0">
-          <h3 className="font-display font-semibold text-slate-800 text-[16px] truncate">{title}</h3>
-          <div className="flex items-center gap-2 flex-shrink-0">
-            {mode === 'view' && (
-              <span className={`flex items-center gap-1.5 text-[13px] font-semibold ${S.cls}`}>
-                <S.Icon size={14} /> {S.text}
-              </span>
-            )}
-            {/* Editing is offered on the states that are still live. A resolved
-                request is history, and the API refuses it anyway. */}
-            {mode === 'view' && ['pending', 'approved'].includes(status) && (
-              <button type="button" onClick={() => setMode('edit')} title="Edit"
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600">
-                <Pencil size={15} />
-              </button>
-            )}
-            <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600">
-              <X size={17} />
-            </button>
+        <div className="flex items-center gap-3 px-6 py-4 border-b border-[#efeff4] flex-shrink-0">
+          <span className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: tbg, color: tfg }}><TI size={19} /></span>
+          <div className="min-w-0 mr-auto">
+            <h3 className="text-[16px] font-semibold text-[#17113d] truncate">{title}</h3>
+            <p className="text-[12px] text-[#8a8a98] truncate">{selfOnly ? `For ${selfLabel}` : empLabel ? `For ${empLabel}` : 'Choose who this request is for'}</p>
           </div>
+          {mode === 'view' && (
+            <span className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[12px] font-semibold bg-[#f6f6f9] ${S.cls}`}><S.Icon size={14} /> {S.text}</span>
+          )}
+          {/* Editing is offered on the states that are still live. A resolved
+              request is history, and the API refuses it anyway. */}
+          {mode === 'view' && ['pending', 'approved'].includes(status) && (
+            <button type="button" onClick={() => setMode('edit')} className="pro-btn is-sm"><Pencil size={13} /> Edit</button>
+          )}
+          <button type="button" onClick={onClose} aria-label="Close" className="w-8 h-8 rounded-lg hover:bg-[#f4f4f8] flex items-center justify-center text-[#6b6b7b]"><X size={17} /></button>
         </div>
 
-        <div className="flex-1 overflow-y-auto bg-slate-50/40">
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_270px] gap-4 p-4">
+        <div className="flex-1 overflow-y-auto">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px]">
 
             {/* ── The request ──────────────────────────────────────── */}
-            <div className="bg-white rounded-lg border border-slate-200">
-              <div className="px-5 py-3 border-b border-slate-100">
-                <h4 className="text-[15px] font-semibold text-slate-700">Leave</h4>
-              </div>
-
-              <Field label="Employee ID" required={editable}>
-                {selfOnly ? (
-                  <Read>{selfLabel}</Read>
-                ) : editable && mode === 'apply' ? (
-                  <EmployeePicker people={people} loading={peopleLoading}
-                    value={employeeId} onChange={setEmployeeId} required />
-                ) : (
-                  /* The employee cannot move to somebody else — that is a
-                     different request, not a correction — so it is read-only
-                     even while editing. */
-                  <Read>{empLabel}</Read>
-                )}
-              </Field>
-
-              <Field label="Leave type" required={editable}
-                hint={isCompOff && editable ? (
-                  <p className="text-[12px] text-slate-500 mt-1">
-                    Available comp-off: <span className="font-semibold text-slate-700">
-                      {card ? `${r2(card.available || 0)} Day(s)` : '—'}</span>
-                    {card && (card.available || 0) <= 0 && <span className="text-amber-600"> — no credits to spend.</span>}
-                  </p>
-                ) : null}>
-                {editable && mode === 'apply' ? (
-                  <select value={leaveType} onChange={e => pickType(e.target.value)} required className={input}>
-                    <option value="">Select</option>
-                    {types.map(t => <option key={t.id || t.code} value={t.code}>{t.name}</option>)}
-                  </select>
-                ) : (
-                  <Read>{TYPE_LABEL[leaveType] || leaveType}</Read>
-                )}
-              </Field>
-
-              {isPermission && editable && (
-                <Field label="Apply with" required>
-                  <div className="flex flex-wrap gap-x-6 gap-y-1.5 pt-1">
-                    {[['total', 'Start time and total hours'], ['range', 'Start time and end time']].map(([v, text]) => (
-                      <label key={v} className="flex items-center gap-2 text-[14px] text-slate-600">
-                        <input type="radio" name="applyWith" value={v} checked={applyWith === v}
-                          onChange={() => setApplyWith(v)} className="w-4 h-4" />
-                        {text}
-                      </label>
-                    ))}
-                  </div>
-                </Field>
+            <div className="p-6 space-y-5 min-w-0">
+              {!selfOnly && editable && mode === 'apply' && (
+                <div>
+                  <span className={label}>Employee <span className="text-[#b84a4a]">*</span></span>
+                  <EmployeePicker people={people} loading={peopleLoading} value={employeeId} onChange={setEmployeeId} required />
+                </div>
               )}
 
-              <Field label="Date" required>
-                {editable ? (
-                  <div className="grid grid-cols-2 gap-3">
-                    <input type="date" value={startDate} required className={input}
-                      onChange={e => {
-                        setStartDate(e.target.value);
-                        if (isPermission || !endDate || endDate < e.target.value) setEndDate(e.target.value);
-                      }} />
-                    <input type="date" value={endDate} required min={startDate} className={input}
-                      disabled={isPermission} onChange={e => setEndDate(e.target.value)} />
+              {/* Leave type — tiles with what's left, in apply mode */}
+              <div>
+                <span className={label}>Leave type {editable && <span className="text-[#b84a4a]">*</span>}</span>
+                {editable && mode === 'apply' ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {typeList.length === 0 && <p className="col-span-full text-[12.5px] text-[#9a9aa8]">Loading leave types…</p>}
+                    {typeList.map(t => {
+                      const [I, bg, fg] = lookOf(t.code);
+                      const b = balOf(t.code);
+                      const left = !b ? null : (b.available === null || b.available === undefined) ? 'No limit' : `${r2(b.available)} ${t.code === 'permission' ? 'hrs' : 'days'} left`;
+                      const on = leaveType === t.code;
+                      return (
+                        <button type="button" key={t.id || t.code} onClick={() => pickType(t.code)} aria-pressed={on} className={`lv-type ${on ? 'is-on' : ''}`}>
+                          <span className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: bg, color: fg }}><I size={15} /></span>
+                          <span className="min-w-0 flex-1 text-left">
+                            <span className="block text-[13px] font-semibold text-[#17113d] truncate">{t.name}</span>
+                            <span className={`block text-[11.5px] truncate ${b && b.available !== null && b.available !== undefined && b.available <= 0 ? 'text-[#b84a4a]' : 'text-[#8a8a98]'}`}>{left || (employeeId ? '…' : 'Balance')}</span>
+                          </span>
+                          {on && <Check size={15} className="text-[#2a2260] flex-shrink-0" />}
+                        </button>
+                      );
+                    })}
                   </div>
                 ) : (
-                  <Read>
-                    {formatDate(startDate, dateFormat)}
-                    {!singleDay && ` – ${formatDate(endDate, dateFormat)}`}
-                  </Read>
+                  <p className="text-[14px] font-medium text-[#17113d]">{TYPE_LABEL[leaveType] || leaveType || '—'}</p>
                 )}
-              </Field>
+                {isCompOff && editable && card && (card.available || 0) <= 0 && <p className="text-[12px] text-[#a06a0a] mt-1.5">No comp-off credits to spend yet.</p>}
+              </div>
 
-              {/* ── Duration table ─────────────────────────────────── */}
-              {startDate && (
-                <div className="px-5 py-3 border-b border-slate-50">
-                  <div className="sm:ml-[150px] sm:pl-4">
-                    <div className="rounded-lg border border-slate-200 overflow-hidden">
-                      <div className="flex items-center bg-slate-100 px-3 py-1.5 text-[12px] font-semibold text-slate-500">
-                        <span className="flex-1">Date</span>
-                        <span className="w-[210px]" />
-                        <span className="w-24 text-right">Duration</span>
-                      </div>
-
-                      {isPermission ? (
-                        <div className="flex items-center px-3 py-2">
-                          <span className="text-[14px] text-slate-700 flex-1">
-                            {formatDate(startDate, dateFormat)}
-                          </span>
-                          <span className="w-[210px] flex items-center gap-2">
-                            {editable ? (
-                              <>
-                                <TimeInput value={startTime} onChange={setStartTime}
-                                  className="w-[92px] border border-slate-200 rounded-lg pl-2 pr-6 py-1 text-[13px] focus:outline-none focus:border-brand-400" />
-                                {applyWith === 'range' ? (
-                                  <TimeInput value={endTime} onChange={setEndTime} assumePm
-                                    invalid={endBeforeStart}
-                                    className="w-[92px] border border-slate-200 rounded-lg pl-2 pr-6 py-1 text-[13px] focus:outline-none focus:border-brand-400" />
-                                ) : (
-                                  <input type="number" min="0.25" step="0.25" value={totalHours}
-                                    onChange={e => setTotalHours(e.target.value)}
-                                    className="w-[92px] border border-slate-200 rounded-lg px-2 py-1 text-[13px] focus:outline-none focus:border-brand-400" />
-                                )}
-                              </>
-                            ) : (
-                              <span className="flex-1">
-                                <span className="flex justify-between text-[13px] text-slate-600">
-                                  <span>{formatTime(startTime, timeFormat)}</span>
-                                  <span>{formatTime(endTime, timeFormat)}</span>
-                                </span>
-                                {/* The window drawn against the day, so the
-                                    shape of it reads at a glance. */}
-                                <span className="mt-1 block h-1 rounded-full bg-slate-100 relative">
-                                  <span className="absolute inset-y-0 rounded-full bg-amber-400" style={barStyle(startTime, endTime)} />
-                                </span>
-                              </span>
-                            )}
-                          </span>
-                          <span className="w-24 text-right">
-                            <span className="inline-block bg-slate-100 rounded px-2 py-0.5 text-[12px] text-slate-600">
-                              {permHours > 0 ? hoursLabel(permHours) : '—'}
-                            </span>
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="max-h-40 overflow-y-auto">
-                          {(breakdown?.days || []).map(d => (
-                            <div key={d.date}
-                              className={`flex items-center px-3 py-1.5 border-b border-slate-50 last:border-0 ${d.counts ? '' : 'bg-slate-50/70'}`}>
-                              <span className="text-[14px] text-slate-700 flex-1">
-                                {d.weekday} {formatDate(d.date, dateFormat)}
-                              </span>
-                              <span className="w-[210px] flex items-center gap-2">
-                                {d.counts && editable && singleDay ? (
-                                  <>
-                                    <select value={isHalfDay ? 'half' : 'full'}
-                                      className="border border-slate-200 rounded-lg px-2 py-1 text-[13px]"
-                                      onChange={e => setIsHalfDay(e.target.value === 'half')}>
-                                      <option value="full">Full Day</option>
-                                      <option value="half">Half Day</option>
-                                    </select>
-                                    <select value={halfDayType} disabled={!isHalfDay}
-                                      onChange={e => setHalfDayType(e.target.value)}
-                                      className="border border-slate-200 rounded-lg px-2 py-1 text-[13px] disabled:bg-slate-50 disabled:text-slate-300">
-                                      <option value="first_half">1st Half</option>
-                                      <option value="second_half">2nd Half</option>
-                                    </select>
-                                  </>
-                                ) : (
-                                  <span className="text-[13px] text-slate-500">
-                                    {!d.counts
-                                      ? (d.label || (d.kind === 'weekend' ? 'Weekend' : 'Not a working day'))
-                                      : isHalfDay ? `Half Day · ${halfDayType === 'first_half' ? '1st Half' : '2nd Half'}` : 'Full Day'}
-                                  </span>
-                                )}
-                              </span>
-                              <span className="w-24 text-right text-[13px] text-slate-600">
-                                {d.counts ? `${isHalfDay ? 0.5 : 1} Day(s)` : '—'}
-                              </span>
-                            </div>
-                          ))}
-                          {!breakdown && <p className="px-3 py-2 text-[13px] text-slate-400">Working out those days…</p>}
-                        </div>
-                      )}
-
-                      <div className="flex items-center bg-slate-100 px-3 py-1.5">
-                        <span className="flex-1 text-[13px] font-medium text-slate-600">Total</span>
-                        <span className="w-[210px]" />
-                        <span className="w-24 text-right text-[13px] font-semibold text-slate-800">
-                          {isPermission ? hoursLabel(permHours) : `${days} Day(s)`}
-                        </span>
-                      </div>
-                    </div>
-
-                    {endBeforeStart && (
-                      <p className="text-[12px] text-rose-600 mt-1">
-                        The end time must be after the start time.
-                      </p>
-                    )}
-                    {editable && !isPermission && !singleDay && (
-                      <p className="text-[12px] text-slate-400 mt-1">
-                        A half day applies to a single date. Pick one day to book half of it.
-                      </p>
-                    )}
-                    {editable && breakdown && breakdown.workingDays === 0 && !isPermission && (
-                      <p className="text-[12px] text-rose-600 mt-1">
-                        Every day in that range is a weekend or a holiday, so there is nothing to book.
-                      </p>
-                    )}
-                    {editable && isBackdated && (
-                      <p className="text-[12px] text-amber-700 mt-1">
-                        Past date — recorded in the audit log under your name, and refused if that
-                        month's payroll is already finalised.
-                      </p>
-                    )}
+              {/* Permission: how the window is given */}
+              {isPermission && editable && (
+                <div>
+                  <span className={label}>Set the time by</span>
+                  <div className="inline-flex rounded-xl bg-[#f1f1f6] p-1">
+                    {[['range', 'Start & end time'], ['total', 'Start time & hours']].map(([v, t]) => (
+                      <button type="button" key={v} onClick={() => setApplyWith(v)} className={`h-8 px-3 rounded-lg text-[12.5px] font-medium ${applyWith === v ? 'bg-white text-[#17113d] shadow-sm' : 'text-[#6b6b7b]'}`}>{t}</button>
+                    ))}
                   </div>
                 </div>
               )}
 
-              <Field label="Team Email ID">
+              {/* Dates */}
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className={label}>{isPermission ? 'Date' : 'Dates'} <span className="text-[#b84a4a]">*</span></span>
+                  {editable && (
+                    <span className="flex gap-1.5 mb-1.5">
+                      {[['Today', todayStr], ['Tomorrow', tomorrowStr]].map(([l, d]) => (
+                        <button type="button" key={l} onClick={() => setDay(d)} className={`hc-chip !h-7 !text-[12px] ${startDate === d && endDate === d ? '!border-[#2a2260] !bg-[#f3f2f9]' : ''}`}>{l}</button>
+                      ))}
+                    </span>
+                  )}
+                </div>
                 {editable ? (
-                  <input type="email" value={teamEmail} onChange={e => setTeamEmail(e.target.value)}
-                    className={input} placeholder="Optional" />
-                ) : <Read>{teamEmail}</Read>}
-              </Field>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="block"><span className="block text-[11px] text-[#9a9aa8] mb-1">From</span>
+                      <input type="date" value={startDate} required className={ctl}
+                        onChange={e => { setStartDate(e.target.value); if (isPermission || !endDate || endDate < e.target.value) setEndDate(e.target.value); }} /></label>
+                    <label className="block"><span className="block text-[11px] text-[#9a9aa8] mb-1">To</span>
+                      <input type="date" value={endDate} required min={startDate} className={ctl} disabled={isPermission} onChange={e => setEndDate(e.target.value)} /></label>
+                  </div>
+                ) : (
+                  <p className="text-[14px] font-medium text-[#17113d]">{formatDate(startDate, dateFormat)}{!singleDay && ` – ${formatDate(endDate, dateFormat)}`}</p>
+                )}
+              </div>
 
-              {leave?.createdAt && (
-                <Field label="Date of request">
-                  <Read>{formatDate(leave.createdAt, dateFormat)}</Read>
-                </Field>
+              {/* Duration */}
+              {startDate && (
+                <div className="lv-duration">
+                  {isPermission ? (
+                    <div className="flex flex-wrap items-center gap-3">
+                      {editable ? (
+                        <>
+                          <label className="block"><span className="block text-[11px] text-[#9a9aa8] mb-1">Start</span>
+                            <TimeInput value={startTime} onChange={setStartTime} className={`${ctl} !w-[130px] pr-7`} /></label>
+                          {applyWith === 'range' ? (
+                            <label className="block"><span className="block text-[11px] text-[#9a9aa8] mb-1">End</span>
+                              <TimeInput value={endTime} onChange={setEndTime} assumePm invalid={endBeforeStart} className={`${ctl} !w-[130px] pr-7`} /></label>
+                          ) : (
+                            <label className="block"><span className="block text-[11px] text-[#9a9aa8] mb-1">Hours</span>
+                              <input type="number" min="0.25" step="0.25" value={totalHours} onChange={e => setTotalHours(e.target.value)} className={`${ctl} !w-[110px]`} /></label>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-[13.5px] text-[#17113d]">{formatTime(startTime, timeFormat)} – {formatTime(endTime, timeFormat)}</span>
+                      )}
+                      <span className="ml-auto text-right">
+                        <span className="block text-[11px] text-[#9a9aa8]">Total</span>
+                        <span className="block text-[18px] font-semibold text-[#17113d] tabular-nums">{permHours > 0 ? hoursLabel(permHours).replace(' Hr(s)', ' hrs') : '—'}</span>
+                      </span>
+                      {(startTime && (endTime || effectiveEndTime)) && (
+                        <span className="basis-full block h-1.5 rounded-full bg-[#eef0f4] relative mt-1">
+                          <span className="absolute inset-y-0 rounded-full bg-[#2f6fc0]" style={barStyle(startTime, effectiveEndTime || endTime)} />
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      {editable && singleDay && breakdown?.workingDays > 0 && (
+                        <div className="flex flex-wrap items-center gap-3 mb-3">
+                          <span className="text-[12.5px] text-[#4a4a5a]">How much of the day?</span>
+                          <div className="inline-flex rounded-xl bg-[#f1f1f6] p-1">
+                            {[['full', 'Full day'], ['first_half', '1st half'], ['second_half', '2nd half']].map(([v, t]) => {
+                              const on = v === 'full' ? !isHalfDay : isHalfDay && halfDayType === v;
+                              return <button type="button" key={v} onClick={() => { if (v === 'full') setIsHalfDay(false); else { setIsHalfDay(true); setHalfDayType(v); } }}
+                                className={`h-8 px-3 rounded-lg text-[12.5px] font-medium ${on ? 'bg-white text-[#17113d] shadow-sm' : 'text-[#6b6b7b]'}`}>{t}</button>;
+                            })}
+                          </div>
+                        </div>
+                      )}
+                      <div className="flex flex-wrap gap-1.5">
+                        {(breakdown?.days || []).map(d => {
+                          const away = d.counts && team ? (team.days.find(x => x.date === d.date)?.people || []) : [];
+                          const heavy = team && team.teamSize > 0 && away.length / team.teamSize >= 0.3;
+                          const base = d.counts ? 'Counts as leave' : (d.label || (d.kind === 'weekend' ? 'Weekend' : 'Not a working day'));
+                          return (
+                          <span key={d.date} title={away.length ? `${base} · Away: ${away.map(p => p.firstName).join(', ')}` : base}
+                            className={`lv-day ${d.counts ? 'is-on' : 'is-off'} ${away.length ? (heavy ? 'has-clash' : 'has-away') : ''}`}>
+                            {away.length > 0 && <span className="lv-away">{away.length}</span>}
+                            <span className="text-[10px] font-semibold uppercase">{String(d.weekday).slice(0, 3)}</span>
+                            <span className="text-[14px] font-semibold leading-none">{Number(String(d.date).slice(8, 10))}</span>
+                            <span className="text-[9.5px]">{d.counts ? (isHalfDay ? '½ day' : '1 day') : (d.kind === 'weekend' ? 'Off' : 'Holiday')}</span>
+                          </span>
+                          );
+                        })}
+                        {!breakdown && <span className="text-[12.5px] text-[#9a9aa8]">Working out those days…</span>}
+                      </div>
+                      {team && team.teamSize > 0 && breakdown?.workingDays > 0 && (() => {
+                        const working = (breakdown.days || []).filter(d => d.counts).map(d => d.date);
+                        const busiest = (team.days || []).filter(x => working.includes(x.date)).sort((a, b) => b.away - a.away)[0];
+                        if (!busiest) return <p className="lv-team is-clear"><CheckCircle2 size={14} /> No one else in {team.department} is away on these days.</p>;
+                        const heavy = busiest.away / team.teamSize >= 0.3;
+                        const when = new Date(`${busiest.date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+                        return (
+                          <p className={`lv-team ${heavy ? 'is-clash' : 'is-some'}`}>
+                            <span className="lv-faces">{busiest.people.slice(0, 4).map(p => (
+                              <span key={p._id} className="lv-face" title={`${p.firstName} ${p.lastName || ''}`}>{(p.firstName?.[0] || '') + (p.lastName?.[0] || '')}</span>
+                            ))}</span>
+                            <span><b>{busiest.away} of {team.teamSize}</b> teammates in {team.department} are away on {when}{heavy ? ' — that is a lot of the team' : ''}.</span>
+                          </p>
+                        );
+                      })()}
+                      <p className="text-[12.5px] text-[#4a4a5a] mt-3"><b className="font-semibold text-[#17113d]">{days} day{days === 1 ? '' : 's'}</b> of leave{breakdown && breakdown.days?.length > (breakdown.workingDays || 0) ? ' — weekends and holidays in the range are not counted' : ''}.</p>
+                    </>
+                  )}
+                  {endBeforeStart && <p className="text-[12px] text-[#b84a4a] mt-2">The end time must be after the start time.</p>}
+                  {editable && breakdown && breakdown.workingDays === 0 && !isPermission && <p className="text-[12px] text-[#b84a4a] mt-2">Every day in that range is a weekend or a holiday, so there is nothing to book.</p>}
+                  {editable && isBackdated && <p className="text-[12px] text-[#a06a0a] mt-2 inline-flex items-start gap-1.5"><AlertTriangle size={13} className="flex-shrink-0 mt-px" /> Past date — recorded in the audit log under your name, and refused if that month's payroll is already finalised.</p>}
+                </div>
               )}
 
-              <Field label="Reason for leave" required={editable}>
+              {/* Reason */}
+              <div>
+                <span className={label}>Reason {editable && <span className="text-[#b84a4a]">*</span>}</span>
                 {editable ? (
-                  <textarea value={reason} onChange={e => setReason(e.target.value)}
-                    required rows={2} minLength={3} maxLength={500}
-                    className={`${input} resize-none`} placeholder="Why is this leave being taken?" />
-                ) : <Read>{reason}</Read>}
-              </Field>
+                  <>
+                    <div className="relative">
+                      <textarea value={reason} onChange={e => setReason(e.target.value)} required rows={3} minLength={3} maxLength={500}
+                        className="bd-textarea w-full px-3.5 py-2.5 text-[13.5px] resize-none" placeholder={isPermission ? 'Why do you need this time?' : 'Why is this leave being taken?'} />
+                      <span className="absolute right-3 bottom-2.5 text-[10.5px] text-[#b0b0bc] tabular-nums">{reason.length}/500</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {REASONS.map(r => <button type="button" key={r} onClick={() => setReason(r)} className={`hc-chip !h-7 !text-[12px] ${reason === r ? '!border-[#2a2260] !bg-[#f3f2f9]' : ''}`}>{r}</button>)}
+                    </div>
+                  </>
+                ) : <p className="text-[14px] text-[#17113d]">{reason || '—'}</p>}
+              </div>
 
+              {/* Team email */}
+              <div>
+                <span className={label}>Notify a team email <span className="font-normal text-[#9a9aa8]">(optional)</span></span>
+                {editable ? (
+                  <div className="relative">
+                    <Mail size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9a9aa8]" />
+                    <input type="email" value={teamEmail} onChange={e => setTeamEmail(e.target.value)} className={`${ctl} pl-9`} placeholder="e.g. team@company.com" />
+                  </div>
+                ) : <p className="text-[14px] text-[#17113d]">{teamEmail || '—'}</p>}
+              </div>
+
+              {leave?.createdAt && <p className="text-[12px] text-[#9a9aa8]">Requested on {formatDate(leave.createdAt, dateFormat)}</p>}
               {status === 'rejected' && leave?.rejectionReason && (
-                <Field label="Rejection reason"><Read>{leave.rejectionReason}</Read></Field>
+                <p className="text-[13px] text-[#b84a4a] bg-[#fdeeee] rounded-xl px-3.5 py-2.5"><b className="font-semibold">Rejected:</b> {leave.rejectionReason}</p>
               )}
             </div>
 
             {/* ── What it costs ────────────────────────────────────── */}
-            <div className="space-y-3">
+            <aside className="lv-side p-6 space-y-4">
+              <p className="pro-label">Balance · as on {formatDate(startDate || todayStr, dateFormat)}</p>
               {!employeeId || !leaveType ? (
-                <div className="bg-white rounded-lg border border-slate-200 p-4">
-                  <p className="text-[13px] text-slate-400">
-                    Pick an employee and a leave type to see their balance.
-                  </p>
+                <div className="rounded-2xl border border-dashed border-[#d6d4e4] p-5 text-center">
+                  <span className="w-11 h-11 mx-auto rounded-xl bg-[#f1f0f7] text-[#2a2260] flex items-center justify-center"><Info size={18} /></span>
+                  <p className="text-[12.5px] text-[#8a8a98] mt-3">Pick {employeeId ? 'a leave type' : 'an employee and a leave type'} to see the balance.</p>
                 </div>
               ) : (
-                <>
-                  <div className="rounded-lg border border-slate-200 bg-white p-3.5">
-                    <div className="flex items-baseline justify-between mb-2">
-                      <span className="text-[12px] font-semibold text-slate-500">
-                        As on {formatDate(startDate || todayStr, dateFormat)}
-                      </span>
-                      <span className="text-[11px] text-slate-400">{unit}</span>
-                    </div>
-                    <Row label="Available balance" value={unlimited ? 'No limit' : r2(available)} tone="text-emerald-600" />
-                    <Row label="Current booking" value={r2(booking)} />
-                    <div className="border-t border-slate-100 mt-1.5 pt-1.5">
-                      <Row label="Balance after this booking"
-                        value={unlimited ? 'No limit' : r2(available - booking)}
-                        tone={!unlimited && available - booking < 0 ? 'text-rose-600' : 'text-blue-600'} bold />
-                    </div>
+                <div className="rounded-2xl bg-white border border-[#ececf2] p-5">
+                  <p className="text-[12px] text-[#8a8a98]">Available</p>
+                  <p className="text-[32px] font-semibold text-[#17113d] leading-none tabular-nums mt-1">{unlimited ? '∞' : r2(available)} <span className="text-[13px] font-medium text-[#9a9aa8]">{isPermission ? 'hrs' : 'days'}</span></p>
+                  {!unlimited && (
+                    <div className="lv-meter mt-4"><span className={after < 0 ? 'is-over' : ''} style={{ width: `${Math.max(booking > 0 ? 4 : 0, usePct)}%` }} /></div>
+                  )}
+                  <div className="mt-4 space-y-2 text-[13px]">
+                    <div className="flex justify-between"><span className="text-[#6b6b7b]">This request</span><span className="font-semibold text-[#17113d] tabular-nums">− {r2(booking)}</span></div>
+                    <div className="flex justify-between pt-2 border-t border-[#efeff4]"><span className="text-[#6b6b7b]">Left after</span>
+                      <span className={`font-bold tabular-nums ${after !== null && after < 0 ? 'text-[#b84a4a]' : 'text-[#2f8f4e]'}`}>{unlimited ? 'No limit' : after}</span></div>
                   </div>
-
-                  {editable && !unlimited && available - booking < 0 && (
-                    <p className="text-[12px] text-rose-600">
-                      That is more than they have. The request will be refused.
-                    </p>
-                  )}
-                  {isPermission && card?.monthlyLimit != null && (
-                    <p className="text-[12px] text-slate-500">
-                      Capped at {card.monthlyLimit} hours a month; does not carry forward.
-                    </p>
-                  )}
-                </>
+                  {editable && after !== null && after < 0 && <p className="text-[12px] text-[#b84a4a] mt-3 inline-flex items-start gap-1.5"><AlertTriangle size={13} className="flex-shrink-0 mt-px" /> That is more than is available. The request will be refused.</p>}
+                  {isPermission && card?.monthlyLimit != null && <p className="text-[12px] text-[#8a8a98] mt-3">Capped at {card.monthlyLimit} hours a month; does not carry forward.</p>}
+                </div>
               )}
-            </div>
+              {editable && (
+                <ul className="text-[12px] text-[#6b6b7b] space-y-1.5">
+                  <li className="flex gap-2"><CheckCircle2 size={13} className="text-[#2f8f4e] flex-shrink-0 mt-px" /> Your manager is notified straight away.</li>
+                  <li className="flex gap-2"><CheckCircle2 size={13} className="text-[#2f8f4e] flex-shrink-0 mt-px" /> You can cancel while it's pending.</li>
+                </ul>
+              )}
+            </aside>
           </div>
         </div>
 
         {/* ── Footer ─────────────────────────────────────────────────── */}
-        <div className="flex gap-2.5 px-5 py-3 border-t border-slate-100 flex-shrink-0">
+        <div className="flex items-center gap-2.5 px-6 py-4 border-t border-[#efeff4] bg-[#fafafc] flex-shrink-0">
           {editable ? (
             <>
-              <button type="submit" disabled={saving || !canSubmit}
-                className="bg-brand-600 hover:bg-brand-500 text-white px-6 py-2 rounded-lg text-[14px] font-medium disabled:opacity-60">
-                {saving ? 'Saving…' : 'Submit'}
-              </button>
-              <button type="button"
-                onClick={() => (mode === 'edit' && initialMode === 'view' ? setMode('view') : onClose())}
-                className="border border-slate-200 text-slate-600 px-6 py-2 rounded-lg text-[14px] font-medium hover:bg-slate-50">
-                Cancel
+              <p className="text-[12px] text-[#9a9aa8] mr-auto">{missing ? <span className="inline-flex items-center gap-1.5"><Info size={13} /> {missing}</span> : <span className="text-[#2f8f4e] inline-flex items-center gap-1.5"><CheckCircle2 size={13} /> Ready to send</span>}</p>
+              <button type="button" onClick={() => (mode === 'edit' && initialMode === 'view' ? setMode('view') : onClose())} className="pro-btn !h-10">Cancel</button>
+              <button type="submit" disabled={saving || !canSubmit} className="pro-btn is-primary !h-10 !px-5 disabled:opacity-50">
+                {saving ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} {saving ? 'Saving…' : submitLabel}
               </button>
             </>
           ) : (
             <>
-              <button type="button" onClick={onClose}
-                className="border border-slate-200 text-slate-600 px-6 py-2 rounded-lg text-[14px] font-medium hover:bg-slate-50">
-                Close
-              </button>
               {typeof onCancelLeave === 'function' && ['pending', 'approved'].includes(status) && (
-                <button type="button" onClick={() => onCancelLeave(leave)}
-                  className="border border-rose-200 text-rose-600 px-6 py-2 rounded-lg text-[14px] font-medium hover:bg-rose-50">
-                  Cancel Leave
-                </button>
+                <button type="button" onClick={() => onCancelLeave(leave)} className="pro-btn !h-10 hover:!text-[#b84a4a] hover:!border-[#f1c9c9]">Cancel leave</button>
               )}
+              <button type="button" onClick={onClose} className="pro-btn is-primary !h-10 ml-auto">Close</button>
             </>
           )}
         </div>
       </form>
     </div>
+    </Portal>
   );
 }
 

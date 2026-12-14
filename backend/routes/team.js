@@ -182,6 +182,30 @@ router.get('/space', async (req, res) => {
       allows(req, 'birthday_buddy'),
     ]);
 
+    /* My circle — the reporting line rather than the department: my manager,
+     * everyone who shares that manager, and my own direct reports, each with
+     * today's status. A one-person department still has a team this way. */
+    const mgrRes = await pool.query(`SELECT reporting_manager_id AS m FROM employees WHERE id = $1`, [me._id]);
+    const mgr = mgrRes.rows[0]?.m || null;
+    const circleRes = await pool.query(
+      `SELECT e.id, e.employee_id AS "employeeId", e.first_name AS "firstName", e.last_name AS "lastName",
+              e.designation, e.department, e.email, e.phone, e.photo_url AS "photoUrl", e.work_location AS "workLocation",
+              CASE WHEN e.id = $2 THEN 'manager' WHEN e.reporting_manager_id = $1 THEN 'report' ELSE 'peer' END AS rel,
+              a.check_in AS "checkIn", a.check_out AS "checkOut",
+              (lv.employee_id IS NOT NULL) AS "onLeave",
+              CASE WHEN $3::boolean AND e.date_of_birth IS NOT NULL THEN
+                CASE WHEN to_char(e.date_of_birth, 'MM-DD') = to_char(CURRENT_DATE, 'MM-DD') THEN 0
+                     ELSE (e.date_of_birth + (EXTRACT(YEAR FROM age(CURRENT_DATE, e.date_of_birth))::int + 1) * INTERVAL '1 year')::date - CURRENT_DATE END
+              END AS "birthdayIn"
+         FROM employees e
+    LEFT JOIN attendance a ON a.employee_id = e.id AND a.date = ${TODAY_TZ}
+         ${LEAVE_TODAY(TODAY_TZ)}
+        WHERE e.status = 'active' AND e.deleted_at IS NULL AND e.id <> $1
+          AND (e.id = $2 OR e.reporting_manager_id = $1 OR ($2::uuid IS NOT NULL AND e.reporting_manager_id = $2))
+     ORDER BY CASE WHEN e.id = $2 THEN 0 WHEN e.reporting_manager_id = $1 THEN 1 ELSE 2 END, e.first_name`,
+      [me._id, mgr, !!showBirthdays]
+    );
+
     res.json({
       success: true,
       data: {
@@ -194,6 +218,7 @@ router.get('/space', async (req, res) => {
           yetToCheckIn: availRes.rows[0]?.yetToCheckIn || 0,
         },
         locationDiversity:  locRes.rows,
+        circle:             circleRes.rows,
         recentlyCheckedIn:  recentRes.rows,
         // Omitted rather than refused — this response is the whole Team Space
         // page, and one switched-off card should not take the other five with it.

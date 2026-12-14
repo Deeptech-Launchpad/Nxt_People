@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Search } from 'lucide-react';
+import { X, Sun, Star, ClipboardList, KeyRound, HeartPulse, Briefcase, CalendarDays, Clock, Users, Check, ArrowRight, AlertTriangle, Mail, Circle } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import api from '../../utils/api';
 import { DateField, useFormat } from '../../utils/datetime';
 import TimeInput from '../TimeInput';
-import RequestShell, { Field, inputClass } from './RequestShell';
+import { inputClass } from './RequestShell';
+import { undoToast } from '../UndoToast';
 
 /* Apply Leave, over the day you pressed.
  *
@@ -36,7 +38,31 @@ const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); r
 
 const DURATIONS = ['Full Day', 'First Half', 'Second Half'];
 
-export default function ApplyLeaveModal({ date, mode = 'leave', existing = null, onClose, onDone }) {
+/* Module scope on purpose: defined inside the component it would be a new
+ * type every render and the reason box would lose focus on each keystroke. */
+const Step = ({ n, title, required, done, hint, children }) => (
+  <div>
+    <p className="flex items-center gap-2 text-[12.5px] font-semibold text-[#17113d] mb-2">
+      <span className={`w-5 h-5 rounded-full text-[11px] flex items-center justify-center transition-colors ${done ? 'bg-[#2f8f4e] text-white' : 'bg-[#2a2260] text-white'}`}>
+        {done ? <Check size={11} strokeWidth={3} /> : n}
+      </span>
+      {title}
+      {required && <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-px rounded-md bg-[#fdecec] text-[#c43b3b]">Required</span>}
+      {hint && <span className="ml-auto text-[11px] font-normal text-[#9a9aa8]">{hint}</span>}
+    </p>
+    {children}
+  </div>
+);
+
+/* One or more addresses, comma separated. */
+const EMAIL_RE = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
+const emailsValid = (v) => {
+  const parts = String(v || '').split(',').map(x => x.trim()).filter(Boolean);
+  return parts.length > 0 && parts.every(x => EMAIL_RE.test(x));
+};
+const LAST_TEAM_KEY = 'nx-last-team-email';
+
+export default function ApplyLeaveModal({ date, mode = 'leave', existing = null, preferOptional = false, onClose, onDone }) {
   const fmt = useFormat();
   const [types, setTypes] = useState([]);
   const [typeQuery, setTypeQuery] = useState('');
@@ -44,7 +70,11 @@ export default function ApplyLeaveModal({ date, mode = 'leave', existing = null,
   const [balances, setBalances] = useState(null);
   const [from, setFrom] = useState(existing ? String(existing.startDate).slice(0, 10) : (date || iso(new Date())));
   const [to, setTo] = useState(existing ? String(existing.endDate).slice(0, 10) : (date || iso(new Date())));
-  const [teamEmail, setTeamEmail] = useState(existing?.teamEmail || '');
+  const [teamEmail, setTeamEmail] = useState(() => {
+    if (existing?.teamEmail) return existing.teamEmail;
+    try { return localStorage.getItem(LAST_TEAM_KEY) || ''; } catch { return ''; }   // remembered from last time
+  });
+  const [tried, setTried] = useState(false);
   const [reason, setReason] = useState(existing?.reason || '');
   const [durations, setDurations] = useState(() => {
     if (!existing?.isHalfDay) return {};
@@ -62,6 +92,11 @@ export default function ApplyLeaveModal({ date, mode = 'leave', existing = null,
     api.get('/leave-types').then(r => {
       const list = r.data.data || [];
       setTypes(list);
+      if (preferOptional && !existing) {
+        // Taking a restricted holiday: pre-select the leave type HR set up for it, if there is one.
+        const o = list.find(t => /optional|restricted|floating/i.test(`${t.name} ${t.code}`));
+        if (o) setType(o.code);
+      }
       if (mode === 'compoff') {
         const c = list.find(t => /comp/i.test(t.code) || /compensat/i.test(t.name));
         if (c) setType(c.code);
@@ -144,7 +179,7 @@ export default function ApplyLeaveModal({ date, mode = 'leave', existing = null,
   const available = useMemo(() => {
     if (!type || !balances) return null;
     const row = (Array.isArray(balances) ? balances : balances.balances || [])
-      .find(b => b.code === type || b.leaveType === type || b.type === type);
+      .find(b => b.code === type || b.leaveType === type || b.type === type || (/comp/i.test(b.code) && /comp/i.test(type)));
     if (!row) return null;
     return row.available ?? row.remaining ?? row.balance ?? null;
   }, [type, balances]);
@@ -158,6 +193,9 @@ export default function ApplyLeaveModal({ date, mode = 'leave', existing = null,
     if (isCompOff && compDays?.length && !compWith) {
       return toast.error('Choose the worked day this is compensated with');
     }
+    setTried(true);
+    if (!reasonOk) return toast.error('Add a reason for your approver (at least 3 characters)');
+    if (!teamOk) return toast.error('Add your team email so they know you are away');
     setSaving(true);
     try {
       const half = days.length === 1 && (durations[days[0]] || 'Full Day') !== 'Full Day';
@@ -165,7 +203,7 @@ export default function ApplyLeaveModal({ date, mode = 'leave', existing = null,
         startDate: from,
         endDate: to,
         reason: reason.trim(),
-        teamEmail: teamEmail.trim() || undefined,
+        teamEmail: teamEmail.split(',').map(x => x.trim()).filter(Boolean).join(', '),
         isHalfDay: half,
         halfDayType: half
           ? ((durations[days[0]] === 'First Half') ? 'first_half' : 'second_half')
@@ -182,147 +220,239 @@ export default function ApplyLeaveModal({ date, mode = 'leave', existing = null,
       } else {
         const r = await api.post('/leaves', { leaveType: type, ...common });
         created = r.data?.data || null;
-        toast.success('Leave applied');
+        /* Undo for 10 seconds. Not for Permission: the late check-in flow
+           files one here to let you check in, and withdrawing it afterwards
+           would leave that check-in without the permission behind it. */
+        if (created?._id && !isPermission) {
+          const id = created._id;
+          undoToast('Leave applied', async () => {
+            await api.put(`/leaves/${id}/cancel`, { reason: 'Withdrawn right after applying (undo)' });
+            toast.success('Request withdrawn');
+            onDone();
+          }, { sub: 'Sent to your manager' });
+        } else {
+          toast.success('Leave applied');
+        }
       }
       // Callers that don't care (every existing one) simply ignore this —
       // onDone() was always called with no arguments before, so this is
       // additive. The late-check-in flow (AttendanceContext.jsx) is the one
       // caller that reads it, to confirm a real Permission application now
       // exists before it will complete check-in.
+      try { localStorage.setItem(LAST_TEAM_KEY, teamEmail.trim()); } catch { /* private mode */ }
       onDone(created);
     } catch (err) {
       toast.error(err.response?.data?.message || `Could not ${existing ? 'update' : 'apply'} that leave`);
     } finally { setSaving(false); }
   };
 
-  return (
-    <RequestShell
-      title={existing ? 'Edit Leave' : (mode === 'compoff' ? 'Apply Compensatory Off' : mode === 'permission' ? 'Apply Permission' : 'Apply Leave')}
-      submitLabel={existing ? 'Save Changes' : 'Submit'}
-      onClose={onClose} onSubmit={submit} submitting={saving}>
-      <div className="space-y-4 max-w-2xl">
-        <Field label="Leave type" required>
-          {/* The reference puts a search inside the dropdown; with a handful of
-              types it only earns its place once the list grows, so it appears
-              above the select rather than inside it. */}
-          {types.length > 6 && (
-            <div className="relative mb-2">
-              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input className={`${inputClass} pl-8`} placeholder="Search"
-                value={typeQuery} onChange={e => setTypeQuery(e.target.value)} />
+  const TYPE_LOOK = {
+    casual: { icon: Sun, fg: '#d97a1a', bg: '#fdf1e4' }, sick: { icon: HeartPulse, fg: '#d64545', bg: '#fdecec' },
+    earned: { icon: Briefcase, fg: '#2563c9', bg: '#e8f1fd' }, comp_off: { icon: Star, fg: '#1f8f7a', bg: '#e6f6f3' },
+    permission: { icon: KeyRound, fg: '#6a48c9', bg: '#f1edfc' }, unpaid: { icon: ClipboardList, fg: '#6b6b7b', bg: '#f1f1f5' },
+  };
+  const look = (code) => TYPE_LOOK[code] || (/comp/i.test(code) ? TYPE_LOOK.comp_off : TYPE_LOOK.unpaid);
+  const balOf = (code) => {
+    const norm = (c) => (/comp/i.test(c) ? 'comp' : c);
+    const row = (Array.isArray(balances) ? balances : balances?.balances || []).find(b => norm(b.code) === norm(code));
+    if (!row) return null;
+    if (/permission/i.test(code)) return `${row.available ?? '—'}h this month`;
+    return row.available == null ? 'No limit' : `${row.available} left`;
+  };
+  const selType = types.find(t => t.code === type);
+  const single = days.length === 1;
+  const dur = durations[days[0]] || 'Full Day';
+  const setRange = (f, t) => { setFrom(f); setTo(t || f); };
+  const today = new Date();
+  const nextMon = (() => { const d = new Date(); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7)); return d; })();
+  const QUICK = [
+    ['Today', iso(today), iso(today)],
+    ['Tomorrow', iso(addDays(today, 1)), iso(addDays(today, 1))],
+    ['Next Monday', iso(nextMon), iso(nextMon)],
+  ];
+  const REASONS = ['Personal work', 'Not feeling well', 'Family function', 'Travel', 'Medical appointment'];
+  const reasonOk = reason.trim().length >= 3;
+  const teamOk = emailsValid(teamEmail);
+  const checks = [
+    ['Leave type', !!type],
+    ['Dates', days.length > 0 && (!isPermission || (!!startTime && !!endTime))],
+    ['Reason', reasonOk],
+    ['Team email', teamOk],
+  ];
+  const ready = checks.every(([, ok]) => ok);
+  const fmtDay = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  const amountText = isPermission
+    ? (startTime && endTime ? `${startTime} – ${endTime}` : 'Pick a time')
+    : `${totalDays} day${totalDays === 1 ? '' : 's'}`;
+  const after = available != null && !isPermission ? Math.round((available - totalDays) * 100) / 100 : null;
+  const over = after != null && after < 0;
+  const chip = (on) => `h-7 px-2.5 rounded-full text-[12px] font-medium border transition-all ${on ? 'bg-[#2a2260] border-[#2a2260] text-white' : 'bg-white border-[#e2e2ea] text-[#4a4a5a] hover:border-[#a9a5c4]'}`;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-[#0e0a26]/50 backdrop-blur-[3px]"
+      onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="w-full max-w-[860px] max-h-[94vh] flex rounded-3xl overflow-hidden shadow-[0_50px_100px_-30px_rgba(14,10,38,.45)] bg-white"
+        style={{ animation: 'hm-rise .35s cubic-bezier(.2,.8,.2,1) both' }}>
+
+        {/* ── Left: three short steps ── */}
+        <div className="flex-1 min-w-0 flex flex-col">
+          <div className="flex items-center justify-between px-6 pt-5 pb-1">
+            <div>
+              <h3 className="text-[17px] font-semibold text-[#17113d]">{existing ? 'Edit your leave' : mode === 'compoff' ? 'Take a comp-off' : mode === 'permission' ? 'Take permission' : 'Take time off'}</h3>
             </div>
-          )}
-          <select className={inputClass} value={type} onChange={e => setType(e.target.value)}
-            disabled={mode === 'compoff' || mode === 'permission' || !!existing}>
-            <option value="">Select</option>
-            {shownTypes.map(t => <option key={t.code} value={t.code}>{t.name}</option>)}
-          </select>
-          {type && isPermission && (
-            <p className="text-[14px] text-slate-600 mt-1.5">
-              Available Permission{' '}
-              <span className="text-brand-600 font-medium">
-                {permAvail === null ? '—' : `${permAvail.available} Hours`}
-              </span>
-            </p>
-          )}
-          {type && !isPermission && (
-            <p className="text-[14px] text-slate-600 mt-1.5">
-              Available Leave{' '}
-              <span className="text-brand-600 font-medium">
-                {available === null ? '—' : `${available} Day(s)`}
-              </span>
-            </p>
-          )}
-        </Field>
-
-        <Field label="Date" required>
-          <div className="grid grid-cols-2 gap-3">
-            <DateField value={from} onChange={setFrom} />
-            <DateField value={to} onChange={setTo} min={from} />
+            <button onClick={onClose} className="md:hidden w-8 h-8 rounded-lg flex items-center justify-center text-[#9a9aa8] hover:bg-[#f4f4f8]"><X size={17} /></button>
           </div>
-        </Field>
 
-        {isPermission && (
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="From" required><TimeInput value={startTime} onChange={setStartTime} /></Field>
-            <Field label="To" required><TimeInput value={endTime} onChange={setEndTime} assumePm /></Field>
-          </div>
-        )}
-
-        {isCompOff && (
-          <Field label="Compensated with" required>
-            {compDays === null ? (
-              <p className="text-[14px] text-slate-400">Loading…</p>
-            ) : compDays.length === 0 ? (
-              /* The reference's exact wording, because it is the right message:
-                 there is nothing to pick, and saying so beats an empty select. */
-              <p className="text-[14px] text-slate-600 border border-slate-200 rounded-lg px-3 py-2.5">
-                There are no valid compensatory work days to list here
-              </p>
-            ) : (
-              <select className={inputClass} value={compWith} onChange={e => setCompWith(e.target.value)}>
-                <option value="">Select</option>
-                {compDays.map(c => (
-                  <option key={c._id} value={c._id}>
-                    {fmt.date(c.workedDate)} · {(parseFloat(c.daysEarned) - parseFloat(c.daysUsed))} day(s) left
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-        )}
-
-        {!isPermission && (
-          <div className="border border-slate-200 rounded-xl overflow-hidden">
-            <table className="w-full text-[14px]">
-              <tbody>
-                {days.map(d => {
-                  const dt = new Date(d + 'T00:00:00');
+          <div className="flex-1 overflow-y-auto scrollbar-none px-6 py-3 space-y-4 req-body">
+            <Step n={1} title="What kind of leave?">
+              <div className="grid grid-cols-2 gap-2">
+                {shownTypes.map(t => {
+                  const L = look(t.code); const on = type === t.code; const Icon = L.icon;
                   return (
-                    <tr key={d} className="border-b border-slate-100 last:border-0">
-                      <td className="px-3 py-2 text-slate-800 whitespace-nowrap">
-                        {dt.toLocaleDateString('en-GB', { weekday: 'short' })} {fmt.date(d)}
-                      </td>
-                      <td className="px-3 py-2 w-[180px]">
-                        <select className={inputClass} value={durations[d] || 'Full Day'}
-                          disabled={days.length > 1}
-                          title={days.length > 1 ? 'Half days apply to a single-day request' : undefined}
-                          onChange={e => setDurations(x => ({ ...x, [d]: e.target.value }))}>
-                          {DURATIONS.map(o => <option key={o} value={o}>{o}</option>)}
-                        </select>
-                      </td>
-                      <td className="px-3 py-2 text-slate-400 w-[120px]">—</td>
-                    </tr>
+                    <button key={t.code} type="button" disabled={!!existing || mode === 'compoff' || mode === 'permission'} onClick={() => setType(t.code)}
+                      className={`flex items-center gap-2.5 text-left rounded-xl px-2.5 py-2 border-[1.5px] transition-all disabled:cursor-not-allowed ${on ? 'border-[#2a2260] bg-[#f7f6fd]' : 'border-[#ececf2] hover:border-[#cfcde0] disabled:opacity-50'}`}>
+                      <span className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: L.bg, color: L.fg }}><Icon size={15} /></span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[12.5px] font-semibold text-[#17113d] truncate">{t.name}</span>
+                        <span className="block text-[11px] text-[#8a8a98]">{balOf(t.code) || '—'}</span>
+                      </span>
+                      {on && <span className="w-[18px] h-[18px] rounded-full bg-[#2a2260] text-white flex items-center justify-center flex-shrink-0"><Check size={11} strokeWidth={3} /></span>}
+                    </button>
                   );
                 })}
-                <tr className="bg-slate-50">
-                  <td className="px-3 py-2.5 font-medium text-slate-700">Total</td>
-                  <td className="px-3 py-2.5 text-right font-medium text-slate-800" colSpan={2}>
-                    {totalDays} Day(s)
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+              </div>
+            </Step>
+
+            <Step n={2} title="When?">
+              {!isPermission && (
+                <div className="flex flex-wrap gap-1.5 mb-2.5">
+                  {QUICK.map(([l, f, t]) => <button key={l} type="button" onClick={() => setRange(f, t)} className={chip(from === f && to === t)}>{l}</button>)}
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-3">
+                <div><DateField value={from} onChange={setFrom} /></div>
+                {!isPermission
+                  ? <div><DateField value={to} onChange={setTo} min={from} /></div>
+                  : <div className="grid grid-cols-2 gap-2">
+                      <div><p className="text-[11.5px] text-[#8a8a98] mb-1">From</p><TimeInput value={startTime} onChange={setStartTime} /></div>
+                      <div><p className="text-[11.5px] text-[#8a8a98] mb-1">To</p><TimeInput value={endTime} onChange={setEndTime} assumePm /></div>
+                    </div>}
+              </div>
+              {!isPermission && single && (
+                <div className="inline-flex rounded-xl bg-[#f1f1f6] p-1 mt-2">
+                  {DURATIONS.map(o => (
+                    <button key={o} type="button" onClick={() => setDurations({ [days[0]]: o })}
+                      className={`h-7 px-3 rounded-lg text-[12px] font-medium transition-all ${dur === o ? 'bg-white text-[#17113d] shadow-sm' : 'text-[#6b6b7b]'}`}>
+                      {o === 'Full Day' ? 'Full day' : o === 'First Half' ? 'Morning off' : 'Afternoon off'}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {!isPermission && days.length > 1 && (
+                <p className="text-[12px] text-[#8a8a98] mt-2.5">{days.length} days · {fmtDay(days[0])} to {fmtDay(days[days.length - 1])}</p>
+              )}
+              {isCompOff && (
+                <div className="mt-3">
+                  <p className="text-[11.5px] text-[#8a8a98] mb-1">Compensated with</p>
+                  {compDays === null ? <p className="text-[12.5px] text-[#9a9aa8]">Loading…</p>
+                    : compDays.length === 0 ? <p className="text-[12.5px] text-[#a06a0a] bg-[#fdf4e3] rounded-xl px-3 py-2">There are no valid compensatory work days to use yet.</p>
+                    : <select className={inputClass} value={compWith} onChange={e => setCompWith(e.target.value)}>
+                        <option value="">Choose a worked day</option>
+                        {compDays.map(c => <option key={c._id} value={c._id}>{fmt.date(c.workedDate)} · {(parseFloat(c.daysEarned) - parseFloat(c.daysUsed))} day(s) left</option>)}
+                      </select>}
+                </div>
+              )}
+            </Step>
+
+            <Step n={3} title="Why are you taking it?" required done={reasonOk} hint={`${reason.trim().length}/500`}>
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {REASONS.map(r => <button key={r} type="button" onClick={() => setReason(r)} className={chip(reason === r)}>{r}</button>)}
+              </div>
+              <textarea className={`${inputClass} !h-[56px] resize-none ${tried && !reasonOk ? '!border-[#e48a8a] !bg-[#fff8f8]' : ''}`} value={reason} maxLength={500}
+                placeholder="Pick one above, or write a short note for your approver"
+                aria-invalid={tried && !reasonOk} aria-describedby="reason-err"
+                onChange={e => setReason(e.target.value)} />
+              {tried && !reasonOk && <p id="reason-err" className="mt-1.5 text-[11.5px] font-medium text-[#c43b3b] flex items-center gap-1"><AlertTriangle size={12} /> A reason helps your approver decide faster — at least 3 characters.</p>}
+            </Step>
+
+            <Step n={4} title="Who should know?" required done={teamOk}>
+              <div className="relative">
+                <Mail size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9a9aa8] pointer-events-none" />
+                <input className={`${inputClass} !pl-9 ${tried && !teamOk ? '!border-[#e48a8a] !bg-[#fff8f8]' : ''}`} type="text" inputMode="email" autoComplete="email"
+                  placeholder="team@altiusnxt.com — separate several with commas" value={teamEmail}
+                  aria-invalid={tried && !teamOk} aria-describedby="team-help"
+                  onChange={e => setTeamEmail(e.target.value)} />
+              </div>
+              <p id="team-help" className={`mt-1.5 text-[11.5px] flex items-center gap-1 ${tried && !teamOk ? 'font-medium text-[#c43b3b]' : 'text-[#8a8a98]'}`}>
+                {tried && !teamOk ? <><AlertTriangle size={12} /> Enter a valid email, e.g. content-team@altiusnxt.com</> : <><Users size={12} /> Copied on the notification so your team can plan around it. We'll remember it next time.</>}
+              </p>
+            </Step>
           </div>
-        )}
+          <div className="md:hidden flex justify-end gap-2 px-7 py-4 border-t border-[#efeff4]">
+            <button onClick={onClose} className="h-10 px-4 rounded-xl text-[13.5px] font-semibold text-[#4a4a5a]">Cancel</button>
+            <button onClick={submit} disabled={saving || !type} className="h-10 px-5 rounded-xl text-[13.5px] font-semibold text-white bg-[#2a2260] disabled:opacity-40">{saving ? 'Sending…' : 'Send request'}</button>
+          </div>
+        </div>
 
-        <Field label="Team Email ID"
-          hint="Copied on the notification, so your team knows you are away.">
-          <input className={inputClass} value={teamEmail} onChange={e => setTeamEmail(e.target.value)} />
-        </Field>
+        {/* ── Right: live summary + the one action ── */}
+        <aside className="hidden md:flex w-[280px] flex-shrink-0 flex-col p-6 bg-[#f7f7fb] border-l border-[#efeff4] text-[#17113d]">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-[.2em] text-[#9a9aa8]">Summary</span>
+            <button onClick={onClose} className="w-8 h-8 rounded-lg flex items-center justify-center text-[#9a9aa8] hover:bg-white hover:text-[#17113d]"><X size={17} /></button>
+          </div>
 
-        <Field label="Reason for leave">
-          <textarea className={`${inputClass} h-24 resize-none`} value={reason}
-            onChange={e => setReason(e.target.value)} />
-        </Field>
+          <div className="mt-5">
+            <p className="text-[12.5px] text-[#8a8a98]">You're taking</p>
+            <p className="text-[32px] font-semibold leading-tight tabular-nums text-[#17113d]">{amountText}</p>
+            <p className="text-[13px] text-[#4a4a5a] mt-1 flex items-center gap-1.5 flex-wrap"><CalendarDays size={14} />
+              {days.length ? (single ? fmtDay(days[0]) : `${fmtDay(days[0])} → ${fmtDay(days[days.length - 1])}`) : 'Pick dates'}
+              {!isPermission && single && dur !== 'Full Day' && <span className="text-[#9a9aa8]">· {dur === 'First Half' ? 'morning' : 'afternoon'}</span>}
+            </p>
+          </div>
 
-        {available !== null && totalDays > available && !isPermission && (
-          <p className="text-[13.5px] text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
-            This is {totalDays} day(s) against a balance of {available}. It may be refused or fall to
-            unpaid leave.
-          </p>
-        )}
+          <div className="mt-5 rounded-2xl bg-white border border-[#ececf2] p-4">
+            {selType ? (
+              <>
+                <p className="text-[13px] font-semibold">{selType.name}</p>
+                {available != null && !isPermission ? (
+                  <div className="flex items-center gap-3 mt-3">
+                    <div className="text-center"><p className="text-[20px] font-semibold tabular-nums">{available}</p><p className="text-[10.5px] text-[#9a9aa8]">now</p></div>
+                    <ArrowRight size={16} className="text-[#c4c4cf]" />
+                    <div className="text-center"><p className={`text-[20px] font-semibold tabular-nums ${over ? 'text-[#d97a1a]' : 'text-[#2f8f4e]'}`}>{after}</p><p className="text-[10.5px] text-[#9a9aa8]">after</p></div>
+                    <p className="text-[11.5px] text-[#9a9aa8] ml-auto text-right leading-snug">days<br />left</p>
+                  </div>
+                ) : isPermission ? (
+                  <p className="text-[12.5px] text-[#4a4a5a] mt-2 flex items-center gap-1.5"><Clock size={13} /> {permAvail ? `${permAvail.available}h left this month` : 'Checking your hours…'}</p>
+                ) : <p className="text-[12.5px] text-[#4a4a5a] mt-2">No fixed limit for this type.</p>}
+                {over && <p className="text-[11.5px] text-[#a06a0a] mt-3 flex items-start gap-1.5"><AlertTriangle size={13} className="mt-0.5 flex-shrink-0" /> More than your balance — it may be refused or become unpaid.</p>}
+              </>
+            ) : <p className="text-[12.5px] text-[#8a8a98]">Choose a leave type to see your balance.</p>}
+          </div>
+
+          <ul className="mt-4 space-y-1.5" aria-label="Before you send">
+            {checks.map(([label, ok]) => (
+              <li key={label} className={`flex items-center gap-2 text-[12.5px] transition-colors ${ok ? 'text-[#1f7a3e]' : 'text-[#9a9aa8]'}`}>
+                <span className={`w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 ${ok ? 'bg-[#2f8f4e] text-white' : 'border border-[#d6d5e2]'}`}>
+                  {ok ? <Check size={10} strokeWidth={3} /> : <Circle size={4} className="fill-[#d6d5e2] text-[#d6d5e2]" />}
+                </span>
+                {label}
+              </li>
+            ))}
+          </ul>
+
+          <p className="text-[11.5px] text-[#9a9aa8] mt-4 leading-relaxed">Goes to your reporting manager for approval. You'll get a notification when it's decided.</p>
+
+          <div className="mt-auto pt-6 space-y-2">
+            <button onClick={submit} disabled={saving || !type} aria-disabled={!ready}
+              title={ready ? undefined : `Still needed: ${checks.filter(([, ok]) => !ok).map(([l]) => l).join(', ')}`}
+              className={`${ready ? '' : 'opacity-60'} w-full h-11 rounded-xl text-[14px] font-semibold text-white bg-[#2a2260] hover:bg-[#1f184d] disabled:opacity-35 disabled:cursor-not-allowed transition-colors shadow-[0_12px_24px_-14px_rgba(42,34,96,.8)]`}>
+              {saving ? 'Sending…' : existing ? 'Save changes' : `Request ${isPermission ? 'permission' : amountText}`}
+            </button>
+            <button onClick={onClose} className="w-full h-10 rounded-xl text-[13px] font-medium text-[#6b6b7b] hover:bg-white">Cancel</button>
+          </div>
+        </aside>
       </div>
-    </RequestShell>
+    </div>,
+    document.body
   );
 }

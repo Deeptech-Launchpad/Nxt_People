@@ -59,7 +59,7 @@ router.get('/', async (req, res) => {
     const r = await pool.query(
       `SELECT i.id, i.current_gross AS "currentGross", i.proposed_gross AS "proposedGross",
               i.effective_date AS "effectiveDate", i.status, i.arrears_json AS "arrearsJson",
-              i.arrears_paid AS "arrearsPaid", i.rejection_reason AS "rejectionReason",
+              i.arrears_paid AS "arrearsPaid", i.rejection_reason AS "rejectionReason", i.letter_id AS "letterId",
               i.decided_at AS "decidedAt", i.created_at AS "createdAt",
               json_build_object('_id', e.id, 'firstName', e.first_name, 'lastName', e.last_name, 'department', e.department) as employee,
               json_build_object('_id', pb.id, 'firstName', pb.first_name, 'lastName', pb.last_name) as "proposedBy"
@@ -99,6 +99,24 @@ router.get('/employee/:employeeId', async (req, res) => {
   } catch (err) { serverError(res, err); }
 });
 
+/** Create one pending proposal. Shared with increment planning, which submits a whole plan at once. */
+async function proposeIncrement(db, { employeeId, proposedGross, effectiveDate, proposedBy, planId = null }) {
+  const effDate = new Date(`${effectiveDate}T00:00:00`);
+  const structure = await resolveSalaryStructure(db, employeeId, effDate);
+  if (!structure) {
+    const e = new Error('This employee has no salary structure yet — set one up before proposing an increment.');
+    e.status = 400; throw e;
+  }
+  const currentGross = grossOf(structure);
+  const arrears = await computeArrears(db, employeeId, effDate, currentGross, Number(proposedGross));
+  const r = await db.query(
+    `INSERT INTO payroll_increments (employee_id, current_gross, proposed_gross, effective_date, proposed_by, arrears_json, plan_id)
+     VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7) RETURNING id`,
+    [employeeId, currentGross, num(proposedGross), effectiveDate, proposedBy, arrears ? JSON.stringify(arrears) : null, planId]
+  );
+  return { id: r.rows[0].id, arrears, currentGross };
+}
+
 router.post('/', audit('PROPOSE', 'increment'), async (req, res) => {
   try {
     const { employeeId, proposedGross, effectiveDate } = req.body;
@@ -107,31 +125,85 @@ router.post('/', audit('PROPOSE', 'increment'), async (req, res) => {
     }
     const emp = await pool.query(`SELECT id FROM employees WHERE id = $1 AND status = 'active'`, [employeeId]);
     if (emp.rows.length === 0) return res.status(404).json({ success: false, message: 'Active employee not found' });
-
-    const effDate = new Date(`${effectiveDate}T00:00:00`);
-    const structure = await resolveSalaryStructure(pool, employeeId, effDate);
-    if (!structure) {
-      return res.status(400).json({ success: false, message: 'This employee has no salary structure yet — set one up before proposing an increment.' });
-    }
-    const currentGross = grossOf(structure);
-    const arrears = await computeArrears(pool, employeeId, effDate, currentGross, Number(proposedGross));
-
-    const r = await pool.query(
-      `INSERT INTO payroll_increments (employee_id, current_gross, proposed_gross, effective_date, proposed_by, arrears_json)
-       VALUES ($1,$2,$3,$4,$5,$6::jsonb) RETURNING id`,
-      [employeeId, currentGross, num(proposedGross), effectiveDate, req.user._id, arrears ? JSON.stringify(arrears) : null]
-    );
-    res.status(201).json({ success: true, id: r.rows[0].id, arrears });
+    const out = await proposeIncrement(pool, { employeeId, proposedGross, effectiveDate, proposedBy: req.user._id });
+    res.status(201).json({ success: true, id: out.id, arrears: out.arrears });
   } catch (err) {
     if (err.code === '23505') {
       return res.status(400).json({ success: false, message: 'This employee already has a pending increment proposal.' });
     }
+    if (err.status === 400) return res.status(400).json({ success: false, message: err.message });
     serverError(res, err);
   }
 });
 
+/* ── Revision letter ─────────────────────────────────────────────────────
+ * When an increment is approved, the salary revision letter is issued to the
+ * employee (and sent for e-signature if the template asks for one). It runs
+ * after the approval has committed, so a letter problem never undoes a raise;
+ * the problem is returned and the letter can be issued again from the list. */
+async function issueRevisionLetter(incrementId, issuedBy, { force = false } = {}) {
+  const { issueLetter } = require('../utils/letters');
+  const s = (await pool.query(`SELECT auto_increment_letter AS auto, increment_template_id AS tpl FROM letter_settings WHERE id = 1`)).rows[0];
+  if (!force && s && s.auto === false) return { skipped: 'Automatic revision letters are switched off.' };
+  const inc = (await pool.query(
+    `SELECT id, employee_id, current_gross, proposed_gross, effective_date::text AS eff, letter_id, status FROM payroll_increments WHERE id = $1`, [incrementId])).rows[0];
+  if (!inc || inc.status !== 'approved') return { error: 'The increment is not approved.' };
+  if (inc.letter_id) return { skipped: 'A revision letter was already issued.', letterId: inc.letter_id };
+  const tpl = (await pool.query(
+    `SELECT * FROM letter_templates WHERE is_active AND category = 'increment' AND ($1::uuid IS NULL OR id = $1) ORDER BY (id = $1) DESC NULLS LAST, created_at LIMIT 1`, [s?.tpl || null])).rows[0];
+  if (!tpl) return { error: 'No active salary revision letter template — add one under HR Letters → Templates.' };
+  const oldG = Number(inc.current_gross), newG = Number(inc.proposed_gross);
+  const extra = {
+    incrementId: inc.id,
+    newCtc: round2(newG * 12), oldCtc: round2(oldG * 12),
+    newMonthlyGross: round2(newG),
+    effectiveDate: inc.eff,
+    incrementPercent: oldG > 0 ? `${round2(((newG - oldG) / oldG) * 100)}%` : '',
+  };
+  try {
+    const letter = await issueLetter({ template: tpl, employeeId: inc.employee_id, extra, issuedBy, auto: true });
+    await pool.query(`UPDATE payroll_increments SET letter_id = $1 WHERE id = $2 AND letter_id IS NULL`, [letter.id, inc.id]);
+    return { letterId: letter.id, refNo: letter.ref_no, status: letter.status };
+  } catch (err) {
+    return { error: err.message || 'Could not issue the letter.' };
+  }
+}
+
+router.get('/letter-settings', async (req, res) => {
+  try {
+    const s = (await pool.query(`SELECT auto_increment_letter AS auto, increment_template_id AS "templateId" FROM letter_settings WHERE id = 1`)).rows[0];
+    const templates = (await pool.query(`SELECT id, name FROM letter_templates WHERE is_active AND category = 'increment' ORDER BY name`)).rows;
+    res.json({ success: true, data: { auto: s ? s.auto !== false : true, templateId: s?.templateId || null, templates } });
+  } catch (err) { serverError(res, err); }
+});
+
+router.put('/letter-settings', audit('UPDATE', 'letter_settings'), async (req, res) => {
+  try {
+    const auto = req.body.auto !== false;
+    const templateId = req.body.templateId || null;
+    if (templateId && !(await pool.query(`SELECT 1 FROM letter_templates WHERE id = $1 AND is_active AND category = 'increment'`, [templateId])).rows[0]) {
+      return res.status(400).json({ success: false, message: 'Choose an active salary revision template.' });
+    }
+    await pool.query(
+      `INSERT INTO letter_settings (id, auto_increment_letter, increment_template_id, updated_by, updated_at) VALUES (1,$1,$2,$3,NOW())
+       ON CONFLICT (id) DO UPDATE SET auto_increment_letter = $1, increment_template_id = $2, updated_by = $3, updated_at = NOW()`,
+      [auto, templateId, req.user._id]);
+    res.json({ success: true });
+  } catch (err) { serverError(res, err); }
+});
+
+/** Issue (or re-issue after a failure) the revision letter for an approved increment. */
+router.post('/:id/letter', audit('ISSUE_LETTER', 'increment'), async (req, res) => {
+  try {
+    const out = await issueRevisionLetter(req.params.id, req.user._id, { force: true });
+    if (out.error) return res.status(400).json({ success: false, message: out.error });
+    res.json({ success: true, data: out, message: out.skipped || 'Revision letter issued' });
+  } catch (err) { serverError(res, err); }
+});
+
 router.put('/:id/approve', audit('APPROVE', 'increment'), async (req, res) => {
   const client = await pool.connect();
+  let released = false;
   try {
     const existing = await client.query(`SELECT * FROM payroll_increments WHERE id = $1`, [req.params.id]);
     if (existing.rows.length === 0) return res.status(404).json({ success: false, message: 'Increment not found' });
@@ -190,11 +262,13 @@ router.put('/:id/approve', audit('APPROVE', 'increment'), async (req, res) => {
     await client.query(`UPDATE payroll_increments SET arrears_json = $1::jsonb WHERE id = $2`, [arrears ? JSON.stringify(arrears) : null, claimed.id]);
 
     await client.query('COMMIT');
-    res.json({ success: true, arrears });
+    client.release(); released = true;
+    const letter = await issueRevisionLetter(claimed.id, req.user._id).catch(err => ({ error: err.message }));
+    res.json({ success: true, arrears, letter });
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    if (!released) await client.query('ROLLBACK').catch(() => {});
     serverError(res, err);
-  } finally { client.release(); }
+  } finally { if (!released) client.release(); }
 });
 
 router.put('/:id/reject', audit('REJECT', 'increment'), async (req, res) => {
@@ -215,3 +289,5 @@ router.put('/:id/reject', audit('REJECT', 'increment'), async (req, res) => {
 });
 
 module.exports = router;
+module.exports.proposeIncrement = proposeIncrement;
+module.exports.grossOf = grossOf;

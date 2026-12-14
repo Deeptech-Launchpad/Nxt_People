@@ -6,6 +6,7 @@ import { Spinner } from '../configKit';
 import UserPicker, { Avatar } from './UserPicker';
 import useSortable from '../../../components/table/useSortable';
 import SortableTh from '../../../components/table/SortableTh';
+import { askConfirm } from '../../../utils/confirm';
 
 // Administrator — per user, per service, a level for Settings and one for
 // Data. They are separate questions in the reference and they are separate
@@ -92,8 +93,8 @@ export default function Administrators() {
       .finally(() => setBusy(false));
   };
 
-  const remove = row => {
-    if (!window.confirm(`Remove ${row.name} as an administrator?`)) return;
+  const remove = async row => {
+    if (!await askConfirm(`Remove ${row.name} as an administrator?`)) return;
     api.delete(`/access/administrators/${row.employeeId}`)
       .then(() => { toast.success('Administrator removed'); load(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not remove'));

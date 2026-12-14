@@ -4,6 +4,7 @@ import { SlidersHorizontal, X, CalendarRange, Users, Gift, CalendarCheck, Copy, 
 import api from '../../utils/api';
 import useSortable from '../../components/table/useSortable';
 import SortableTh from '../../components/table/SortableTh';
+import { askConfirm } from '../../utils/confirm';
 
 const PAY_TYPES = [['paid', 'Paid'], ['unpaid', 'Unpaid'], ['comp_off', 'Compensatory Off']];
 const UNITS = [['days', 'Days'], ['hours', 'Hours']];
@@ -109,7 +110,7 @@ const emptyFilters = () => ({ status: 'active', unit: '', payType: '', policyTyp
 function AddPolicyDialog({ onClose, onCreated }) {
   const [kind, setKind] = useState('fixed');
   const [step, setStep] = useState(1);
-  const [form, setForm] = useState({ name: '', code: '', unit: 'days', payType: 'paid', accrualMode: 'annual', accrualAmount: 12, color: '#1a73e8' });
+  const [form, setForm] = useState({ name: '', code: '', unit: 'days', payType: 'paid', accrualMode: 'annual', accrualAmount: 12, color: '#2a2260' });
   const [saving, setSaving] = useState(false);
   const set = c => setForm(f => ({ ...f, ...c }));
   const ready = POLICY_KINDS.find(k => k.key === kind)?.ready;
@@ -298,6 +299,7 @@ export default function LeavePolicy() {
       unit: { get: r => labelOf(UNITS, r.unit), type: 'text' },
       accrual: { get: r => `${labelOf(ACCRUAL_MODES, r.accrualMode)} ${['annual', 'monthly'].includes(r.accrualMode) ? r.accrualAmount ?? '' : ''}`.trim(), type: 'text' },
       carryForward: { get: r => (r.carryForward ? r.maxDaysPerYear ?? Number.MAX_SAFE_INTEGER : -1), type: 'number' },
+      eligibleAfterDays: { get: r => r.eligibleAfterDays ?? -1, type: 'number' },
     },
   });
   const enabled = sort.sorted.filter(r => r.isActive);
@@ -313,8 +315,8 @@ export default function LeavePolicy() {
 
   // The confirm names the policy rather than saying "this policy" — the rows
   // look alike enough that Casual Leave and Casual Leave2025 are easy to mix up.
-  const remove = row => {
-    if (!window.confirm(`Delete the ${row.name} leave policy? This cannot be undone.`)) return;
+  const remove = async row => {
+    if (!await askConfirm(`Delete the ${row.name} leave policy? This cannot be undone.`)) return;
     api.delete(`/leave-types/policies/${row._id}`)
       .then(r => { toast.success(r.data.message || 'Deleted'); load(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not delete that policy'));
@@ -412,6 +414,22 @@ export default function LeavePolicy() {
           ) : <span className="text-[12px] text-slate-400">lapses yearly</span>}
         </span>
       </td>
+      <td className="px-5 py-3.5">
+        <span className="flex items-center gap-1.5">
+          <input
+            type="number" min="0" max="3650" step="1" defaultValue={row.eligibleAfterDays ?? ''}
+            placeholder="none"
+            aria-label={`${row.name} waiting period in days`}
+            title="Days of service before this leave opens. Leave blank for no waiting period."
+            onBlur={e => {
+              const v = e.target.value === '' ? null : Math.round(Number(e.target.value));
+              if (v !== (row.eligibleAfterDays ?? null)) patch(row, { eligibleAfterDays: v });
+            }}
+            className="w-16 text-[12.5px] rounded border border-slate-200 px-2 py-1 text-right"
+          />
+          <span className="text-[12px] text-slate-400">days</span>
+        </span>
+      </td>
       <td className="px-5 py-3.5 text-center">
         <button
           onClick={() => patch(row, { isActive: !row.isActive })}
@@ -435,7 +453,7 @@ export default function LeavePolicy() {
 
   const Table = ({ items }) => (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[860px]">
+      <table className="w-full min-w-[980px]">
         <thead className="bg-slate-50 text-[13px] font-semibold text-slate-600">
           <tr>
             <SortableTh sort={sort} k="name" className="text-left px-5 py-3">Leave policy</SortableTh>
@@ -444,6 +462,7 @@ export default function LeavePolicy() {
             <SortableTh sort={sort} k="unit" className="text-left px-5 py-3">Unit</SortableTh>
             <SortableTh sort={sort} k="accrual" className="text-left px-5 py-3">Accrual</SortableTh>
             <SortableTh sort={sort} k="carryForward" className="text-left px-5 py-3">Carry forward</SortableTh>
+            <SortableTh sort={sort} k="eligibleAfterDays" className="text-left px-5 py-3">Opens after</SortableTh>
             <th className="text-center px-5 py-3 w-[90px]">Status</th>
             <th className="w-[80px]" />
           </tr>

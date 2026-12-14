@@ -6,6 +6,7 @@ import { Spinner } from '../configKit';
 import useSortable from '../../../components/table/useSortable';
 import SortableTh from '../../../components/table/SortableTh';
 import TimeInput from '../../../components/TimeInput';
+import { askConfirm } from '../../../utils/confirm';
 
 // Shift Rotation — "to automatically change the assigned shift for employees
 // based on the specified frequency", in the reference's words.
@@ -299,8 +300,8 @@ export default function ShiftRotation() {
 
   if (rotations === null) return <Spinner />;
 
-  const remove = r => {
-    if (!window.confirm(`Delete ${r.name}?`)) return;
+  const remove = async r => {
+    if (!await askConfirm(`Delete ${r.name}?`)) return;
     api.delete(`/shift-rotation/${r.id}`)
       .then(() => { toast.success('Rotation deleted'); load(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not delete'));
@@ -310,8 +311,8 @@ export default function ShiftRotation() {
     .then(() => load())
     .catch(err => toast.error(err.response?.data?.message || 'Could not change the status'));
 
-  const runNow = r => {
-    if (!window.confirm(`Run ${r.name} now? This reassigns shifts immediately.`)) return;
+  const runNow = async r => {
+    if (!await askConfirm(`Run ${r.name} now? This reassigns shifts immediately.`)) return;
     api.post(`/shift-rotation/${r.id}/run`, {})
       .then(res => { toast.success(`${res.data.data.moved} employee(s) moved`); load(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not run'));

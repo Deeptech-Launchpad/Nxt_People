@@ -5,6 +5,7 @@ import api from '../../../utils/api';
 import useEmployeeList, { labelOf } from './useEmployeeList';
 import useSortable from '../../../components/table/useSortable';
 import SortableTh from '../../../components/table/SortableTh';
+import { askConfirm } from '../../../utils/confirm';
 
 /* ── Customize Policy ───────────────────────────────────────────────────────
  *  Zoho's screen is PER EMPLOYEE: pick a person, see their leave policies with
@@ -62,7 +63,7 @@ export default function OpsCustomizePolicy() {
   });
 
   const rerun = async (row) => {
-    if (!window.confirm(
+    if (!await askConfirm(
       `Rerun ${row.name} for this employee?\n\n` +
       `The stored balance of ${row.stored} will be removed and the balance will follow the policy again — ` +
       `${row.computed} by this calculation.`)) return;

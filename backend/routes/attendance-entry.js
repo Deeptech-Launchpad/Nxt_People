@@ -23,6 +23,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
+const { blockIfLocked, monthsBetween } = require('../utils/attendanceLock');
 const { protect, authorize } = require('../middleware/auth');
 const { isFullAccess } = require('../utils/roles');
 const { logAudit } = require('../utils/audit');
@@ -104,6 +105,8 @@ router.put('/:employeeId/:date', authorize('admin', 'director', 'hr_admin', 'man
       if (date > today) {
         return res.status(400).json({ success: false, message: 'Cannot record attendance for a future date' });
       }
+
+      if (await blockIfLocked(res, date)) return;
 
       const cfg = await attendanceConfig.section('checkin');
       if (cfg.allowEditReporteeEntries !== true) {

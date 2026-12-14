@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import api from '../../../utils/api';
+import SelfieKioskSettings from './SelfieKioskSettings';
 
 // Methods — the ways of recording attendance that can be switched off for the
 // whole organization. Switching one off is not cosmetic: the routes refuse the
 // write too, so a tab left open on a request form cannot still file one.
 //
-// The reference lists four more — Break, Kiosk, Office In / Remote In and
+// The reference lists more — Break, Office In / Remote In and
 // Location Tracking. None of them exists here, and a switch for a feature that
 // does not exist is worse than no switch at all, so they are absent rather
 // than present-and-inert.
@@ -91,6 +92,7 @@ export default function AttendanceMethods() {
           </div>
         )}
       </div>
+      <SelfieKioskSettings />
     </div>
   );
 }

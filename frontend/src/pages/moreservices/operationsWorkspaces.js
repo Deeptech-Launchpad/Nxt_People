@@ -40,6 +40,9 @@ export const APPROVALS_TABS = [
   { id: 'wfh', label: 'WFH Requests' },
   { id: 'compoff', label: 'Comp-Off' },
   { id: 'onduty', label: 'On Duty' },
+  { id: 'timesheets', label: 'Timesheets' },
+  { id: 'expenses', label: 'Expenses' },
+  { id: 'profileChanges', label: 'Profile Changes' },
 ];
 
 export const LEAVE_TRACKER_TABS = [

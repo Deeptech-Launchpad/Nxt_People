@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 400" preserveAspectRatio="xMidYMid slice" role="img" aria-label="AltiusNxt brand triangles floating and glowing on navy">
+<defs>
+<linearGradient id="shade" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#07051c" stop-opacity=".62"/><stop offset=".45" stop-color="#07051c" stop-opacity=".18"/><stop offset="1" stop-color="#07051c" stop-opacity="0"/></linearGradient>
+<filter id="g" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="30"/></filter>
+</defs>
+<style>.t1{animation:f1 16s ease-in-out infinite alternate}.t2{animation:f2 21s ease-in-out infinite alternate}.t3{animation:f3 25s ease-in-out infinite alternate}.o1{animation:f2 12s ease-in-out infinite alternate}@keyframes f1{to{transform:translate(-50px,26px) rotate(4deg)}}@keyframes f2{to{transform:translate(40px,-22px) rotate(-5deg)}}@keyframes f3{to{transform:translate(-30px,-30px) rotate(3deg)}}g{transform-box:fill-box;transform-origin:center}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}</style>
+<rect width="1600" height="400" fill="#120d31"/>
+<g filter="url(#g)"><g class="t1"><path d="M1080 40 L1420 -20 L1330 300 Z" fill="#b0c838" opacity=".55"/></g><g class="t2"><path d="M1250 20 L1600 -40 L1480 380 Z" fill="#30c0e8" opacity=".5"/></g><g class="t3"><path d="M1140 170 L1460 110 L1370 420 Z" fill="#c83838" opacity=".35"/></g></g>
+<g class="t1"><path d="M1150 70 L1400 25 L1335 260 Z" fill="none" stroke="#b0c838" stroke-opacity=".6" stroke-width="1.6"/></g>
+<g class="t2"><path d="M1280 45 L1560 0 L1465 330 Z" fill="none" stroke="#30c0e8" stroke-opacity=".55" stroke-width="1.6"/></g>
+<g class="t3"><path d="M1180 210 L1420 170 L1360 350 Z" fill="none" stroke="#e86a6a" stroke-opacity=".45" stroke-width="1.4"/></g>
+<g class="o1"><circle cx="980" cy="300" r="90" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="1.4"/><circle cx="980" cy="300" r="56" fill="none" stroke="#fff" stroke-opacity=".06" stroke-width="1.2"/></g>
+<rect width="1600" height="400" fill="url(#shade)"/>
+</svg>

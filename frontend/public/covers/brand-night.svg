@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 400" preserveAspectRatio="xMidYMid slice" role="img" aria-label="AltiusNxt brand triangles glowing on navy with a quote">
+<defs><filter id="g"><feGaussianBlur stdDeviation="30"/></filter></defs>
+<rect width="1600" height="400" fill="#120d31"/>
+<path d="M1080 40 L1420 -20 L1330 300 Z" fill="#b0c838" opacity=".55" filter="url(#g)"/>
+<path d="M1250 20 L1600 -40 L1480 380 Z" fill="#30c0e8" opacity=".5" filter="url(#g)"/>
+<path d="M1140 170 L1460 110 L1370 420 Z" fill="#c83838" opacity=".35" filter="url(#g)"/>
+<path d="M1150 70 L1400 25 L1335 260 Z" fill="none" stroke="#b0c838" stroke-opacity=".5" stroke-width="1.5"/>
+<path d="M1280 45 L1560 0 L1465 330 Z" fill="none" stroke="#30c0e8" stroke-opacity=".45" stroke-width="1.5"/>
+<text x="860" y="205" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="30" fill="#ffffff" opacity=".92" letter-spacing=".3">&#8220;Small steps today, a stronger tomorrow.&#8221;</text><text x="860" y="240" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="13" letter-spacing="3" fill="#ffffff" opacity=".6">ALTIUSNXT</text><rect x="830" y="255" width="60" height="2" rx="1" fill="#ffffff" opacity=".35"/></svg>

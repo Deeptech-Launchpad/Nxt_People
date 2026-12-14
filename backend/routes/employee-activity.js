@@ -56,6 +56,9 @@ const NOTABLE = {
   reportingManager: 'Reporting manager', reportingManagerId: 'Reporting manager',
   employmentType: 'Employment type', exitDate: 'Date of exit',
   shiftId: 'Shift', isRemote: 'Remote working',
+  work_location: 'Location', reporting_manager_id: 'Reporting manager',
+  approving_authority_id: 'Approving authority', employment_type: 'Employment type',
+  exit_date: 'Date of exit', shift_id: 'Shift', is_remote: 'Remote working',
 };
 
 router.get('/:employeeId', async (req, res) => {
@@ -83,9 +86,10 @@ router.get('/:employeeId', async (req, res) => {
       at: emp.joined || emp.created, kind: 'joined', icon: 'user',
       title: 'Joined the company',
       detail: emp.employeeCode ? `Employee ID ${emp.employeeCode}` : null,
+      career: true,
     });
     if (emp.exitDate) {
-      push({ at: emp.exitDate, kind: 'exit', icon: 'exit', title: 'Last working day' });
+      push({ at: emp.exitDate, kind: 'exit', icon: 'exit', title: 'Last working day', career: true });
     }
 
     /* ── documents ────────────────────────────────────────────────────── */
@@ -158,36 +162,71 @@ router.get('/:employeeId', async (req, res) => {
       /* A change set names the fields it touched. The notable ones get their
        * own line with the before and after; the rest collapse into one entry,
        * because "profile updated" twelve times tells nobody anything. */
-      const fields = Object.keys(c).filter(k => k !== 'summary');
-      const notable = fields.filter(f => NOTABLE[f]);
+      /* Employee edits are stored as { fields: [{ field, from, to }] }.
+       * Older audit producers used object keys, so both shapes remain
+       * readable. Without this normalization every real employee edit was
+       * reduced to the generic summary and career changes disappeared. */
+      const fieldRows = Array.isArray(c.fields)
+        ? c.fields.filter(f => f && typeof f === 'object')
+        : Object.keys(c).filter(k => !['summary', 'fields'].includes(k))
+          .map(field => ({ field, ...(c[field] && typeof c[field] === 'object' ? c[field] : {}) }));
+      const notable = fieldRows.filter(f => NOTABLE[f.field]);
 
       if (notable.length) {
-        notable.forEach(f => push({
-          at: r.at, kind: 'change', icon: 'edit',
-          title: `${NOTABLE[f]} changed`,
-          detail: c[f] && typeof c[f] === 'object'
-            ? `${c[f].from ?? '—'} → ${c[f].to ?? '—'}`
-            : null,
-          actor: who(r),
-        }));
+        notable.forEach(f => {
+          const confirmed = f.field === 'status'
+            && /^(active|confirmed)$/i.test(String(f.to || ''))
+            && /probation/i.test(String(f.from || ''));
+          push({
+            at: r.at, kind: 'change', icon: 'edit',
+            title: confirmed ? 'Employment confirmed' : `${NOTABLE[f.field]} changed`,
+            detail: f.from !== undefined || f.to !== undefined
+              ? `${f.from ?? 'Not set'} → ${f.to ?? 'Not set'}`
+              : null,
+            actor: who(r),
+            career: true,
+          });
+        });
       } else if (c.summary) {
         push({
           at: r.at, kind: r.resource === 'Employee document' ? 'document' : 'change',
           icon: r.resource === 'Employee document' ? 'file' : 'edit',
           title: c.summary, actor: who(r),
         });
-      } else if (fields.length) {
+      } else if (fieldRows.length) {
         push({
           at: r.at, kind: 'change', icon: 'edit',
           title: `Profile updated`,
-          detail: `${fields.length} field${fields.length === 1 ? '' : 's'} changed`,
+          detail: `${fieldRows.length} field${fieldRows.length === 1 ? '' : 's'} changed`,
           actor: who(r),
         });
       }
     });
 
+    /* ── transfers and earlier stints (rehire) ────────────────────────── */
+    const LABELS = { companyId: 'Company', businessUnitId: 'Business unit', divisionId: 'Division', departmentId: 'Department',
+      workLocationId: 'Work location', designationId: 'Designation', reportingManagerId: 'Reporting manager' };
+    const transfers = await pool.query(
+      `SELECT effective_date AS at, from_values, to_values, reason, status FROM employee_transfers
+        WHERE employee_id = $1 AND status <> 'cancelled' ORDER BY effective_date DESC LIMIT 40`, [id]).catch(() => ({ rows: [] }));
+    transfers.rows.forEach(r => push({
+      at: r.at, kind: 'change', icon: 'edit',
+      title: r.reason === 'Rehire' ? 'New role on rehire' : (r.status === 'scheduled' ? 'Transfer scheduled' : 'Transferred'),
+      detail: Object.entries(r.to_values || {}).map(([k, v]) => `${LABELS[k] || k}: ${r.from_values?.[k]?.name || 'Not set'} → ${v?.name || 'Not set'}`).join(' · ')
+        + (r.reason && r.reason !== 'Rehire' ? ` (${r.reason})` : ''),
+      career: true,
+    }));
+    const tenures = await pool.query(
+      `SELECT employee_code, joined_on, exited_on, exit_status, designation, rehired_on FROM employee_tenures WHERE employee_id = $1`, [id]).catch(() => ({ rows: [] }));
+    tenures.rows.forEach(r => {
+      push({ at: r.joined_on, kind: 'joined', icon: 'user', title: 'Joined (earlier stint)', detail: [r.employee_code, r.designation].filter(Boolean).join(' · '), career: true });
+      push({ at: r.exited_on, kind: 'exit', icon: 'exit', title: `Left (${r.exit_status || 'exited'})`, career: true });
+      push({ at: r.rehired_on, kind: 'change', icon: 'user', title: 'Rehired', detail: 'Earlier service kept in history', career: true });
+    });
+
     /* ── pay, for full access only ────────────────────────────────────── */
-    if (full) {
+    const self = String(req.user._id) === String(id);
+    if (full || self) {
       const pay = await pool.query(
         `SELECT effective_from AS at, ctc_annual AS ctc, created_at AS "createdAt"
            FROM salary_structures WHERE employee_id = $1 ORDER BY effective_from DESC LIMIT 20`, [id]);
@@ -196,6 +235,7 @@ router.get('/:employeeId', async (req, res) => {
         title: 'Salary structure recorded',
         detail: r.ctc ? `CTC ${Number(r.ctc).toLocaleString('en-IN')}` : null,
         restricted: true,
+        career: true,
       }));
     }
 

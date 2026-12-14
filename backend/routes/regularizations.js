@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { body, validationResult } = require('express-validator');
 const pool = require('../db');
+const { blockIfLocked, monthsBetween } = require('../utils/attendanceLock');
 const { fire } = require('../utils/workflowEngine');
 const { protect, authorize } = require('../middleware/auth');
 const { deadlineFor, isClosed: deadlinePassed } = require('../utils/regularizationWindow');
@@ -202,6 +203,7 @@ router.post('/', requireRegularizationEnabled, uploadAttachment, [
     // Date strings throughout. new Date('YYYY-MM-DD') is UTC midnight while the
     // working day is local, which east of Greenwich makes today look future.
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    if (await blockIfLocked(res, String(date).slice(0, 10))) { if (req.file) fs.unlink(req.file.path, () => {}); return; }
     if (!restrictions.allowFutureDates && date > today) {
       return res.status(400).json({ success: false, message: 'Cannot regularize a future date' });
     }
@@ -436,6 +438,7 @@ router.put('/:id/action', authorize('admin', 'director', 'hr_admin', 'manager', 
 
     const dateLabel = new Date(reg.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 
+    if (action === 'approved' && await blockIfLocked(res, reg.date, client)) { await client.query('ROLLBACK'); return; }
     if (action === 'approved') {
       const result = await applyApproval(client, 'regularization', reg.id, req.user);
       if (!result.ok) { await client.query('ROLLBACK'); return res.status(403).json({ success: false, message: result.message }); }

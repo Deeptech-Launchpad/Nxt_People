@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import useSortable from '../../components/table/useSortable';
 import SortableTh from '../../components/table/SortableTh';
 import { useFormat, formatTime } from '../../utils/datetime';
+import { askConfirm } from '../../utils/confirm';
 
 /* ── Operations → Conference ──────────────────────────────────────────────
  *  Book a conference hall (Floor 1 / Floor 2) for a date + time window.
@@ -349,7 +350,7 @@ export default function Conference() {
   });
 
   const cancelBooking = async (id) => {
-    if (!confirm('Cancel this meeting? The slot will be freed and the record will remain in history.')) return;
+    if (!await askConfirm('Cancel this meeting? The slot will be freed and the record will remain in history.')) return;
     try {
       await api.delete(`/conference/${id}`);
       toast.success('Meeting cancelled');

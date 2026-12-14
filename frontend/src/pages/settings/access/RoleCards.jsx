@@ -6,6 +6,7 @@ import { Spinner } from '../configKit';
 import UserPicker, { Avatar } from './UserPicker';
 import useSortable from '../../../components/table/useSortable';
 import SortableTh from '../../../components/table/SortableTh';
+import { askConfirm } from '../../../utils/confirm';
 
 // General Role and Specific Role are the same screen with a different `kind`,
 // so they share this one rather than diverging.
@@ -245,8 +246,8 @@ export default function RoleCards({ kind }) {
     return t ? roles.filter(r => r.name.toLowerCase().includes(t)) : roles;
   }, [roles, term]);
 
-  const remove = role => {
-    if (!window.confirm(`Delete ${role.name}?`)) return;
+  const remove = async role => {
+    if (!await askConfirm(`Delete ${role.name}?`)) return;
     api.delete(`/access/roles/${role.id}`)
       .then(() => { toast.success('Role deleted'); load(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not delete'));

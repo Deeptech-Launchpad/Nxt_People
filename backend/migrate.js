@@ -38,6 +38,7 @@ const ORDER = [
   'migrate_onboarding.js',               // employee_education, onboarding_tokens
   'migrate_reset_password.js',           // reset_password_token / expires columns
   'migrate_docs.js',                     // employee_documents (covered by later migrations too)
+  'migrate_employee_documents_schema.js', // metadata only; never moves files
   'migrate_announcements_schema.js',     // legacy ↔ modern column name reconciliation
   'migrate_all.js',                      // catch-all idempotent additions
   'migrate_fixes.js',                    // most recent additions (api_key_hash, announcement_reads, weekend_rules)
@@ -72,6 +73,9 @@ const ORDER = [
   'migrate_user_accounts.js',            // employees.company_id + is_user
   'migrate_user_page.js',
   'migrate_privacy_prefs.js',
+  'migrate_employee_information.js',   // employee admin schema + employees.updated_by
+  'migrate_employee_info_settings.js', // statuses, field/import permissions, custom actions
+  'migrate_employee_records_extra.js',  // experience, dependents, health data, record-change approvals
 
   // Access control: roles, role_permissions, role_functions, administrators
   'migrate_rbac_roles.js',
@@ -101,6 +105,8 @@ const ORDER = [
   'migrate_expected_hours.js',
   'migrate_session_start.js',
   'migrate_cover_image.js',
+  'migrate_ux_insights.js',
+  'migrate_chat_attachments.js',
   'migrate_attendance_tracked.js',        // employees.attendance_tracked — login without attendance tracking
   'migrate_biometric_id_mapping.js',      // biometric_id_mappings — device user ID per employee
 
@@ -172,6 +178,33 @@ const ORDER = [
   'migrate_late_checkin_compensate.js',  // attendance.late_checkin_action / late_checkin_reason
   'migrate_late_checkin_leave_link.js',  // attendance.late_checkin_leave_id -> leaves(id)
 
+  // The UI collects project/task/day rows; persist them before indexes run.
+  'migrate_timesheet_entries.js',
+  'migrate_onboarding_workspace.js',     // letters, owned checklist, verification, probation
+  'migrate_engagement.js',               // wall, kudos, polls, suggestion box, surveys
+  'migrate_hiring.js',                    // job openings, candidate pipeline, referrals
+  'migrate_travel_policy.js',             // optional travel policy limits + estimated cost
+  'migrate_notice_period.js',             // optional notice-period policy + shortfall on resignations
+  'migrate_hiring_convert.js',            // candidate -> employee link
+  'migrate_attendance_lock.js',           // month-end attendance lock
+  'migrate_leave_eligibility.js',         // per-leave-type waiting period (days of service)
+  'migrate_payroll_safety.js',            // payroll sign-off, salary holds, big-change threshold
+  'migrate_privacy.js',                   // privacy notice/consent, data requests, incidents, pay privacy
+  'migrate_night_safety.js',              // night-shift safety consent / transport records
+  'migrate_payroll_extras.js',            // pay groups, failed transfers, LWF, opening balances
+  'migrate_increment_planning.js',        // increment plans + automatic revision letters
+  'migrate_benefits.js',                  // insurance, check-up, wellbeing, flexible benefits, night cab
+  'migrate_attendance_methods.js',       // selfie at check-in, entrance tablet + PINs
+  'migrate_headcount.js',                // headcount plan per department and year
+  'migrate_compliance_calendar.js',      // statutory due-date calendar + done tracking
+  'migrate_shift_swap.js',                // swap a shift with a colleague
+  'migrate_overtime.js',                  // overtime entries/settings + shift allowance amount
+  'migrate_claim_rules.js',               // optional per-type expense claim limits
+  'migrate_workplace.js',                 // desk booking, learning, perks
+  'migrate_policy_library.js',            // HR-written policies + read-and-accept records
+  'migrate_cases.js',                    // confidential grievances / harassment complaints / data requests
+  'migrate_assets.js',                    // company assets + who holds them
+  'migrate_support_tickets.js',         // in-app IT/HR helpdesk with owner and SLA due date
   'migrate_exit_interview.js',           // exit_interview_reports, exit_interview_stage_approvals — HR-initiated exit workflow, separate from exit_requests
   'migrate_exit_interview_v2.js',        // same workflow — survey/sensitive-flag/handover/no-dues/document data model per the spec doc, additive only
   'migrate_exit_interview_v3.js',        // Phase 2.1 gap closure — HR panel (V2), separation_type skip path (V14), per-document completion states (V13)
@@ -188,6 +221,11 @@ const ORDER = [
   // approved days (insert-only — never touches a day that already has a
   // row); see backfillMissingLeaveDays() in utils/attendanceReprocess.js.
   'migrate_backfill_approved_leaves_attendance.js',
+
+  'migrate_phase1_compliance.js',        // Phase 1: per-year tax rules (standard deduction, 87A rebate, marginal relief), wage rules, gratuity, F&F, overtime, filings
+
+  'migrate_phase2_records.js',           // Phase 2: tax proofs (12BB), previous employer income, HRA rules, employee records
+  'migrate_phase2_letters.js',           // Phase 2: letter templates, bulk letters, e-signature trail
 
   'migrate_indexes.js',                  // perf indexes — run last
 ];

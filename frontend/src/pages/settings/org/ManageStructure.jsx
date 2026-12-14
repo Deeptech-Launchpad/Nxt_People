@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { Building2, ChevronDown, ChevronRight, Plus, Trash2, X, Network, Layers } from 'lucide-react';
 import api from '../../../utils/api';
 import { Spinner } from '../configKit';
+import { askConfirm } from '../../../utils/confirm';
 
 // Organization Structure → Manage Structure.
 //
@@ -124,8 +125,8 @@ export default function ManageStructure() {
 
   // The route refuses a delete that would strand employees or orphan the level
   // below, and says which. Nothing is cascaded here.
-  const onDelete = (kind, node) => {
-    if (!window.confirm(`Delete ${node.name}?`)) return;
+  const onDelete = async (kind, node) => {
+    if (!await askConfirm(`Delete ${node.name}?`)) return;
     api.delete(`/org-setup/${RESOURCE_OF[kind]}/${node.id}`)
       .then(() => { toast.success('Deleted'); load(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not delete'));

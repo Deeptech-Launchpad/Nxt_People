@@ -1,0 +1,47 @@
+/* ── Login: real photo panel ── */
+.lp-art { background: #17113d !important; isolation: isolate; color: #fff; }
+.lp-photo { position: absolute; inset: -3%; z-index: -3; transform: translate(calc(var(--mx) * -14px), calc(var(--my) * -14px)); transition: transform .6s cubic-bezier(.2,.8,.2,1); }
+.lp-photo img { width: 100%; height: 100%; object-fit: cover; object-position: center 40%; opacity: 0; transform: scale(1.12);
+  transition: opacity 1s ease, transform 1.6s cubic-bezier(.2,.8,.2,1); }
+.lp-art.is-loaded .lp-photo img { opacity: 1; transform: scale(1.02); animation: lpKen 24s 1.6s ease-in-out infinite alternate; }
+@keyframes lpKen { from { transform: scale(1.02); } to { transform: scale(1.14) translate(-2%, -1.5%); } }
+.lp-art::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background: linear-gradient(to top,
+    rgba(12, 15, 31, .9) 0%,
+    rgba(12, 15, 31, .75) 24%,
+    rgba(12, 15, 31, .55) 38%,
+    rgba(12, 15, 31, 0) 58%);
+}
+.lp-glow { position: absolute; z-index: -1; width: 340px; height: 340px; right: -120px; bottom: -140px; border-radius: 999px; background: radial-gradient(circle, rgba(156,194,58,.45), transparent 65%); animation: lpGlow 7s ease-in-out infinite; }
+@keyframes lpGlow { 50% { transform: translate(-30px, -20px) scale(1.15); opacity: .7; } }
+
+.lp-chips { position: absolute; top: 20px; right: 20px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.lp-chip { display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 8px; border-radius: 16px; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 16px 30px -20px rgba(0,0,0,.6);
+  opacity: 0; animation: lpIn .7s cubic-bezier(.2,.8,.2,1) forwards; animation-delay: var(--d);
+  transform: translate(calc(var(--mx) * 10px), calc(var(--my) * 10px)); }
+@keyframes lpIn { from { opacity: 0; translate: 0 -10px; } to { opacity: 1; translate: 0 0; } }
+.lp-chip b { display: block; font-size: 13px; font-weight: 700; line-height: 1.2; }
+.lp-chip small { display: flex; align-items: center; gap: 4px; font-size: 10.5px; color: rgba(255,255,255,.78); }
+.lp-chip-ico { width: 36px; height: 36px; border-radius: 11px; display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; }
+.lp-cal { background: #fff; color: #17113d; }
+.lp-cal small { font-size: 8.5px; font-weight: 800; text-transform: uppercase; color: #5b3fd0; line-height: 1; } .lp-cal b { font-size: 15px; line-height: 1.05; }
+
+.lp-copy { position: absolute; left: 30px; right: 30px; bottom: 30px; }
+.lp-eyebrow { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 12px; border-radius: 999px; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.22); backdrop-filter: blur(10px);
+  font-size: 11px; font-weight: 600; letter-spacing: .04em; opacity: 0; animation: lpUp .8s .3s cubic-bezier(.2,.8,.2,1) forwards; }
+.lp-eyebrow i { width: 7px; height: 7px; border-radius: 999px; background: #9cc23a; box-shadow: 0 0 0 0 rgba(156,194,58,.6); animation: lpPing 1.8s ease-out infinite; }
+@keyframes lpPing { 100% { box-shadow: 0 0 0 8px rgba(156,194,58,0); } }
+.lp-copy h2 { margin-top: 12px; font-size: 32px; font-weight: 700; line-height: 1.12; letter-spacing: -.025em; text-shadow: 0 2px 4px rgba(0,0,0,.45), 0 4px 24px rgba(0,0,0,.55); opacity: 0; animation: lpUp .9s .45s cubic-bezier(.2,.8,.2,1) forwards; }
+.lp-copy p { margin-top: 8px; font-size: 13.5px; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.6), 0 2px 14px rgba(0,0,0,.5); opacity: 0; animation: lpUp .9s .6s cubic-bezier(.2,.8,.2,1) forwards; }
+@keyframes lpUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+.lp-hol { margin-top: 16px; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 999px; background: #fff; color: #17113d; font-size: 12px;
+  box-shadow: 0 14px 26px -16px rgba(0,0,0,.6); opacity: 0; animation: lpUp .9s .8s cubic-bezier(.2,.8,.2,1) forwards; }
+.lp-hol svg { color: #6f9a1f; } .lp-hol b { font-weight: 700; } .lp-hol em { font-style: normal; color: #6b6b7b; }
+
+@media (prefers-reduced-motion: reduce) { .lp-art *, .lp-art { animation: none !important; transition: none !important; opacity: 1 !important; } }

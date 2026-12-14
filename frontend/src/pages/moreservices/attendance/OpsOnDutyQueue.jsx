@@ -10,6 +10,7 @@ import { useAuth } from '../../../context/AuthContext';
 import {
   useTeamScope, ScopeSwitch, withScope, useFilingPeople, DirectScopeNote, addButtonClass,
 } from '../../team/teamShared';
+import { askConfirm } from '../../../utils/confirm';
 
 /* ── Operations → Attendance → On Duty ───────────────────────────────────
  *  The organisation-wide queue, in the reference's column layout: who, the
@@ -54,7 +55,7 @@ export default function OpsOnDutyQueue({ scopeKey = null }) {
 
   const act = async (row, action, rejectionReason, confirmed = false) => {
     const who = `${row.employee.firstName} ${row.employee.lastName || ''}`.trim();
-    if (action === 'rejected' && !confirmed && !window.confirm(`Reject ${who}'s on-duty request?`)) return;
+    if (action === 'rejected' && !confirmed && !await askConfirm(`Reject ${who}'s on-duty request?`)) return;
     setBusyId(row._id);
     try {
       await api.put(`/on-duty/${row._id}/action`, rejectionReason ? { action, rejectionReason } : { action });

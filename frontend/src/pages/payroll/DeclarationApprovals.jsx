@@ -8,6 +8,9 @@ import { CheckCircle2, XCircle, ChevronDown, FileText, RefreshCw } from 'lucide-
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
 import { fmtINR, currentFY } from './_shared';
+import ProofReview from './ProofReview';
+import Form16Admin from './Form16Admin';
+import { askConfirm } from '../../utils/confirm';
 
 export default function DeclarationApprovals() {
   const [fy, setFy] = useState(currentFY());
@@ -16,6 +19,7 @@ export default function DeclarationApprovals() {
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState(null);
   const [actingId, setActingId] = useState(null);
+  const [view, setView] = useState('declarations');
 
   const load = () => {
     setLoading(true);
@@ -24,7 +28,7 @@ export default function DeclarationApprovals() {
       .catch(err => toast.error(err.response?.data?.message || 'Failed'))
       .finally(() => setLoading(false));
   };
-  useEffect(load, [status, fy]);
+  useEffect(() => { if (view === 'declarations') load(); }, [status, fy, view]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const act = async (id, action) => {
     if (actingId) return;
@@ -34,7 +38,7 @@ export default function DeclarationApprovals() {
       if (reason === null) return;  // cancelled
       if (!reason.trim()) return toast.error('A rejection reason is required');
     } else if (action === 'approve') {
-      if (!window.confirm('Approve this declaration? This feeds directly into TDS computation.')) return;
+      if (!await askConfirm('Approve this declaration? This feeds directly into TDS computation.')) return;
     }
     setActingId(id);
     try {
@@ -46,7 +50,7 @@ export default function DeclarationApprovals() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto p-6 space-y-5">
+    <div className="pay-page min-h-full bg-[#f6f7fa] px-6 py-5 space-y-5">
       <div>
         <h1 className="text-[20px] font-bold text-slate-800">Tax Declaration Approvals</h1>
         <p className="text-[15px] text-slate-500 mt-1">
@@ -54,6 +58,17 @@ export default function DeclarationApprovals() {
         </p>
       </div>
 
+      <div className="flex items-center gap-2">
+        {[['declarations', 'Declarations'], ['proofs', 'Investment proofs'], ['form16', 'Form 16']].map(([v, l]) => (
+          <button key={v} onClick={() => setView(v)}
+            className={`px-3 py-1.5 rounded-lg text-[14px] font-semibold border ${view === v ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>{l}</button>
+        ))}
+        <select value={fy} onChange={e => setFy(e.target.value)} className="ml-auto border border-slate-200 rounded-lg px-2 py-1.5 text-[15px] font-semibold bg-white">
+          {[currentFY(), '2025-26', '2024-25'].filter((v, i, a) => a.indexOf(v) === i).map(f => <option key={f} value={f}>{f}</option>)}
+        </select>
+      </div>
+
+      {view === 'proofs' ? <ProofReview fy={fy} /> : view === 'form16' ? <Form16Admin fy={fy} /> : (<>
       <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-lg p-0.5">
@@ -64,9 +79,6 @@ export default function DeclarationApprovals() {
                 }`}>{s}</button>
             ))}
           </div>
-          <select value={fy} onChange={e => setFy(e.target.value)} className="border border-slate-200 rounded-lg px-2 py-1.5 text-[15px] font-semibold bg-white">
-            {[currentFY(), '2025-26', '2024-25'].filter((v, i, a) => a.indexOf(v) === i).map(f => <option key={f} value={f}>{f}</option>)}
-          </select>
         </div>
         <button onClick={load} className="flex items-center gap-1.5 text-[14px] text-slate-600 hover:text-slate-800 border border-slate-200 px-2.5 py-1.5 rounded-lg">
           <RefreshCw size={12} /> Refresh
@@ -120,6 +132,20 @@ export default function DeclarationApprovals() {
                       <Row k="Section 80E"            v={d.section80e} />
                       <Row k="Home loan interest"     v={d.homeLoanInterest} />
                       <Row k="Other deductions"       v={d.otherDeductions} />
+                      {Number(d.hraAnnualRent) > 0 && (
+                        <div className="md:col-span-2 bg-white rounded px-3 py-2 text-slate-600">
+                          Landlord <strong>{d.landlordName || '—'}</strong>{d.landlordPan ? ` · PAN ${d.landlordPan}` : ' · no PAN'} · {d.metroCity ? 'metro city' : 'non-metro'}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {d.prevEmployerName && (
+                    <div className="grid md:grid-cols-2 gap-2 text-[14px] mt-2">
+                      <div className="md:col-span-2 text-[13px] font-bold uppercase tracking-wider text-slate-500 mt-1">Previous employer: {d.prevEmployerName}{d.prevEmployerTan ? ` · TAN ${d.prevEmployerTan}` : ''}</div>
+                      <Row k="Salary paid" v={d.prevGross} />
+                      <Row k="Tax deducted" v={d.prevTds} />
+                      <Row k="PF deducted" v={d.prevPf} />
+                      <Row k="Professional tax" v={d.prevPt} />
                     </div>
                   )}
                   {status === 'submitted' && (
@@ -141,6 +167,7 @@ export default function DeclarationApprovals() {
           );
         })}
       </div>
+      </>)}
     </div>
   );
 }

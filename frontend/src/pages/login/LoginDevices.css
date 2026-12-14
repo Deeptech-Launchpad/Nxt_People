@@ -1,0 +1,158 @@
+/* ═════════════════════════════════════════════════════════════════════════
+ *  Login device scene — the product telling its story (replaces the
+ *  character): a laptop running the app cycles Check in → Apply leave →
+ *  Celebrate, and a phone beside it pops the matching notification.
+ *  Loaded after LoginCard.css, so the card positions below win.
+ * ═════════════════════════════════════════════════════════════════════════ */
+
+/* cards re-placed around the devices */
+.nxa-art .nxa-chip-cal  { left: 5%; top: 6%; }
+.nxa-art .nxa-chip-year { left: 5%; right: auto; top: 19%; bottom: auto; }
+.nxa-art .nxa-chip-leave { right: 3%; top: 31%; }
+.nxa-art .nxa-chip-in   { left: 3%; bottom: 4%; }
+.nxa-art .nxa-spark-1 { left: 40%; top: 21%; width: 26px; }
+.nxa-art .nxa-spark-2 { left: 48%; top: 15%; }
+.nxa-art .nxa-spark-3 { right: 22%; top: 28%; }
+
+/* laptop */
+.nxd-laptop { position: absolute; left: 8%; top: 31%; width: 72%; animation: nxa-bob 8s ease-in-out infinite; }
+.nxd-screen { aspect-ratio: 16 / 10; padding: 8px; border-radius: 14px 14px 6px 6px; background: linear-gradient(160deg, #2b2e3f, #171927);
+  box-shadow: 0 30px 50px -26px rgba(23,17,61,.65), inset 0 0 0 1px rgba(255,255,255,.06); }
+.nxd-base { position: relative; height: 12px; margin: 0 -7%; border-radius: 2px 2px 14px 14px; background: linear-gradient(180deg, #d9dbe7, #b7bacb);
+  box-shadow: 0 14px 24px -14px rgba(23,17,61,.6); }
+.nxd-base::after { content: ""; position: absolute; left: 50%; top: 0; width: 18%; height: 5px; transform: translateX(-50%); border-radius: 0 0 6px 6px; background: #a9acbe; }
+
+/* the app inside the screen */
+.nxd-app { height: 100%; display: flex; border-radius: 7px; overflow: hidden; background: #f6f7fa; }
+.nxd-rail { width: 13%; background: linear-gradient(180deg, #3a2a8f, #22185e); display: flex; flex-direction: column; align-items: center; gap: 9px; padding-top: 12px; }
+.nxd-rail i { width: 42%; aspect-ratio: 1; border-radius: 5px; background: rgba(255,255,255,.22); }
+.nxd-rail i.is-on { background: #fff; }
+.nxd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.nxd-top { height: 15%; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; background: #fff; border-bottom: 1px solid #efeff4; }
+.nxd-title { font-size: 10px; font-weight: 700; color: #17113d; }
+.nxd-avatar { width: 16px; height: 16px; border-radius: 999px; background: #2a2260; color: #fff; font-size: 6.5px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.nxd-slide { position: relative; flex: 1; padding: 10px; overflow: hidden; animation: nxdIn .55s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes nxdIn { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
+.nxd-muted { font-size: 7.5px; color: #8a8a98; }
+.nxd-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 20px; padding: 0 10px; border-radius: 7px; font-size: 8px; font-weight: 700; color: #fff; background: #2a2260; box-shadow: 0 6px 12px -8px rgba(42,34,96,.9); }
+.nxd-btn.is-green { background: #2f8f4e; animation: nxdPress 4.2s ease-in-out infinite; }
+.nxd-btn.is-soft { background: #f4eefb; color: #6b4ba8; box-shadow: none; }
+@keyframes nxdPress { 0%, 40% { transform: none; } 48% { transform: scale(.92); } 56%, 100% { transform: none; } }
+.nxd-tick { font-style: normal; display: inline-block; animation: nxdTick 4.2s ease-in-out infinite; }
+@keyframes nxdTick { 0%, 48% { opacity: .35; transform: scale(.6); } 58%, 100% { opacity: 1; transform: scale(1); } }
+
+/* slide 1 — check in */
+.nxd-s-checkin { height: 100%; display: grid; grid-template-columns: 1fr auto; grid-template-rows: 1fr auto; align-items: center; gap: 6px; }
+.nxd-clock { font-size: 26px; font-weight: 700; color: #17113d; letter-spacing: -.03em; line-height: 1.05; }
+.nxd-ring { position: relative; width: 52px; height: 52px; }
+.nxd-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.nxd-ring circle { fill: none; stroke: #e8f5ec; stroke-width: 5; }
+.nxd-ring .nxd-ring-fill { stroke: #2f8f4e; stroke-linecap: round; stroke-dasharray: 113; stroke-dashoffset: 113; animation: nxdRing 4.2s cubic-bezier(.2,.8,.2,1) infinite; }
+@keyframes nxdRing { 0%, 50% { stroke-dashoffset: 113; } 80%, 100% { stroke-dashoffset: 40; } }
+.nxd-ring b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 8px; color: #2f8f4e; }
+.nxd-s-checkin .nxd-btn { grid-column: 1 / -1; justify-self: start; }
+
+/* slide 2 — apply leave */
+.nxd-s-leave { display: flex; flex-direction: column; gap: 8px; }
+.nxd-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.nxd-tiles span { padding: 5px; border-radius: 7px; background: #fff; border: 1.5px solid #ececf2; display: flex; flex-direction: column; gap: 2px; }
+.nxd-tiles span.is-on { border-color: #2a2260; background: #f6f5fb; }
+.nxd-tiles i { width: 12px; height: 12px; border-radius: 4px; }
+.nxd-tiles b { font-size: 7.5px; color: #17113d; }
+.nxd-tiles small { font-size: 6.5px; color: #2f8f4e; font-weight: 700; }
+.nxd-days { display: flex; gap: 4px; }
+.nxd-days em { flex: 1; font-style: normal; text-align: center; font-size: 7px; font-weight: 700; padding: 4px 0; border-radius: 5px; background: #fff; color: #8a8a98; border: 1px solid #ececf2; }
+.nxd-days em.is-on { background: #2a2260; color: #fff; border-color: #2a2260; }
+.nxd-days em.is-off { background: repeating-linear-gradient(135deg, #f4f4f8 0 3px, #ececf2 3px 6px); }
+.nxd-s-leave .nxd-btn { align-self: flex-start; }
+
+/* slide 3 — celebrate */
+.nxd-s-party { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 3px; }
+.nxd-cake { font-size: 26px; line-height: 1; animation: nxdBob 1.6s ease-in-out infinite; }
+@keyframes nxdBob { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-3px) rotate(4deg); } }
+.nxd-party-title { font-size: 11px; font-weight: 700; color: #17113d; }
+.nxd-s-party .nxd-btn { margin-top: 4px; }
+.nxd-confetti { position: absolute; top: -8px; left: var(--x); width: 5px; height: 8px; border-radius: 1px; background: var(--c); animation: nxdFall 2.4s linear var(--d) infinite; }
+@keyframes nxdFall { from { transform: translateY(0) rotate(0); opacity: 1; } to { transform: translateY(160px) rotate(540deg); opacity: 0; } }
+
+/* step dots under the laptop */
+.nxd-steps { position: absolute; left: 8%; width: 72%; bottom: 18%; display: flex; justify-content: center; gap: 14px; }
+.nxd-step { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: #9a9aa8; transition: color .3s ease; }
+.nxd-step i { width: 7px; height: 7px; border-radius: 999px; background: #d6d4e4; transition: width .3s ease, background .3s ease; }
+.nxd-step.is-on { color: #2a2260; }
+.nxd-step.is-on i { width: 20px; background: #2a2260; }
+
+/* phone */
+.nxd-phone { position: absolute; right: 6%; bottom: 7%; width: 118px; aspect-ratio: 9 / 18.5; padding: 6px; border-radius: 22px;
+  background: linear-gradient(160deg, #2b2e3f, #171927); box-shadow: 0 30px 50px -22px rgba(23,17,61,.7), inset 0 0 0 1px rgba(255,255,255,.06);
+  animation: nxa-bob 7s ease-in-out -2s infinite; }
+.nxd-notch { position: absolute; left: 50%; top: 9px; width: 34px; height: 8px; transform: translateX(-50%); border-radius: 999px; background: #0d0e16; z-index: 1; }
+.nxd-phone-screen { height: 100%; border-radius: 17px; padding: 22px 7px 8px; text-align: center; overflow: hidden;
+  background: radial-gradient(120px 120px at 50% 0%, #8b7ad6, transparent 70%), linear-gradient(180deg, #5a4fcf, #2a2260); color: #fff; }
+.nxd-phone-time { font-size: 22px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
+.nxd-phone-date { font-size: 7.5px; opacity: .75; }
+.nxd-note { margin-top: 18px; display: flex; align-items: center; gap: 5px; padding: 6px; border-radius: 10px; text-align: left; background: rgba(255,255,255,.92); color: #17113d;
+  box-shadow: 0 8px 16px -10px rgba(0,0,0,.6); animation: nxdNote 4.2s cubic-bezier(.2,.9,.25,1.2) both; }
+@keyframes nxdNote { 0%, 30% { opacity: 0; transform: translateY(-14px) scale(.9); } 42%, 100% { opacity: 1; transform: none; } }
+.nxd-note-ico { width: 20px; height: 20px; border-radius: 6px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 10px; }
+.nxd-note b { display: block; font-size: 7.5px; line-height: 1.2; }
+.nxd-note small { display: block; font-size: 6px; color: #8a8a98; }
+
+/* ── Polish: bigger in-screen app so it fills the laptop and reads clearly ── */
+.nxd-top { padding: 0 14px; }
+.nxd-title { font-size: 12.5px; }
+.nxd-avatar { width: 20px; height: 20px; font-size: 8px; }
+.nxd-slide { padding: 14px 16px; }
+.nxd-muted { font-size: 10px; }
+.nxd-btn { height: 28px; padding: 0 14px; border-radius: 9px; font-size: 10.5px; }
+.nxd-clock { font-size: 38px; }
+.nxd-ring { width: 72px; height: 72px; }
+.nxd-ring b { font-size: 10px; }
+.nxd-s-checkin { gap: 10px; }
+.nxd-s-leave { height: 100%; gap: 12px; justify-content: space-between; }
+.nxd-tiles { gap: 8px; }
+.nxd-tiles span { padding: 8px; border-radius: 9px; gap: 4px; }
+.nxd-tiles i { width: 16px; height: 16px; border-radius: 5px; }
+.nxd-tiles b { font-size: 10px; }
+.nxd-tiles small { font-size: 9px; }
+.nxd-days { gap: 6px; }
+.nxd-days em { font-size: 9.5px; padding: 6px 0; border-radius: 7px; }
+.nxd-cake { font-size: 36px; }
+.nxd-party-title { font-size: 15px; }
+.nxd-s-party { gap: 5px; }
+.nxd-s-party .nxd-btn { margin-top: 6px; }
+.nxd-confetti { width: 6px; height: 10px; }
+.nxd-rail { gap: 12px; padding-top: 16px; }
+
+/* phone: slightly wider, notification text on tidy lines */
+.nxd-phone { width: 128px; right: 5%; }
+.nxd-note { padding: 7px; gap: 6px; }
+.nxd-note-ico { width: 22px; height: 22px; font-size: 11px; }
+.nxd-note b { font-size: 8.5px; }
+.nxd-note small { font-size: 7px; }
+.nxd-phone-time { font-size: 24px; }
+.nxd-phone-date { font-size: 8.5px; }
+
+/* laptop nudged left so the phone never covers the check-in ring */
+.nxd-laptop { left: 5%; width: 68%; }
+.nxd-steps { left: 5%; width: 68%; }
+/* the phone's "Today" widget fills its lower half */
+.nxd-widget { margin-top: 10px; padding: 8px; border-radius: 10px; text-align: left; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.18); }
+.nxd-widget-row { display: flex; align-items: center; justify-content: space-between; }
+.nxd-widget-row b { font-size: 8.5px; }
+.nxd-widget-row em { font-style: normal; font-size: 7px; font-weight: 700; color: #9ff0bf; }
+.nxd-widget-row small { font-size: 7px; opacity: .8; }
+.nxd-widget-bar { display: block; height: 5px; margin: 6px 0 5px; border-radius: 999px; background: rgba(255,255,255,.2); overflow: hidden; }
+.nxd-widget-bar > i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #7fd49b, #33c2ea); transition: width .8s cubic-bezier(.2,.8,.2,1); }
+
+/* ═════════════════════════════════════════════════════════════════════════
+ *  Team illustration (replaces the device scene) — still, no animation.
+ * ═════════════════════════════════════════════════════════════════════════ */
+.nxt-team-wrap { display: flex; align-items: flex-end; justify-content: center; }
+.nxt-team { width: 90%; max-width: 520px; height: auto; display: block; margin-bottom: -2px; }
+/* cards sit above and beside the group */
+.nxa-art .nxa-chip-leave { right: 4%; top: 30%; }
+.nxa-art .nxa-chip-in { left: 4%; top: 31%; bottom: auto; }
+/* larger group, filling the lower half of the panel */
+.nxt-team { width: 100%; max-width: 640px; }
+.nxt-team { width: 104%; max-width: none; flex-shrink: 0; }

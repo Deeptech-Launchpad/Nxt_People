@@ -5,6 +5,7 @@ import api from '../../../utils/api';
 import ScopePicker, { useScopeOptions, scopeLabel } from './ScopePicker';
 import useSortable from '../../../components/table/useSortable';
 import SortableTh from '../../../components/table/SortableTh';
+import { askConfirm } from '../../../utils/confirm';
 
 /* ── Holidays and Exceptional Working days ──────────────────────────────────
  *  Two tabs, one table. They are the same record — a row in `holidays` — and
@@ -108,7 +109,7 @@ export default function HolidayTable({ mode }) {
     const consequence = workingDays
       ? 'That date goes back to being a weekend — nobody will be judged on it, and working it can earn a comp-off again.'
       : 'Attendance on that day will be judged as a normal working day.';
-    if (!window.confirm(`Remove "${h.name}" on ${fmt(h.date)}?\n\n${consequence}`)) return;
+    if (!await askConfirm(`Remove "${h.name}" on ${fmt(h.date)}?\n\n${consequence}`)) return;
     try {
       await api.delete(`/holidays/${h._id}`);
       toast.success('Removed');

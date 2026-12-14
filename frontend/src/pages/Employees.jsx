@@ -1,5 +1,6 @@
 ﻿import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { createPortal } from 'react-dom';
 import { Plus, Search, Edit2, Trash2, X, ChevronLeft, ChevronRight, ChevronDown, Mail, Send, Eye, FileText, Download, RefreshCw, CheckCircle2 } from 'lucide-react';
 import api from '../utils/api';
 import { previewEmployeeDocument, downloadEmployeeDocument } from '../utils/employeeDocument';
@@ -9,6 +10,7 @@ import { isFullAccess, roleLabel } from '../utils/roles';
 import AppAccessPicker from '../components/AppAccessPicker';
 import SortableTh from '../components/table/SortableTh';
 import ExitInterviewModal from './moreservices/employeeinfo/ExitInterviewModal';
+import { askConfirm } from '../utils/confirm';
 
 // Options will be fetched dynamically from the database
 
@@ -64,6 +66,8 @@ function formatAddress(parts, legacyText) {
 // Company list must match the backend COMPANY_PREFIXES in
 // backend/utils/employeeId.js — keeps the per-company ID sequence working.
 const COMPANIES = ['AltiusNxt', 'Altius Technology', 'DTLP'];
+// One compact control style for every field in the employee form.
+const FIELD = 'w-full h-10 border border-slate-200 rounded-lg px-3 text-[13.5px] text-slate-800 bg-white focus:outline-none focus:border-brand-400 focus:ring-2 focus:ring-brand-100 transition';
 
 // Employment status options + their display metadata. Notice Period keeps
 // login access; everything else (other than Active) revokes it.
@@ -447,7 +451,7 @@ export default function Employees() {
   };
 
   const handleDelete = async (id) => {
-    if (!confirm('Delete this employee?')) return;
+    if (!await askConfirm('Delete this employee?')) return;
     try { await api.delete(`/employees/${id}`); toast.success('Deleted'); load(); }
     catch (err) { toast.error(err.response?.data?.message || 'Failed'); }
   };
@@ -459,7 +463,7 @@ export default function Employees() {
    */
   const handleZohoSync = async () => {
     if (zohoSyncing) return;
-    if (!confirm('Import all employees from Zoho People? Existing records will be updated; new records will be added with role "Employee" and no password set.')) return;
+    if (!await askConfirm('Import all employees from Zoho People? Existing records will be updated; new records will be added with role "Employee" and no password set.')) return;
     setZohoSyncing(true);
     setZohoResult(null);
     try {
@@ -480,7 +484,7 @@ export default function Employees() {
   // graceful "0 updated" result, no error.
   const handlePayrollSync = async () => {
     if (zohoSyncing) return;
-    if (!confirm('Sync payroll data (bank account, IFSC, CTC) from Zoho People Payroll? Existing values are never overwritten — only NULLs are filled.')) return;
+    if (!await askConfirm('Sync payroll data (bank account, IFSC, CTC) from Zoho People Payroll? Existing values are never overwritten — only NULLs are filled.')) return;
     setZohoSyncing(true);
     try {
       const r = await api.post('/admin/zoho-sync-payroll');
@@ -499,7 +503,7 @@ export default function Employees() {
   // depending on how many files each has.
   const handleDocumentsSync = async () => {
     if (zohoSyncing) return;
-    if (!confirm("Import documents from Zoho People for every employee?\n\nThis can take several minutes — each employee's files are downloaded one at a time. Already-imported files are skipped.")) return;
+    if (!await askConfirm("Import documents from Zoho People for every employee?\n\nThis can take several minutes — each employee's files are downloaded one at a time. Already-imported files are skipped.")) return;
     setZohoSyncing(true);
     try {
       const r = await api.post('/admin/zoho-sync-documents');
@@ -539,73 +543,87 @@ export default function Employees() {
   };
 
   return (
-    <div className="p-5 space-y-5">
-      {/* Employee status filter — plain style matching the Department/
-          Designation/Role filters below it, with breathing room above so
-          it's clearly separated from the top bar. */}
-      <div className="relative w-fit mt-3">
-        <select
-          value={statusFilter}
-          onChange={e => { setStatusFilter(e.target.value); setPage(1); }}
-          className="appearance-none pl-4 pr-9 py-2.5 text-base text-slate-700 bg-white border border-slate-200 rounded-xl shadow-sm cursor-pointer transition-colors focus:outline-none focus:border-brand-400"
-        >
-          {[
-            { key: 'active',        label: 'Active Employees' },
-            { key: 'inactive',      label: 'Inactive Employees' },
-            { key: 'notice_period', label: 'Notice Period Employees' },
-            { key: 'terminated',    label: 'Terminated' },
-            { key: 'resigned',      label: 'Resigned' },
-          ].map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
-        </select>
-        <ChevronDown size={14} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
+    <div className="min-h-full bg-[#f6f7fa] px-6 py-5 space-y-4">
+      {/* Title + primary actions on one line */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="mr-auto min-w-0">
+          <h1 className="text-[20px] font-semibold text-[#17113d] tracking-[-0.01em] leading-tight">Employees</h1>
+          <p className="text-[12.5px] text-[#8a8a98] mt-0.5">Everyone in the company. Search, filter, open a profile, or add someone new.</p>
+        </div>
+        {isAdmin && (
+          <button
+            onClick={handleZohoSync}
+            disabled={zohoSyncing}
+            title="Pull every employee from Zoho People into Nxt-People"
+            className="h-9 inline-flex items-center gap-1.5 bg-white hover:bg-amber-50 text-amber-700 border border-amber-200 px-3 rounded-lg text-[13px] font-medium transition-colors disabled:opacity-60"
+          >
+            <RefreshCw size={14} className={zohoSyncing ? 'animate-spin' : ''} />
+            {zohoSyncing ? 'Syncing…' : 'Sync'}
+          </button>
+        )}
+        {/* Payroll + Documents sync buttons removed — Zoho tenant doesn't
+            expose Payroll module or the Files API. Backend endpoints
+            (/api/admin/zoho-sync-payroll, /api/admin/zoho-sync-documents)
+            are still wired and can be re-enabled with a button if you
+            ever subscribe to Zoho Payroll or get File API access. */}
+        <button onClick={() => setOnboardingModal(true)} className="h-9 inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-brand-700 border border-slate-200 px-3 rounded-lg text-[13px] font-medium transition-colors">
+          <Mail size={14}/> Send preboarding
+        </button>
+        <button onClick={openCreate} className="h-9 inline-flex items-center gap-1.5 bg-brand-600 hover:bg-brand-500 text-white px-3.5 rounded-lg text-[13px] font-semibold transition-colors shadow-sm shadow-brand-500/25">
+          <Plus size={15}/> Add employee
+        </button>
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-        <div className="p-5 border-b border-slate-100 flex flex-wrap gap-3 items-center justify-between">
-          <div className="flex flex-wrap gap-3 flex-1">
-            <div className="relative min-w-48 flex-1 max-w-72">
-              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/>
-              <input value={search} onChange={e=>{setSearch(e.target.value);setPage(1)}} placeholder="Search employees..." className="w-full pl-9 pr-4 py-2.5 text-base border border-slate-200 rounded-xl focus:outline-none focus:border-brand-400 focus:ring-1 focus:ring-brand-400"/>
-            </div>
-            <select value={deptFilter} onChange={e=>{setDeptFilter(e.target.value);setPage(1)}} className="px-3 py-2.5 text-base border border-slate-200 rounded-xl focus:outline-none focus:border-brand-400">
-              <option value="">All Departments</option>{departments.map(d=><option key={d}>{d}</option>)}
-            </select>
-            <select value={desigFilter} onChange={e=>{setDesigFilter(e.target.value);setPage(1)}} className="px-3 py-2.5 text-base border border-slate-200 rounded-xl focus:outline-none focus:border-brand-400">
-              <option value="">All Designations</option>{designations.map(d=><option key={d}>{d}</option>)}
-            </select>
-            <select value={roleFilter} onChange={e=>{setRoleFilter(e.target.value);setPage(1)}} className="px-3 py-2.5 text-base border border-slate-200 rounded-xl focus:outline-none focus:border-brand-400">
-              <option value="">All Roles</option>{roles.map(r=><option key={r} value={r}>{roleLabel(r)}</option>)}
-            </select>
+      <div className="bg-white rounded-2xl border border-[#ececf2] shadow-[0_10px_26px_-22px_rgba(23,17,61,.25)] overflow-hidden">
+        {/* Status — one tap instead of a dropdown */}
+        <div className="px-4 pt-3 flex items-center gap-1 border-b border-[#efeff4] overflow-x-auto">
+          {[
+            { key: 'active',        label: 'Active',         dot: '#2f8f4e' },
+            { key: 'notice_period', label: 'Notice period',  dot: '#e3a21a' },
+            { key: 'inactive',      label: 'Inactive',       dot: '#9d9cad' },
+            { key: 'resigned',      label: 'Resigned',       dot: '#7a74a0' },
+            { key: 'terminated',    label: 'Terminated',     dot: '#d64545' },
+          ].map(t => {
+            const on = statusFilter === t.key;
+            return (
+              <button key={t.key} onClick={() => { setStatusFilter(t.key); setPage(1); }}
+                className={`relative h-9 px-3 text-[13px] font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors ${on ? 'text-[#17113d]' : 'text-[#8a8a98] hover:text-[#4a4a5a]'}`}>
+                <span className="w-1.5 h-1.5 rounded-full" style={{ background: t.dot }} />
+                {t.label}
+                {on && <span className="text-[11px] font-semibold px-1.5 rounded-md bg-[#f0eff7] text-[#2a2260]">{total}</span>}
+                {on && <span className="absolute left-2 right-2 -bottom-px h-[2px] rounded-full bg-[#2a2260]" />}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Filters — one row */}
+        <div className="px-4 py-3 flex flex-wrap gap-2 items-center border-b border-[#efeff4]">
+          <div className="relative flex-1 min-w-[200px] max-w-[300px]">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/>
+            <input value={search} onChange={e=>{setSearch(e.target.value);setPage(1)}} placeholder="Search name, email or ID…" className={`${FIELD} h-9 pl-8`}/>
           </div>
-          {isAdmin && (
-            <button
-              onClick={handleZohoSync}
-              disabled={zohoSyncing}
-              title="Pull every employee from Zoho People into Nxt-People"
-              className="flex items-center gap-2 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 px-4 py-2.5 rounded-xl text-base font-medium transition-colors disabled:opacity-60"
-            >
-              <RefreshCw size={16} className={zohoSyncing ? 'animate-spin' : ''} />
-              {zohoSyncing ? 'Syncing…' : 'Sync Employees'}
+          <select value={deptFilter} onChange={e=>{setDeptFilter(e.target.value);setPage(1)}} className={`${FIELD} h-9 w-auto max-w-[200px]`}>
+            <option value="">All departments</option>{departments.map(d=><option key={d}>{d}</option>)}
+          </select>
+          <select value={desigFilter} onChange={e=>{setDesigFilter(e.target.value);setPage(1)}} className={`${FIELD} h-9 w-auto max-w-[220px]`}>
+            <option value="">All designations</option>{designations.map(d=><option key={d}>{d}</option>)}
+          </select>
+          <select value={roleFilter} onChange={e=>{setRoleFilter(e.target.value);setPage(1)}} className={`${FIELD} h-9 w-auto max-w-[170px]`}>
+            <option value="">All roles</option>{roles.map(r=><option key={r} value={r}>{roleLabel(r)}</option>)}
+          </select>
+          {(search || deptFilter || desigFilter || roleFilter) && (
+            <button onClick={()=>{setSearch('');setDeptFilter('');setDesigFilter('');setRoleFilter('');setPage(1);}} className="h-9 px-2.5 text-[12.5px] font-medium text-slate-500 hover:text-slate-800 inline-flex items-center gap-1">
+              <X size={13}/> Clear
             </button>
           )}
-          {/* Payroll + Documents sync buttons removed — Zoho tenant doesn't
-              expose Payroll module or the Files API. Backend endpoints
-              (/api/admin/zoho-sync-payroll, /api/admin/zoho-sync-documents)
-              are still wired and can be re-enabled with a button if you
-              ever subscribe to Zoho Payroll or get File API access. */}
-          <button onClick={() => setOnboardingModal(true)} className="flex items-center gap-2 bg-white hover:bg-slate-50 text-brand-600 border border-brand-200 px-4 py-2.5 rounded-xl text-base font-medium transition-colors">
-            <Mail size={16}/> Send Preboarding
-          </button>
-          <button onClick={openCreate} className="flex items-center gap-2 bg-brand-600 hover:bg-brand-500 text-white px-4 py-2.5 rounded-xl text-base font-medium transition-colors shadow-sm shadow-brand-500/25">
-            <Plus size={16}/> Add Employee
-          </button>
         </div>
 
         {loading ? <div className="flex justify-center py-12"><div className="w-6 h-6 border-4 border-brand-500 border-t-transparent rounded-full animate-spin"/></div> : (
           <>
             <div className="overflow-x-auto">
               <table className="w-full">
-                <thead><tr className="bg-slate-50">{[['firstName','Employee'],['employeeId','ID'],['department','Department'],['role','Role'],['designation','Designation'], statusFilter === 'inactive' ? ['exitDate','Exit Date'] : [null,'Joining Date'],[null,'Actions']].map(([k,h])=><SortableTh key={h} sort={k ? sort : null} k={k} className="px-5 py-3 text-left text-sm font-semibold text-slate-500 uppercase tracking-wider">{h}</SortableTh>)}</tr></thead>
+                <thead><tr className="bg-[#fafafc] border-b border-[#efeff4]">{[['firstName','Employee'],['employeeId','ID'],['department','Department'],['role','Role'],['designation','Designation'], statusFilter === 'inactive' ? ['exitDate','Exit Date'] : [null,'Joining Date'],[null,'Actions']].map(([k,h])=><SortableTh key={h} sort={k ? sort : null} k={k} className="px-4 py-2.5 text-left text-[11px] font-semibold text-slate-400 uppercase tracking-[0.06em] whitespace-nowrap">{h}</SortableTh>)}</tr></thead>
                 <tbody className="divide-y divide-slate-50">
                   {employees.length === 0 ? <tr><td colSpan={7} className="text-center py-12">
                     {loadError
@@ -613,15 +631,15 @@ export default function Employees() {
                       : <span className="text-slate-400">No employees found</span>}
                   </td></tr> :
                   employees.map(emp => (
-                    <tr key={emp._id} className="hover:bg-slate-50 transition-colors">
-                      <td className="px-5 py-3.5">
-                        <div className="flex items-center gap-3">
+                    <tr key={emp._id} className="group hover:bg-[#fafaff] transition-colors">
+                      <td className="px-4 py-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
                           {/* Initials gradient is always rendered. If a photo URL
                               exists AND loads, the image overlays on top. If it
                               fails (broken URL, Zoho auth, etc.), the image
                               hides itself and the initials show through —
                               giving every row a consistent avatar circle. */}
-                          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-brand-400 to-brand-600 flex items-center justify-center text-white text-sm font-bold flex-shrink-0 relative overflow-hidden">
+                          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-brand-400 to-brand-600 flex items-center justify-center text-white text-[11.5px] font-semibold flex-shrink-0 relative overflow-hidden">
                             <span>{emp.firstName?.[0]}{emp.lastName?.[0]}</span>
                             {emp.photoUrl && (
                               <img src={emp.photoUrl} alt=""
@@ -630,8 +648,8 @@ export default function Employees() {
                                 className="absolute inset-0 w-full h-full object-cover"/>
                             )}
                           </div>
-                          <div>
-                            <p className="text-base font-medium text-slate-700 flex items-center gap-1.5">
+                          <div className="min-w-0">
+                            <p className="text-[13.5px] font-medium text-slate-800 leading-tight flex items-center gap-1.5">
                               {emp.firstName} {emp.lastName}
                               {emp.isBlacklisted && (
                                 <span title="Blacklisted — flag during future onboarding" className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-700">🚫 BLACKLIST</span>
@@ -640,28 +658,28 @@ export default function Employees() {
                                 <span title={`Notice period ends ${emp.noticePeriodEndDate || ''}`} className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">NOTICE</span>
                               )}
                             </p>
-                            <p className="text-sm text-slate-400">{emp.email}</p>
+                            <p className="text-[12px] text-slate-400 truncate max-w-[240px]">{emp.email}</p>
                           </div>
                         </div>
                       </td>
-                      <td className="px-5 py-3.5 text-base text-slate-500 font-mono">{emp.employeeId}</td>
-                      <td className="px-5 py-3.5 text-base text-slate-600">{emp.department}</td>
-                      <td className="px-5 py-3.5"><span className={`px-2.5 py-1 rounded-full text-sm font-medium ${roleColors[emp.role]}`}>{roleLabel(emp.role)}</span></td>
-                      <td className="px-5 py-3.5 text-base text-slate-600">{emp.designation}</td>
-                      <td className="px-5 py-3.5 text-base text-slate-500">
+                      <td className="px-4 py-2.5 text-[12.5px] text-slate-500 font-mono whitespace-nowrap">{emp.employeeId}</td>
+                      <td className="px-4 py-2.5 text-[13px] text-slate-600 whitespace-nowrap">{emp.department}</td>
+                      <td className="px-4 py-2.5"><span className={`inline-block px-2 py-0.5 rounded-md text-[11.5px] font-medium whitespace-nowrap ${roleColors[emp.role]}`}>{roleLabel(emp.role)}</span></td>
+                      <td className="px-4 py-2.5 text-[13px] text-slate-600"><span className="block max-w-[260px] truncate" title={emp.designation}>{emp.designation}</span></td>
+                      <td className="px-4 py-2.5 text-[12.5px] text-slate-500 whitespace-nowrap">
                         {statusFilter === 'inactive'
                           ? (emp.exitDate ? new Date(emp.exitDate).toLocaleDateString('en-US',{day:'2-digit',month:'short',year:'numeric'}) : '—')
                           : (emp.joiningDate ? new Date(emp.joiningDate).toLocaleDateString('en-US',{day:'2-digit',month:'short',year:'numeric'}) : '—')}
                       </td>
-                      <td className="px-5 py-3.5">
-                        <div className="flex items-center gap-2">
+                      <td className="px-4 py-2.5">
+                        <div className="flex items-center gap-1">
                           {/* View shows PII — restrict to HR / Super Admin only */}
-                          {isAdmin && <button onClick={()=>openView(emp._id)} title="View" className="w-8 h-8 flex items-center justify-center rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"><Eye size={14}/></button>}
+                          {isAdmin && <button onClick={()=>openView(emp._id)} title="View" className="ea-btn hover:text-brand-700 hover:bg-brand-50"><Eye size={14}/></button>}
                           {/* Edit / status / delete are employee-management actions — HR / Super Admin only. */}
                           {isAdmin && (<>
-                          <button onClick={()=>openEdit(emp)} title="Edit" className="w-8 h-8 flex items-center justify-center rounded-lg bg-brand-50 text-brand-600 hover:bg-brand-100 transition-colors"><Edit2 size={14}/></button>
-                          <button onClick={()=>openStatus(emp)} title="Update employment status (notice period / exit / blacklist)" className="w-8 h-8 flex items-center justify-center rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 transition-colors text-[17px] font-bold">⚑</button>
-                          <button onClick={()=>handleDelete(emp._id)} title="Delete" className="w-8 h-8 flex items-center justify-center rounded-lg bg-red-50 text-red-500 hover:bg-red-100 transition-colors"><Trash2 size={14}/></button>
+                          <button onClick={()=>openEdit(emp)} title="Edit" className="ea-btn hover:text-brand-700 hover:bg-brand-50"><Edit2 size={14}/></button>
+                          <button onClick={()=>openStatus(emp)} title="Update employment status (notice period / exit / blacklist)" className="ea-btn hover:text-amber-600 hover:bg-amber-50 text-[15px]">⚑</button>
+                          <button onClick={()=>handleDelete(emp._id)} title="Delete" className="ea-btn hover:text-red-600 hover:bg-red-50"><Trash2 size={14}/></button>
                           </>)}
                         </div>
                       </td>
@@ -670,22 +688,22 @@ export default function Employees() {
                 </tbody>
               </table>
             </div>
-            <div className="flex items-center justify-between px-5 py-3 border-t border-slate-100">
-              <p className="text-base text-slate-500">Showing {Math.min((page-1)*limit+1, total)}–{Math.min(page*limit, total)} of {total} employees</p>
+            <div className="flex items-center justify-between px-4 py-2.5 border-t border-[#efeff4]">
+              <p className="text-[12.5px] text-slate-500">Showing {Math.min((page-1)*limit+1, total)}–{Math.min(page*limit, total)} of {total} employees</p>
               <div className="flex items-center gap-3">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-sm text-slate-500">Rows per page</span>
+                  <span className="text-[12px] text-slate-400">Rows</span>
                   <select
                     value={limit}
                     onChange={e => { setLimit(Number(e.target.value)); setPage(1); }}
-                    className="px-2 py-1.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-brand-400"
+                    className="h-8 px-2 text-[12.5px] border border-slate-200 rounded-lg focus:outline-none focus:border-brand-400"
                   >
                     {[10, 20, 30, 50, 100, 150].map(n => <option key={n} value={n}>{n}</option>)}
                   </select>
                 </div>
                 <div className="flex gap-2">
-                  <button onClick={()=>setPage(p=>Math.max(1,p-1))} disabled={page===1} className="w-8 h-8 flex items-center justify-center rounded-lg bg-slate-100 disabled:opacity-40 hover:bg-slate-200 transition-colors"><ChevronLeft size={16}/></button>
-                  <button onClick={()=>setPage(p=>Math.min(pages,p+1))} disabled={page>=pages} className="w-8 h-8 flex items-center justify-center rounded-lg bg-slate-100 disabled:opacity-40 hover:bg-slate-200 transition-colors"><ChevronRight size={16}/></button>
+                  <button onClick={()=>setPage(p=>Math.max(1,p-1))} disabled={page===1} className="w-8 h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white disabled:opacity-40 hover:bg-slate-50 transition-colors"><ChevronLeft size={15}/></button>
+                  <button onClick={()=>setPage(p=>Math.min(pages,p+1))} disabled={page>=pages} className="w-8 h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white disabled:opacity-40 hover:bg-slate-50 transition-colors"><ChevronRight size={15}/></button>
                 </div>
               </div>
             </div>
@@ -749,244 +767,254 @@ export default function Employees() {
         </div>
       )}
 
-      {modal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between p-6 border-b border-slate-100 flex-shrink-0">
-              <h3 className="font-display font-semibold text-slate-800 text-xl">{editEmp ? 'Edit Employee' : 'Add New Employee'}</h3>
-              <button onClick={()=>setModal(false)} className="w-8 h-8 flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"><X size={16}/></button>
+      {modal && createPortal(
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] z-[200] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden ef-pop">
+            <div className="flex items-center gap-3 px-5 py-3.5 border-b border-slate-100 flex-shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-brand-50 text-brand-700 grid place-items-center text-[13px] font-semibold flex-shrink-0">
+                {editEmp ? `${(form.firstName || '')[0] || ''}${(form.lastName || '')[0] || ''}`.toUpperCase() : <Plus size={16}/>}
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="font-display font-semibold text-slate-800 text-[16px] leading-tight">{editEmp ? 'Edit employee' : 'Add new employee'}</h3>
+                <p className="text-[12px] text-slate-400 truncate">{editEmp ? `${form.firstName} ${form.lastName}${form.employeeId ? ` · ${form.employeeId}` : ''}` : 'Fill in the basics — the rest can be added later.'}</p>
+              </div>
+              <button type="button" onClick={()=>setModal(false)} className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-100 text-slate-500" aria-label="Close"><X size={16}/></button>
             </div>
-            <form onSubmit={handleSave} className="p-6 space-y-4 overflow-y-auto flex-1">
-              <div className="grid grid-cols-2 gap-4">
-                {[['firstName','First Name'],['lastName','Last Name']].map(([f,l])=>(
-                  <div key={f}>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">{l}</label>
-                    <input value={form[f]} onChange={e=>setForm({...form,[f]:e.target.value})} required className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400 focus:ring-1 focus:ring-brand-400"/>
+            <form id="employee-form" onSubmit={handleSave} className="px-5 py-4 space-y-5 overflow-y-auto flex-1">
+              <section>
+                <p className="ef-sec">Basic details</p>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-3">
+                  {[['firstName','First name'],['lastName','Last name']].map(([f,l])=>(
+                    <div key={f}>
+                      <label className="ef-lbl">{l}</label>
+                      <input value={form[f]} onChange={e=>setForm({...form,[f]:e.target.value})} required className={FIELD}/>
+                    </div>
+                  ))}
+                  <div>
+                    <label className="ef-lbl">Work email</label>
+                    <input type="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})} required className={FIELD}/>
                   </div>
-                ))}
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-600 mb-1.5">Email</label>
-                <input type="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})} required className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400 focus:ring-1 focus:ring-brand-400"/>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-1.5">Company</label>
-                  <select value={form.company} onChange={e=>setForm({...form,company:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400">
-                    <option value="">Select...</option>
-                    {COMPANIES.map(c => <option key={c} value={c}>{c}</option>)}
-                  </select>
+                  <div>
+                    <label className="ef-lbl">Phone</label>
+                    <input value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})} className={FIELD}/>
+                  </div>
+                  {!editEmp && <div className="col-span-2">
+                    <label className="ef-lbl">Password</label>
+                    <input type="password" value={form.password} onChange={e=>setForm({...form,password:e.target.value})} required={!editEmp} className={FIELD}/>
+                  </div>}
                 </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-1.5">Employee ID</label>
-                  <input value={form.employeeId} onChange={e=>setForm({...form,employeeId:e.target.value})} placeholder="e.g. NXT0001" className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base font-mono focus:outline-none focus:border-brand-400 focus:ring-1 focus:ring-brand-400"/>
-                  <p className="text-[13px] text-slate-400 mt-1">{editEmp ? 'Change if needed — must be unique.' : 'Auto-suggested based on Company.'}</p>
+              </section>
+
+              <section className="ef-block">
+                <p className="ef-sec">Work</p>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-3">
+                  <div>
+                    <label className="ef-lbl">Company</label>
+                    <select value={form.company} onChange={e=>setForm({...form,company:e.target.value})} className={FIELD}>
+                      <option value="">Select...</option>
+                      {COMPANIES.map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="ef-lbl">
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span>Employee ID</span>
+                        <span className="text-[11px] font-normal text-slate-400 truncate">{editEmp ? 'must be unique' : 'auto-suggested'}</span>
+                      </span>
+                    </label>
+                    <input value={form.employeeId} onChange={e=>setForm({...form,employeeId:e.target.value})} placeholder="e.g. NXT0001" className={`${FIELD} font-mono tracking-wide`}/>
+                  </div>
+                  <div>
+                    <label className="ef-lbl">Department</label>
+                    <select value={form.department} onChange={e=>setForm({...form,department:e.target.value})} className={FIELD}>
+                      <option value="">Select...</option>
+                      {departments.map(d=><option key={d}>{d}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="ef-lbl">Designation</label>
+                    <select value={form.designation} onChange={e=>setForm({...form,designation:e.target.value})} className={FIELD}>
+                      <option value="">Select...</option>
+                      {designations.map(d=><option key={d}>{d}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="ef-lbl">Role</label>
+                    <select value={form.role} onChange={e=>setForm({...form,role:e.target.value})} className={FIELD}>
+                      {roles.map(r=><option key={r} value={r}>{roleLabel(r)}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="ef-lbl">Joining date</label>
+                    <input type="date" value={form.joiningDate} onChange={e=>setForm({...form,joiningDate:e.target.value})} className={FIELD}/>
+                  </div>
+                  <div>
+                    <label className="ef-lbl">Reporting person</label>
+                    <select value={form.reportingManagerId} onChange={e=>setForm({...form,reportingManagerId:e.target.value})} className={FIELD}>
+                      <option value="">None</option>
+                      {managers.map(m => <option key={m._id} value={m._id}>{m.firstName} {m.lastName}{m.designation ? ` — ${m.designation}` : ''}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="ef-lbl">Secondary reporting person</label>
+                    <select value={form.approvingAuthorityId} onChange={e=>setForm({...form,approvingAuthorityId:e.target.value})} className={FIELD}>
+                      <option value="">None</option>
+                      {/* Use the same leadership list as Reporting Person — admin
+                          shouldn't be able to pick a trainee as an approver. */}
+                      {managers.map(m => <option key={m._id} value={m._id}>{m.firstName} {m.lastName}{m.designation ? ` — ${m.designation}` : ''}</option>)}
+                    </select>
+                  </div>
                 </div>
-              </div>
-              {!editEmp && <div>
-                <label className="block text-sm font-medium text-slate-600 mb-1.5">Password</label>
-                <input type="password" value={form.password} onChange={e=>setForm({...form,password:e.target.value})} required={!editEmp} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400 focus:ring-1 focus:ring-brand-400"/>
-              </div>}
-<div className="grid grid-cols-2 gap-4">
-                 <div>
-                   <label className="block text-sm font-medium text-slate-600 mb-1.5">Department</label>
-                   <select value={form.department} onChange={e=>setForm({...form,department:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400">
-                     <option value="">Select...</option>
-                     {departments.map(d=><option key={d}>{d}</option>)}
-                   </select>
-                 </div>
-                 <div>
-                   <label className="block text-sm font-medium text-slate-600 mb-1.5">Role</label>
-                   <select value={form.role} onChange={e=>setForm({...form,role:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400">
-                     {roles.map(r=><option key={r} value={r}>{roleLabel(r)}</option>)}
-                   </select>
-                 </div>
-               </div>
-               <div className="grid grid-cols-2 gap-4">
-                 <div>
-                   <label className="block text-sm font-medium text-slate-600 mb-1.5">Designation</label>
-                   <select value={form.designation} onChange={e=>setForm({...form,designation:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400">
-                     <option value="">Select...</option>
-                     {designations.map(d=><option key={d}>{d}</option>)}
-                   </select>
-                 </div>
-                 <div>
-                   <label className="block text-sm font-medium text-slate-600 mb-1.5">Reporting Person</label>
-                   <select value={form.reportingManagerId} onChange={e=>setForm({...form,reportingManagerId:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400">
-                     <option value="">None</option>
-                     {managers.map(m => <option key={m._id} value={m._id}>{m.firstName} {m.lastName}{m.designation ? ` — ${m.designation}` : ''}</option>)}
-                   </select>
-                 </div>
-               </div>
-               <div className="grid grid-cols-2 gap-4">
-                 <div>
-                   <label className="block text-sm font-medium text-slate-600 mb-1.5">Secondary Reporting Person</label>
-                   <select value={form.approvingAuthorityId} onChange={e=>setForm({...form,approvingAuthorityId:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400">
-                     <option value="">None</option>
-                     {/* Use the same leadership list as Reporting Person — admin
-                         shouldn't be able to pick a trainee as an approver. */}
-                     {managers.map(m => <option key={m._id} value={m._id}>{m.firstName} {m.lastName}{m.designation ? ` — ${m.designation}` : ''}</option>)}
-                   </select>
-                 </div>
-               </div>
-               <div className="grid grid-cols-2 gap-4">
-                 <div>
-                   <label className="block text-sm font-medium text-slate-600 mb-1.5">Joining Date</label>
-                   <input type="date" value={form.joiningDate} onChange={e=>setForm({...form,joiningDate:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
-                 </div>
-                 <div>
-                   <label className="block text-sm font-medium text-slate-600 mb-1.5">Phone</label>
-                   <input value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
-                 </div>
-               </div>
+              </section>
+
               {/* Personal */}
-              <div className="border-t border-slate-100 pt-4">
-                <p className="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-3">Personal</p>
-                <div className="grid grid-cols-2 gap-3">
+              <div className="ef-block">
+                <p className="ef-sec">Personal</p>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-3">
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Nickname</label>
-                    <input value={form.nickName} onChange={e=>setForm({...form,nickName:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">Nickname</label>
+                    <input value={form.nickName} onChange={e=>setForm({...form,nickName:e.target.value})} className={FIELD}/>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Date of Birth</label>
-                    <input type="date" value={form.dateOfBirth} onChange={e=>setForm({...form,dateOfBirth:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">Date of Birth</label>
+                    <input type="date" value={form.dateOfBirth} onChange={e=>setForm({...form,dateOfBirth:e.target.value})} className={FIELD}/>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Gender</label>
-                    <select value={form.gender} onChange={e=>setForm({...form,gender:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400">
+                    <label className="ef-lbl">Gender</label>
+                    <select value={form.gender} onChange={e=>setForm({...form,gender:e.target.value})} className={FIELD}>
                       <option value="">Select...</option>
                       {['Male','Female','Other'].map(o=><option key={o}>{o}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Marital Status</label>
-                    <select value={form.maritalStatus} onChange={e=>setForm({...form,maritalStatus:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400">
+                    <label className="ef-lbl">Marital Status</label>
+                    <select value={form.maritalStatus} onChange={e=>setForm({...form,maritalStatus:e.target.value})} className={FIELD}>
                       <option value="">Select...</option>
                       {['Single','Married'].map(o=><option key={o}>{o}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Blood Group</label>
-                    <select value={form.bloodGroup} onChange={e=>setForm({...form,bloodGroup:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400">
+                    <label className="ef-lbl">Blood Group</label>
+                    <select value={form.bloodGroup} onChange={e=>setForm({...form,bloodGroup:e.target.value})} className={FIELD}>
                       <option value="">Select...</option>
                       {['A+','A-','A1+','A1-','B+','B-','AB+','AB-','A1B+','A1B-','O+','O-'].map(o=><option key={o}>{o}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Nationality</label>
-                    <input value={form.nationality} onChange={e=>setForm({...form,nationality:e.target.value})} placeholder="e.g. Indian" className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">Nationality</label>
+                    <input value={form.nationality} onChange={e=>setForm({...form,nationality:e.target.value})} placeholder="e.g. Indian" className={FIELD}/>
                   </div>
                 </div>
               </div>
 
               {/* Contact */}
-              <div className="border-t border-slate-100 pt-4">
-                <p className="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-3">Contact</p>
-                <div className="grid grid-cols-2 gap-3">
+              <div className="ef-block">
+                <p className="ef-sec">Contact</p>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-3">
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Personal Email</label>
-                    <input type="email" value={form.personalEmail} onChange={e=>setForm({...form,personalEmail:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">Personal Email</label>
+                    <input type="email" value={form.personalEmail} onChange={e=>setForm({...form,personalEmail:e.target.value})} className={FIELD}/>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Work Phone</label>
-                    <input value={form.workPhone} onChange={e=>setForm({...form,workPhone:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">Work Phone</label>
+                    <input value={form.workPhone} onChange={e=>setForm({...form,workPhone:e.target.value})} className={FIELD}/>
                   </div>
-                  <div className="col-span-2 pt-2">
-                    <p className="text-sm font-semibold text-slate-500">Present Address</p>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Address Line 1 / House or Door Number</label>
-                    <input value={form.addressLine1} onChange={e=>setForm({...form,addressLine1:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                  <div className="col-span-2 pt-1">
+                    <p className="text-[12px] font-semibold text-slate-600">Present Address</p>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Address Line 2 / Street or Area</label>
-                    <input value={form.addressLine2} onChange={e=>setForm({...form,addressLine2:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">Address Line 1 / House or Door Number</label>
+                    <input value={form.addressLine1} onChange={e=>setForm({...form,addressLine1:e.target.value})} className={FIELD}/>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Village / City</label>
-                    <input value={form.addressCity} onChange={e=>setForm({...form,addressCity:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">Address Line 2 / Street or Area</label>
+                    <input value={form.addressLine2} onChange={e=>setForm({...form,addressLine2:e.target.value})} className={FIELD}/>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">District</label>
-                    <input value={form.addressDistrict} onChange={e=>setForm({...form,addressDistrict:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">Village / City</label>
+                    <input value={form.addressCity} onChange={e=>setForm({...form,addressCity:e.target.value})} className={FIELD}/>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">State</label>
-                    <input value={form.addressState} onChange={e=>setForm({...form,addressState:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">District</label>
+                    <input value={form.addressDistrict} onChange={e=>setForm({...form,addressDistrict:e.target.value})} className={FIELD}/>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Postal Code / PIN Code</label>
-                    <input value={form.addressPincode} onChange={e=>setForm({...form,addressPincode:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">State</label>
+                    <input value={form.addressState} onChange={e=>setForm({...form,addressState:e.target.value})} className={FIELD}/>
+                  </div>
+                  <div>
+                    <label className="ef-lbl">Postal Code / PIN Code</label>
+                    <input value={form.addressPincode} onChange={e=>setForm({...form,addressPincode:e.target.value})} className={FIELD}/>
                   </div>
                   <div className="col-span-2">
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Country</label>
-                    <input value={form.addressCountry} onChange={e=>setForm({...form,addressCountry:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">Country</label>
+                    <input value={form.addressCountry} onChange={e=>setForm({...form,addressCountry:e.target.value})} className={FIELD}/>
                   </div>
 
-                  <div className="col-span-2 pt-2">
-                    <p className="text-sm font-semibold text-slate-500">Permanent Address</p>
+                  <div className="col-span-2 pt-1">
+                    <p className="text-[12px] font-semibold text-slate-600">Permanent Address</p>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Address Line 1 / House or Door Number</label>
-                    <input value={form.permanentAddressLine1} onChange={e=>setForm({...form,permanentAddressLine1:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">Address Line 1 / House or Door Number</label>
+                    <input value={form.permanentAddressLine1} onChange={e=>setForm({...form,permanentAddressLine1:e.target.value})} className={FIELD}/>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Address Line 2 / Street or Area</label>
-                    <input value={form.permanentAddressLine2} onChange={e=>setForm({...form,permanentAddressLine2:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">Address Line 2 / Street or Area</label>
+                    <input value={form.permanentAddressLine2} onChange={e=>setForm({...form,permanentAddressLine2:e.target.value})} className={FIELD}/>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Village / City</label>
-                    <input value={form.permanentAddressCity} onChange={e=>setForm({...form,permanentAddressCity:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">Village / City</label>
+                    <input value={form.permanentAddressCity} onChange={e=>setForm({...form,permanentAddressCity:e.target.value})} className={FIELD}/>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">District</label>
-                    <input value={form.permanentAddressDistrict} onChange={e=>setForm({...form,permanentAddressDistrict:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">District</label>
+                    <input value={form.permanentAddressDistrict} onChange={e=>setForm({...form,permanentAddressDistrict:e.target.value})} className={FIELD}/>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">State</label>
-                    <input value={form.permanentAddressState} onChange={e=>setForm({...form,permanentAddressState:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">State</label>
+                    <input value={form.permanentAddressState} onChange={e=>setForm({...form,permanentAddressState:e.target.value})} className={FIELD}/>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Postal Code / PIN Code</label>
-                    <input value={form.permanentAddressPincode} onChange={e=>setForm({...form,permanentAddressPincode:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">Postal Code / PIN Code</label>
+                    <input value={form.permanentAddressPincode} onChange={e=>setForm({...form,permanentAddressPincode:e.target.value})} className={FIELD}/>
                   </div>
                   <div className="col-span-2">
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Country</label>
-                    <input value={form.permanentAddressCountry} onChange={e=>setForm({...form,permanentAddressCountry:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">Country</label>
+                    <input value={form.permanentAddressCountry} onChange={e=>setForm({...form,permanentAddressCountry:e.target.value})} className={FIELD}/>
                   </div>
                 </div>
               </div>
 
               {/* Emergency Contact */}
-              <div className="border-t border-slate-100 pt-4">
-                <p className="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-3">Emergency Contact</p>
-                <div className="grid grid-cols-3 gap-3">
+              <div className="ef-block">
+                <p className="ef-sec">Emergency Contact</p>
+                <div className="grid grid-cols-3 gap-x-3 gap-y-3">
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Name</label>
-                    <input value={form.emergencyContactName} onChange={e=>setForm({...form,emergencyContactName:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">Name</label>
+                    <input value={form.emergencyContactName} onChange={e=>setForm({...form,emergencyContactName:e.target.value})} className={FIELD}/>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Phone</label>
-                    <input value={form.emergencyContactPhone} onChange={e=>setForm({...form,emergencyContactPhone:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">Phone</label>
+                    <input value={form.emergencyContactPhone} onChange={e=>setForm({...form,emergencyContactPhone:e.target.value})} className={FIELD}/>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Relationship</label>
-                    <input value={form.emergencyContactRelation} onChange={e=>setForm({...form,emergencyContactRelation:e.target.value})} placeholder="e.g. Father" className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">Relationship</label>
+                    <input value={form.emergencyContactRelation} onChange={e=>setForm({...form,emergencyContactRelation:e.target.value})} placeholder="e.g. Father" className={FIELD}/>
                   </div>
                 </div>
               </div>
 
               {/* Experience + Expertise */}
-              <div className="border-t border-slate-100 pt-4">
-                <p className="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-3">Experience & Expertise</p>
-                <div className="grid grid-cols-2 gap-3">
+              <div className="ef-block">
+                <p className="ef-sec">Experience & Expertise</p>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-3">
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Total Experience</label>
-                    <input value={form.totalExperience} onChange={e=>setForm({...form,totalExperience:e.target.value})} placeholder="e.g. 5 years 3 months" className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                    <label className="ef-lbl">Total Experience</label>
+                    <input value={form.totalExperience} onChange={e=>setForm({...form,totalExperience:e.target.value})} placeholder="e.g. 5 years 3 months" className={FIELD}/>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Work Location</label>
-                    <select value={form.workLocation} onChange={e=>setForm({...form,workLocation:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400">
+                    <label className="ef-lbl">Work Location</label>
+                    <select value={form.workLocation} onChange={e=>setForm({...form,workLocation:e.target.value})} className={FIELD}>
                       <option value="">Select...</option>
                       {locations.map(l=><option key={l}>{l}</option>)}
                       {form.workLocation && !locations.includes(form.workLocation) && (
@@ -995,19 +1023,19 @@ export default function Employees() {
                     </select>
                   </div>
                   <div className="col-span-2">
-                    <label className="block text-sm font-medium text-slate-600 mb-1.5">Expertise / Skills</label>
-                    <textarea rows={2} value={form.expertise} onChange={e=>setForm({...form,expertise:e.target.value})} placeholder="e.g. React, Node.js, Python (comma separated)" className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400 resize-none"/>
+                    <label className="ef-lbl">Expertise / Skills</label>
+                    <textarea rows={2} value={form.expertise} onChange={e=>setForm({...form,expertise:e.target.value})} placeholder="e.g. React, Node.js, Python (comma separated)" className={`${FIELD} h-auto py-2 resize-none`}/>
                   </div>
                 </div>
               </div>
 
               {/* Status (Current / Ex Employee) — admin can toggle here */}
               {editEmp && (
-                <div className="border-t border-slate-100 pt-4">
-                  <p className="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-3">Employment Status</p>
-                  <div className="grid grid-cols-2 gap-3">
+                <div className="ef-block">
+                  <p className="ef-sec">Employment Status</p>
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-3">
                     <div>
-                      <label className="block text-sm font-medium text-slate-600 mb-1.5">Status</label>
+                      <label className="ef-lbl">Status</label>
                       <select value={form.status} onChange={e=>{
                         const next = e.target.value;
                         // Resigning must go through the Exit Interview process,
@@ -1020,7 +1048,7 @@ export default function Employees() {
                           return;
                         }
                         setForm({...form,status:next});
-                      }} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400">
+                      }} className={FIELD}>
                         <option value="active">Active (Current Employee)</option>
                         <option value="notice_period">Notice Period</option>
                         <option value="resigned">Resigned</option>
@@ -1035,8 +1063,8 @@ export default function Employees() {
                       )}
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-slate-600 mb-1.5">Employment Type</label>
-                      <select value={form.employmentType} onChange={e=>setForm({...form,employmentType:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400">
+                      <label className="ef-lbl">Employment Type</label>
+                      <select value={form.employmentType} onChange={e=>setForm({...form,employmentType:e.target.value})} className={FIELD}>
                         <option value="">Select...</option>
                         {['Full Time','Part Time','Contract','Intern','Consultant'].map(o=><option key={o}>{o}</option>)}
                       </select>
@@ -1044,8 +1072,8 @@ export default function Employees() {
                     {/* Exit Date — only meaningful when status != active. */}
                     {form.status !== 'active' && (
                       <div className="col-span-2">
-                        <label className="block text-sm font-medium text-slate-600 mb-1.5">Exit Date <span className="text-slate-400 font-normal">(when they left)</span></label>
-                        <input type="date" value={form.exitDate} onChange={e=>setForm({...form,exitDate:e.target.value})} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-base focus:outline-none focus:border-brand-400"/>
+                        <label className="ef-lbl">Exit Date <span className="text-slate-400 font-normal">(when they left)</span></label>
+                        <input type="date" value={form.exitDate} onChange={e=>setForm({...form,exitDate:e.target.value})} className={FIELD}/>
                       </div>
                     )}
                   </div>
@@ -1056,8 +1084,8 @@ export default function Employees() {
                   employee. Lets admin grant/revoke internal app access
                   inline instead of a second trip to the Apps page. */}
               {editEmp && (
-                <div className="border-t border-slate-100 pt-4">
-                  <p className="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-3">App Access</p>
+                <div className="ef-block">
+                  <p className="ef-sec">App Access</p>
                   <AppAccessPicker
                     apps={appAccessList}
                     selected={selectedApps}
@@ -1069,8 +1097,8 @@ export default function Employees() {
 
               {/* Leave Balance — read-only. Calculated, not entered. */}
               {editEmp && (
-                <div className="border-t border-slate-100 pt-4">
-                  <p className="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-1">Leave Balance</p>
+                <div className="ef-block">
+                  <p className="ef-sec">Leave Balance</p>
                   <p className="text-[13px] text-slate-500 mb-3">
                     Worked out from the joining date and the leave taken. Change it under
                     Settings &rarr; Leave Tracker &rarr; Leave Accrual.
@@ -1078,7 +1106,7 @@ export default function Employees() {
                   {leaveBalance === null ? (
                     <p className="text-[13px] text-slate-400">Loading balance...</p>
                   ) : (
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-3">
                       {[
                         ['casual', 'Casual', 'days', c => `${c.available} of ${c.granted ?? '-'}`],
                         ['permission', 'Permission', 'hours', c => `${c.availableYear}h of ${c.grantedYear}h`],
@@ -1104,7 +1132,7 @@ export default function Employees() {
                   Yet to check-in and every attendance report without losing
                   access to the system. Per person, not per role. */}
               {editEmp && (
-                <div className="border-t border-slate-100 pt-4">
+                <div className="ef-block">
                   <label className="flex items-center gap-3 cursor-pointer">
                     <input
                       type="checkbox"
@@ -1113,7 +1141,7 @@ export default function Employees() {
                       className="w-4 h-4 accent-brand-600"
                     />
                     <div>
-                      <p className="text-base font-medium text-slate-700">Track attendance for this employee</p>
+                      <p className="text-[13px] font-medium text-slate-700">Track attendance for this employee</p>
                       <p className="text-[13px] text-slate-400">
                         Off means they never appear in Yet to check-in or any attendance report,
                         however they clock in or out. They can still sign in normally — this only
@@ -1141,7 +1169,7 @@ export default function Employees() {
                         className="w-4 h-4 accent-brand-600"
                       />
                       <div>
-                        <p className="text-base font-medium text-slate-700">Exempt from minimum checkout hours</p>
+                        <p className="text-[13px] font-medium text-slate-700">Exempt from minimum checkout hours</p>
                         <p className="text-[13px] text-slate-400">
                           On General or UK Shift, checkout is normally blocked until 8h 30m (minus
                           approved permission/half-day leave) is completed. On means this employee can
@@ -1153,16 +1181,16 @@ export default function Employees() {
                 </div>
               )}
 
-              <div className="flex gap-3 pt-2">
-                <button type="button" onClick={()=>setModal(false)} className="flex-1 border border-slate-200 text-slate-600 py-2.5 rounded-xl text-base font-medium hover:bg-slate-50 transition-colors">Cancel</button>
-                <button type="submit" disabled={saving} className="flex-1 bg-brand-600 hover:bg-brand-500 text-white py-2.5 rounded-xl text-base font-medium transition-colors disabled:opacity-60">
-                  {saving ? 'Saving...' : editEmp ? 'Update' : 'Create'}
-                </button>
-              </div>
             </form>
+            <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-slate-100 bg-slate-50/60 flex-shrink-0">
+              <button type="button" onClick={()=>setModal(false)} className="h-9 px-4 rounded-lg border border-slate-200 bg-white text-slate-600 text-[13px] font-medium hover:bg-slate-50 transition-colors">Cancel</button>
+              <button type="submit" form="employee-form" disabled={saving} className="h-9 px-5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-[13px] font-semibold transition-colors disabled:opacity-60 inline-flex items-center gap-1.5">
+                {saving ? 'Saving...' : editEmp ? <><CheckCircle2 size={14}/> Update</> : <><Plus size={14}/> Create</>}
+              </button>
+            </div>
           </div>
         </div>
-      )}
+      , document.body)}
 
       {/* Update Employment Status modal — focused workflow for notice period
           and exit. Captures applied date, end date, reason, rehire flag,

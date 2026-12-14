@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 420" preserveAspectRatio="xMaxYMid slice">
+  <style>.cl{animation:c 26s ease-in-out infinite alternate}.cl2{animation:c 32s ease-in-out -8s infinite alternate}.sun{transform-box:fill-box;transform-origin:center;animation:s 5s ease-in-out infinite}.bd{animation:bd 9s ease-in-out infinite}@keyframes c{from{transform:translateX(0)}to{transform:translateX(-90px)}}@keyframes s{0%,100%{transform:scale(1);opacity:.75}50%{transform:scale(1.12);opacity:.95}}@keyframes bd{0%,100%{transform:translate(0,0)}50%{transform:translate(-30px,-8px)}}@media (prefers-reduced-motion: reduce){*{animation:none!important}}</style>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".55" stop-color="#f5f2ff"/>
+      <stop offset="1" stop-color="#e9f5ff"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="78%" cy="30%" r="22%">
+      <stop offset="0" stop-color="#ffe7b3" stop-opacity=".95"/>
+      <stop offset=".45" stop-color="#ffd6a0" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#ffd6a0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="h1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9d2fb"/><stop offset="1" stop-color="#ece8fe"/></linearGradient>
+    <linearGradient id="h2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c3e9f6"/><stop offset="1" stop-color="#e3f5fb"/></linearGradient>
+    <linearGradient id="h3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bfe6cc"/><stop offset="1" stop-color="#e2f4e8"/></linearGradient>
+    <linearGradient id="fadeL" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity="1"/>
+      <stop offset=".38" stop-color="#fff" stop-opacity=".85"/>
+      <stop offset=".62" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="420" fill="url(#sky)"/>
+  <circle cx="1250" cy="126" r="300" fill="url(#sun)"/>
+  <circle class="sun" cx="1250" cy="126" r="46" fill="#ffd98a" opacity=".75"/>
+  <!-- clouds -->
+  <g fill="#fff" opacity=".9" class="cl">
+    <ellipse cx="1030" cy="92" rx="70" ry="18"/><ellipse cx="1068" cy="80" rx="40" ry="20"/>
+    <ellipse cx="1430" cy="150" rx="80" ry="16"/><ellipse cx="1462" cy="140" rx="38" ry="16"/>
+  </g>
+  <!-- birds -->
+  <g fill="none" stroke="#7a74a0" stroke-width="2.4" stroke-linecap="round" opacity=".55" class="bd">
+    <path d="M1120 120 q8 -8 16 0 q8 -8 16 0"/><path d="M1160 100 q6 -6 12 0 q6 -6 12 0"/><path d="M1340 86 q7 -7 14 0 q7 -7 14 0"/>
+  </g>
+  <!-- hills -->
+  <path d="M560 300 C760 200 900 230 1040 250 S1340 170 1600 210 L1600 420 L560 420 Z" fill="url(#h1)"/>
+  <path d="M480 340 C700 270 860 300 1020 310 S1360 250 1600 290 L1600 420 L480 420 Z" fill="url(#h2)"/>
+  <path d="M400 380 C640 330 820 360 1000 362 S1380 320 1600 350 L1600 420 L400 420 Z" fill="url(#h3)"/>
+  <!-- trees -->
+  <g fill="#8fcfa4">
+    <path d="M1180 352 l14 -40 l14 40 z"/><path d="M1206 356 l10 -30 l10 30 z"/>
+    <path d="M1460 336 l16 -46 l16 46 z"/><path d="M1490 340 l11 -32 l11 32 z"/>
+  </g>
+  <!-- keep the text side calm -->
+  <rect width="1600" height="420" fill="url(#fadeL)"/>
+</svg>

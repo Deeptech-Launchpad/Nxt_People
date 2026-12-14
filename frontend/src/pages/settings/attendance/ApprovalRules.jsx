@@ -7,6 +7,7 @@ import ApprovalEditor from './ApprovalEditor';
 import { roleLabel } from '../../../utils/roles';
 import useSortable from '../../../components/table/useSortable';
 import SortableTh from '../../../components/table/SortableTh';
+import { askConfirm } from '../../../utils/confirm';
 
 // Approvals — who a request goes to, and in what order.
 //
@@ -106,8 +107,8 @@ export default function ApprovalRules({ service = null }) {
       .finally(() => setBusy(false));
   };
 
-  const remove = rule => {
-    if (!window.confirm(`Delete "${rule.name}"?`)) return;
+  const remove = async rule => {
+    if (!await askConfirm(`Delete "${rule.name}"?`)) return;
     api.delete(`/approval-rules/${rule.id}`)
       .then(() => { toast.success('Approval deleted'); load(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not delete'));

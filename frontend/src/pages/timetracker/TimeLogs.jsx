@@ -6,6 +6,10 @@ import BackButton from '../../components/BackButton';
 import useSortable from '../../components/table/useSortable';
 import SortableTh from '../../components/table/SortableTh';
 
+// Local calendar date as YYYY-MM-DD. toISOString() is UTC, so east of UTC a
+// local midnight turns into the PREVIOUS day and the week shifts by one.
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 function weekStart(offset = 0) {
   const d = new Date();
   const day = d.getDay();
@@ -18,7 +22,7 @@ export default function TimeLogs() {
   const [week, setWeek] = useState(0);
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [form, setForm] = useState({ date: new Date().toISOString().split('T')[0], project: '', task: '', hours: '', description: '' });
+  const [form, setForm] = useState({ date: ymd(new Date()), project: '', task: '', hours: '', description: '' });
   const [saving, setSaving] = useState(false);
 
   const ws = weekStart(week);
@@ -31,7 +35,8 @@ export default function TimeLogs() {
     api.get('/timesheets/my').then(r => setLogs(r.data.data || [])).catch(() => {}).finally(() => setLoading(false));
   }, [week]);
 
-  const weekEntries = logs.flatMap(ts => ts.entries || []).filter(e => { const d = new Date(e.date); return d >= ws && d <= weEnd; });
+  const wsY = ymd(ws), weY = ymd(we);
+  const weekEntries = logs.flatMap(ts => ts.entries || []).filter(e => { const d = String(e.date).slice(0, 10); return d >= wsY && d <= weY; });
   const sort = useSortable(weekEntries, {
     id: 'time-logs',
     columns: {
@@ -43,15 +48,28 @@ export default function TimeLogs() {
     },
   });
 
+  const reload = () => { setLoading(true); return api.get('/timesheets/my').then(r => setLogs(r.data.data || [])).catch(() => {}).finally(() => setLoading(false)); };
+
   const handleAdd = async (e) => {
-    e.preventDefault(); setSaving(true);
+    e.preventDefault();
+    if (form.date < wsY || form.date > weY) { toast.error(`Pick a date inside ${weekLabel}.`); return; }
+    setSaving(true);
     try {
-      await api.post('/timesheets', { weekStartDate: ws, weekEndDate: we, entries: [form], status: 'draft' });
+      // One timesheet per week: add to this week's open draft if there is one,
+      // rather than creating a separate one-entry timesheet for every log.
+      const open = logs.find(t => String(t.weekStartDate).slice(0, 10) === wsY && ['draft', 'rejected'].includes(t.status));
+      if (open) {
+        const keep = (open.entries || []).map(x => ({ date: String(x.date).slice(0, 10), projectId: x.projectId, project: x.project, taskId: x.taskId, task: x.task, hours: x.hours, description: x.description }));
+        await api.put(`/timesheets/${open._id}`, { entries: [...keep, form] });
+      } else if (logs.some(t => String(t.weekStartDate).slice(0, 10) === wsY)) {
+        toast.error('This week is already submitted, so no more logs can be added to it.'); return;
+      } else {
+        await api.post('/timesheets', { weekStartDate: wsY, weekEndDate: weY, entries: [form], status: 'draft' });
+      }
       toast.success('Time log added!');
-      setForm({ date: new Date().toISOString().split('T')[0], project: '', task: '', hours: '', description: '' });
-      setLoading(true);
-      api.get('/timesheets/my').then(r => setLogs(r.data.data || [])).catch(() => {}).finally(() => setLoading(false));
-    } catch { toast.error('Failed to add log'); }
+      setForm({ date: ymd(new Date()), project: '', task: '', hours: '', description: '' });
+      reload();
+    } catch (err) { toast.error(err.response?.data?.message || 'Failed to add log'); }
     finally { setSaving(false); }
   };
 
@@ -74,7 +92,7 @@ export default function TimeLogs() {
       <form onSubmit={handleAdd} className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
         <p className="text-[15px] font-semibold text-slate-700 mb-3">Add Time Log</p>
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-          <input type="date" value={form.date} onChange={e => setForm({...form, date: e.target.value})}
+          <input type="date" min={wsY} max={weY} value={form.date} onChange={e => setForm({...form, date: e.target.value})}
             className="border border-slate-200 rounded-lg px-3 py-2 text-[14px] focus:outline-none focus:border-blue-400"/>
           <input placeholder="Project" value={form.project} onChange={e => setForm({...form, project: e.target.value})}
             className="border border-slate-200 rounded-lg px-3 py-2 text-[14px] focus:outline-none focus:border-blue-400"/>

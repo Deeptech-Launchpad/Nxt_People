@@ -263,6 +263,8 @@ app.use('/api', (req, res, next) => {
 
 // ── Routes ─────────────────────────────────────────────────────────────────────
 app.use('/api/auth',             authLimiter, require('./routes/auth'));
+// Sign-in screen facts (date, open/closed, next holiday) — no login, no personal data.
+app.use('/api/public',           authLimiter, require('./routes/public'));
 app.use('/api/mfa',              require('./routes/mfa'));
 app.use('/api/employees',        require('./routes/employees'));
 // Operations -> Employee Information. Groups here are distribution lists, not
@@ -277,6 +279,7 @@ app.use('/api/employee-info-settings',    require('./routes/employee-info-settin
 app.use('/api/employee-info-permissions', require('./routes/employee-info-permissions'));
 app.use('/api/employee-records',          require('./routes/employee-records'));
 app.use('/api/employee-activity',         require('./routes/employee-activity'));
+app.use('/api/employee-lifecycle',        require('./routes/employee-lifecycle'));
 app.use('/api/record-approvals',          require('./routes/record-approvals'));
 app.use('/api/attendance',       require('./routes/attendance'));
 // Editing a reportee's entry. Its own file because the checks it needs — the
@@ -302,6 +305,27 @@ app.use('/api/pay-periods',      require('./routes/pay-periods'));
 app.use('/api/work-calendars',   require('./routes/work-calendars'));
 app.use('/api/leave-config',     require('./routes/leave-config'));
 app.use('/api/attendance-config', require('./routes/attendance-config'));
+app.use('/api/attendance-lock', require('./routes/attendance-lock'));
+app.use('/api/overtime', require('./routes/overtime'));
+app.use('/api/shift-swap', require('./routes/shift-swap'));
+app.use('/api/privacy', require('./routes/privacy'));
+app.use('/api/leave-year-end', require('./routes/leave-year-end'));
+app.use('/api/night-safety', require('./routes/night-safety'));
+app.use('/api/pending-actions', require('./routes/pending-actions'));
+app.use('/api/payroll-extras', require('./routes/payroll-extras'));
+app.use('/api/increment-planning', require('./routes/increment-planning'));
+app.use('/api/project-hours', require('./routes/project-hours'));
+app.use('/api/benefits', require('./routes/benefits'));
+app.use('/api/attendance-methods', require('./routes/attendance-methods'));
+app.use('/api/kiosk', require('./routes/kiosk'));
+app.use('/api/headcount', require('./routes/headcount'));
+app.use('/api/payroll-ecr', require('./routes/payroll-ecr'));
+app.use('/api/insights', require('./routes/insights'));
+app.use('/api/compliance-calendar', require('./routes/compliance-calendar'));
+app.use('/api/payroll/ctc-calculator', require('./routes/ctc-calculator'));
+app.use('/api/attendance-streak', require('./routes/streaks'));
+app.use('/api/inbox', require('./routes/inbox'));
+app.use('/api/payroll-safety', require('./routes/payroll-safety'));
 app.use('/api/org-setup',        require('./routes/org-setup'));
 app.use('/api/org-users',        require('./routes/org-users'));
 app.use('/api/org-details',      require('./routes/org-details'));
@@ -342,11 +366,15 @@ app.use('/api/feedback',         require('./routes/feedback'));
 app.use('/api/documents',        require('./routes/documents'));
 app.use('/api/exit',             require('./routes/exit'));
 app.use('/api/exit-interview',   require('./routes/exit-interview'));
+app.use('/api/exit-fnf',         require('./routes/exit-fnf'));
 app.use('/api/roster',           require('./routes/roster'));
 app.use('/api/payroll',                       require('./routes/payroll'));
 app.use('/api/payroll/increments',            require('./routes/payroll-increments'));
 app.use('/api/payroll/templates',             require('./routes/payroll-templates'));
 app.use('/api/payroll/compliance-settings',   require('./routes/payroll-compliance-settings'));
+app.use('/api/payroll/wage-rules',            require('./routes/payroll-wage-rules'));
+app.use('/api/payroll/tax-proofs',            require('./routes/payroll-tax-proofs'));
+app.use('/api/payroll/mypay',                 require('./routes/payroll-mypay'));
 app.use('/api/payroll/declaration-windows',   require('./routes/payroll-declaration-windows'));
 app.use('/api/payroll/reports',               require('./routes/payroll-reports'));
 app.use('/api/encashments',      require('./routes/encashments'));
@@ -359,9 +387,21 @@ app.use('/api/org',              require('./routes/org'));
 app.use('/api/audit',            require('./routes/audit'));
 app.use('/api/admin',            require('./routes/admin-zoho'));
 app.use('/api/travel',           require('./routes/travel'));
+app.use('/api/ux',               require('./routes/ux'));
 app.use('/api/compensation',     require('./routes/compensation'));
 app.use('/api/hr-letters',       require('./routes/hr-letters'));
+app.use('/api/letters',          require('./routes/letters'));
+app.use('/api/onboarding',       require('./routes/onboarding'));
+app.use('/api/assets',           require('./routes/assets'));
+app.use('/api/engagement',       require('./routes/engagement'));
+app.use('/api/cases',            require('./routes/cases'));
+app.use('/api/policy-library',   require('./routes/policy-library'));
+app.use('/api/desks',            require('./routes/desks'));
+app.use('/api/learning',         require('./routes/learning'));
+app.use('/api/perks',            require('./routes/perks'));
+app.use('/api/hiring',           require('./routes/hiring'));
 app.use('/api/conference',       require('./routes/conference'));
+app.use('/api/support-tickets',  require('./routes/support-tickets'));
 
 // ── Health check ───────────────────────────────────────────────────────────────
 app.get('/api/health', (_req, res) => res.json({ status: 'OK', timestamp: new Date() }));

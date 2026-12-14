@@ -147,7 +147,13 @@ function classifyDay({
 } = {}) {
   const p = resolvePolicy(cfg);
   const { full } = expectedFor(cfg, shiftHours);
-  const worked = Math.max(0, num(workedHours, 0));
+  // Unpaid break: a long enough day has a fixed break taken off before it is
+  // judged. Off unless HR enables it in the attendance policy.
+  const ab = cfg.autoBreak;
+  let worked = Math.max(0, num(workedHours, 0));
+  if (ab && ab.enabled === true && worked > num(ab.afterHours, 6)) {
+    worked = Math.max(0, worked - num(ab.minutes, 30) / 60);
+  }
   let leave = Math.min(1, Math.max(0, num(leavePortion, 0)));
   const permission = Math.max(0, num(permissionHours, 0));
 

@@ -8,6 +8,7 @@ import useFitToViewport from '../../../hooks/useFitToViewport';
 import AddUserDialog from './AddUserDialog';
 import ImportUsersDialog from './ImportUsersDialog';
 import { buildSheet, downloadWorkbook } from '../../../utils/reportExport';
+import { askConfirm } from '../../../utils/confirm';
 
 // Manage Accounts → Users.
 //
@@ -159,8 +160,8 @@ export default function Users() {
     downloadWorkbook([{ name: 'Users', sheet }], 'xlsx', `users-${group}-${filter}`);
   };
 
-  const remove = row => {
-    if (!window.confirm(`Delete ${row.name}? Their attendance and leave history is kept, but they stop appearing everywhere.`)) return;
+  const remove = async row => {
+    if (!await askConfirm(`Delete ${row.name}? Their attendance and leave history is kept, but they stop appearing everywhere.`)) return;
     setBusyId(row.id);
     api.delete(`/org-users/${row.id}`)
       .then(() => { toast.success(`${row.name} deleted`); load(); })
@@ -176,8 +177,8 @@ export default function Users() {
       .finally(() => setBusyId(null));
   };
 
-  const removeAccount = row => {
-    if (!window.confirm(`Remove ${row.name}'s login account? They stay on record as an employee profile.`)) return;
+  const removeAccount = async row => {
+    if (!await askConfirm(`Remove ${row.name}'s login account? They stay on record as an employee profile.`)) return;
     setBusyId(row.id);
     api.patch(`/org-users/${row.id}/account`, { isUser: false })
       .then(() => { toast.success(`${row.name} moved to employee profiles`); load(); })

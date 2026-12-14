@@ -36,6 +36,7 @@ const FALLBACKS = {
     payDays: { weekends: true, holidays: true, leave: true, expectedPayableDaysOverride: null },
     lateNightHours: { enabled: false, from: '22:00', to: '06:00' },
     absentEffectiveFrom: null,
+    autoBreak: { enabled: false, afterHours: 6, minutes: 30 },
   },
   checkin: {
     webCheckInEnabled: true, locationMandatory: false, trackLocation: true,

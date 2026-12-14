@@ -7,6 +7,7 @@
  * standard deduction, which is automatic).
  */
 import React, { useEffect, useState } from 'react';
+import TaxProofs, { HraCalc } from './TaxProofs';
 import { FileText, IndianRupee, CheckCircle2, AlertCircle, Save, Info, Lock } from 'lucide-react';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
@@ -27,7 +28,10 @@ export default function TaxDeclaration() {
     regime: 'new',
     hraAnnualRent: 0, section80c: 0, section80d: 0, section80e: 0,
     homeLoanInterest: 0, otherDeductions: 0,
+    metroCity: false, landlordName: '', landlordPan: '',
+    prevEmployerName: '', prevEmployerTan: '', prevGross: 0, prevTds: 0, prevPf: 0, prevPt: 0,
   });
+  const [hadPrev, setHadPrev] = useState(false);
   const [existing, setExisting] = useState(null);
   const [loading, setLoading]   = useState(true);
   const [saving, setSaving]     = useState(false);
@@ -52,22 +56,26 @@ export default function TaxDeclaration() {
             section80e:       d.section80e || 0,
             homeLoanInterest: d.homeLoanInterest || 0,
             otherDeductions:  d.otherDeductions || 0,
+            metroCity: !!d.metroCity, landlordName: d.landlordName || '', landlordPan: d.landlordPan || '',
+            prevEmployerName: d.prevEmployerName || '', prevEmployerTan: d.prevEmployerTan || '',
+            prevGross: Number(d.prevGross) || 0, prevTds: Number(d.prevTds) || 0,
+            prevPf: Number(d.prevPf) || 0, prevPt: Number(d.prevPt) || 0,
           });
+          setHadPrev(Number(d.prevGross) > 0 || !!d.prevEmployerName);
         }
       })
       .catch(err => toast.error(err.response?.data?.message || 'Failed to load'))
       .finally(() => setLoading(false));
   }, []);
 
-  const total = Object.entries(form)
-    .filter(([k]) => k !== 'regime')
-    .reduce((s, [, v]) => s + Number(v || 0), 0);
+  const total = OLD_REGIME_FIELDS.reduce((s, f) => s + Number(form[f.key] || 0), 0);
 
   const submit = async (e) => {
     e.preventDefault();
     setSaving(true);
     try {
-      await api.post('/payroll/declarations', form);
+      const body = hadPrev ? form : { ...form, prevEmployerName: '', prevEmployerTan: '', prevGross: 0, prevTds: 0, prevPf: 0, prevPt: 0 };
+      await api.post('/payroll/declarations', body);
       toast.success('Declaration submitted — HR will review shortly');
       const r = await api.get('/payroll/declarations/my');
       setExisting(r.data.data);
@@ -90,7 +98,7 @@ export default function TaxDeclaration() {
       : `The declaration window for FY ${fy} is currently closed. Contact HR if you need to submit or revise your declaration.`;
 
   return (
-    <div className="max-w-3xl mx-auto p-6 space-y-5">
+    <div className="pay-page min-h-full bg-[#f6f7fa] px-6 py-5 space-y-5">
       {/* Header */}
       <div>
         <h1 className="text-[20px] font-bold text-slate-800">Tax Declaration · {fy}</h1>
@@ -162,9 +170,9 @@ export default function TaxDeclaration() {
         {/* Old-regime fields — disabled if new is selected */}
         <div className={`px-5 py-4 ${form.regime !== 'old' ? 'opacity-40 pointer-events-none' : ''}`}>
           <p className="text-[13px] font-bold uppercase tracking-wider text-slate-500 mb-3">Annual exemption amounts</p>
-          <div className="space-y-3">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-x-12 gap-y-4">
             {OLD_REGIME_FIELDS.map(f => (
-              <div key={f.key} className="grid grid-cols-1 sm:grid-cols-[1fr_180px] gap-3 sm:items-center">
+              <div key={f.key} className={`grid grid-cols-1 sm:grid-cols-[1fr_180px] gap-3 sm:items-center rounded-xl border border-[#f0f0f5] px-4 py-3 ${f.key === 'hraAnnualRent' && Number(form.hraAnnualRent) > 0 ? 'xl:col-span-2' : ''}`}>
                 <div>
                   <p className="text-[14px] font-semibold text-slate-700">{f.label}</p>
                   <p className="text-[13px] text-slate-400">{f.hint}</p>
@@ -181,9 +189,52 @@ export default function TaxDeclaration() {
                     className="w-full pl-7 pr-3 py-1.5 border border-slate-200 rounded-lg text-[15px] focus:outline-none focus:border-blue-400 text-right disabled:bg-slate-50"
                   />
                 </div>
+                {f.key === 'hraAnnualRent' && Number(form.hraAnnualRent) > 0 && (
+                  <div className="sm:col-span-2 rounded-lg bg-slate-50 border border-slate-100 p-3 space-y-3">
+                    <label className="flex items-center gap-2 text-[14px] text-slate-700">
+                      <input type="checkbox" checked={form.metroCity} disabled={locked}
+                        onChange={e => setForm(s => ({ ...s, metroCity: e.target.checked }))} />
+                      I live in Delhi, Mumbai, Kolkata or Chennai
+                    </label>
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <label className="block"><span className="text-[13px] font-semibold text-slate-600">Landlord name</span>
+                        <input value={form.landlordName} disabled={locked} onChange={e => setForm(s => ({ ...s, landlordName: e.target.value }))}
+                          className="mt-1 w-full px-3 py-1.5 border border-slate-200 rounded-lg text-[15px] disabled:bg-slate-50" /></label>
+                      <label className="block"><span className="text-[13px] font-semibold text-slate-600">Landlord PAN</span>
+                        <input value={form.landlordPan} disabled={locked} maxLength={10} placeholder="ABCDE1234F"
+                          onChange={e => setForm(s => ({ ...s, landlordPan: e.target.value.toUpperCase() }))}
+                          className="mt-1 w-full px-3 py-1.5 border border-slate-200 rounded-lg text-[15px] uppercase disabled:bg-slate-50" />
+                        <span className="text-[12px] text-slate-400">Needed when the rent is above ₹1 lakh a year</span></label>
+                    </div>
+                    <HraCalc rent={form.hraAnnualRent} metro={form.metroCity} />
+                  </div>
+                )}
               </div>
             ))}
           </div>
+        </div>
+
+        {/* Previous employer (both regimes) */}
+        <div className="px-5 py-4 border-t border-slate-100">
+          <label className="flex items-center gap-2 text-[14px] font-semibold text-slate-700">
+            <input type="checkbox" checked={hadPrev} disabled={locked} onChange={e => setHadPrev(e.target.checked)} />
+            I worked for another employer earlier in FY {fy}
+          </label>
+          <p className="text-[13px] text-slate-400 mt-0.5 ml-6">Their salary and the tax they deducted change the TDS here. Take the figures from their Form 16 or Form 12B.</p>
+          {hadPrev && (
+            <div className="grid sm:grid-cols-2 gap-3 mt-3">
+              {[
+                ['prevEmployerName', 'Employer name', 'text'], ['prevEmployerTan', 'Employer TAN', 'text', 'ABCD12345E'],
+                ['prevGross', 'Salary paid (₹)', 'number'], ['prevTds', 'Tax deducted (₹)', 'number'],
+                ['prevPf', 'PF deducted (₹)', 'number'], ['prevPt', 'Professional tax (₹)', 'number'],
+              ].map(([k, label, type, ph]) => (
+                <label key={k} className="block"><span className="text-[13px] font-semibold text-slate-600">{label}</span>
+                  <input type={type} min={type === 'number' ? 0 : undefined} placeholder={ph} value={form[k]} disabled={locked}
+                    onChange={e => setForm(s => ({ ...s, [k]: type === 'number' ? (e.target.value === '' ? 0 : Number(e.target.value)) : (k === 'prevEmployerTan' ? e.target.value.toUpperCase() : e.target.value) }))}
+                    className="mt-1 w-full px-3 py-1.5 border border-slate-200 rounded-lg text-[15px] disabled:bg-slate-50" /></label>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Total + submit */}
@@ -201,6 +252,8 @@ export default function TaxDeclaration() {
           </button>
         </div>
       </form>
+
+      {existing && <TaxProofs fy={fy} regime={existing.regime} declarationStatus={existing.status} hasPrev={Number(existing.prevGross) > 0} />}
 
       {/* Note about new regime */}
       <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex items-start gap-3 text-[14px]">

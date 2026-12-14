@@ -5,6 +5,7 @@ import api from '../../../utils/api';
 import useEmployeeList, { labelOf } from '../leavetracker/useEmployeeList';
 import useSortable from '../../../components/table/useSortable';
 import SortableTh from '../../../components/table/SortableTh';
+import { askConfirm } from '../../../utils/confirm';
 
 /* ── Biometric ID mapping ─────────────────────────────────────────────────
  *  Which employee a biometric device's numeric user ID belongs to, matching
@@ -68,7 +69,7 @@ export default function OpsBiometricMapping() {
   };
 
   const remove = async (row) => {
-    if (!window.confirm(`Remove the biometric mapping for ${row.firstName} ${row.lastName || ''}?`)) return;
+    if (!await askConfirm(`Remove the biometric mapping for ${row.firstName} ${row.lastName || ''}?`)) return;
     try {
       await api.delete(`/biometric-id-mapping/${row._id}`);
       toast.success('Mapping removed');

@@ -4,6 +4,7 @@ const path = require('path');
 const multer = require('multer');
 const pool = require('../db');
 const { protect } = require('../middleware/auth');
+const { roleCan } = require('../utils/permissions');
 const { isFullAccess, isManager, subtreeClause, ROLES } = require('../utils/roles');
 const { serverError } = require('../utils/serverError');
 const { logAudit } = require('../utils/audit');
@@ -61,7 +62,7 @@ const MIME = {
 //
 // Everyone else (team_member, and any other role without people.viewReports)
 // reaches only their own folder, via ownsFolder() below.
-const ownsFolder = (req) => req.user._id === req.params.employeeId;
+const ownsFolder = (req) => req.user._id.toLowerCase() === req.params.employeeId.toLowerCase();
 async function isPrivilegedFor(req, employeeId) {
   if (isFullAccess(req.user.role)) return true;
   if (isManager(req.user.role) && req.user.role !== ROLES.TEAM_INCHARGE) {
@@ -86,16 +87,24 @@ router.get('/:employeeId', async (req, res) => {
               d.file_size AS "fileSize", d.created_at AS "createdAt",
               d.folder, d.stored_name AS "storedName",
               d.is_encrypted AS "isEncrypted", d.file_missing AS "fileMissing",
+              d.verification_status AS "verificationStatus", d.verified_at AS "verifiedAt",
+              d.verification_note AS "verificationNote", d.expires_on::text AS "expiresOn",
+              NULLIF(TRIM(CONCAT_WS(' ', verifier.first_name, verifier.last_name)), '') AS "verifiedBy",
               CASE WHEN e.id IS NULL THEN NULL
                 ELSE json_build_object('firstName', e.first_name, 'lastName', e.last_name)
               END AS "uploadedBy"
          FROM employee_documents d
          LEFT JOIN employees e ON d.uploaded_by = e.id
+         LEFT JOIN employees verifier ON d.verified_by = verifier.id
         WHERE d.employee_id = $1
         ORDER BY d.created_at DESC NULLS LAST`,
       [req.params.employeeId]
     );
-    res.json({ success: true, data: r.rows });
+    const mayReview = roleCan(req.user.role, 'org.manage');
+    res.json({ success: true, data: r.rows, permissions: {
+      selectEmployee: mayReview && isFullAccess(req.user.role),
+      verify: mayReview && !ownsFolder(req),
+    } });
   } catch (err) { serverError(res, err); }
 });
 
@@ -189,6 +198,7 @@ router.post('/:employeeId', upload.single('file'), async (req, res) => {
       });
     }
     const { name, type = 'other' } = req.body;
+    const expiresOn = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body.expiresOn || '')) ? req.body.expiresOn : null;
 
     const who = await pool.query(
       `SELECT employee_id AS "employeeId", first_name AS "firstName", last_name AS "lastName",
@@ -219,13 +229,13 @@ router.post('/:employeeId', upload.single('file'), async (req, res) => {
       r = await pool.query(
         `INSERT INTO employee_documents
            (employee_id, name, type, file_url, file_size, uploaded_by,
-            folder, stored_name, is_encrypted, checksum, original_name)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+            folder, stored_name, is_encrypted, checksum, original_name, expires_on)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
          RETURNING id as "_id", name, type, file_size as "fileSize", created_at as "createdAt",
                    folder, stored_name as "storedName", is_encrypted as "isEncrypted"`,
         [req.params.employeeId, name || req.file.originalname, type,
          `/uploads/${written.relativePath}`, written.size, req.user._id,
-         written.folder, written.storedName, written.encrypted, written.checksum, req.file.originalname]);
+         written.folder, written.storedName, written.encrypted, written.checksum, req.file.originalname, expiresOn]);
     } catch (err) {
       store.deleteDocument({ folder: written.folder, storedName: written.storedName });
       throw err;
@@ -251,6 +261,65 @@ router.post('/:employeeId', upload.single('file'), async (req, res) => {
     if (err.userFacing) return res.status(500).json({ success: false, message: err.message });
     serverError(res, err);
   }
+});
+
+/* Set or clear a document's expiry date (passport, visa, work permit,
+ * licence). The owner or anyone who can reach the folder may set it; the daily
+ * job reminds the employee and HR before it lapses. */
+router.patch('/:employeeId/:docId/expiry', async (req, res) => {
+  try {
+    if (!(await mayReach(req))) return res.status(403).json({ success: false, message: 'Forbidden' });
+    const v = req.body?.expiresOn;
+    if (v && !/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return res.status(400).json({ success: false, message: 'Use a date like 2027-05-31.' });
+    const r = await pool.query(
+      `UPDATE employee_documents SET expires_on = $1, expiry_alert_step = NULL, expiry_alerted_at = NULL
+        WHERE employee_id = $2 AND id = $3 RETURNING id`, [v || null, req.params.employeeId, req.params.docId]);
+    if (!r.rows.length) return res.status(404).json({ success: false, message: 'Document not found.' });
+    res.json({ success: true, message: v ? 'Expiry date saved.' : 'Expiry date removed.' });
+  } catch (err) { serverError(res, err); }
+});
+
+router.patch('/:employeeId/:docId/verification', async (req, res) => {
+  try {
+    if (!roleCan(req.user.role, 'org.manage') || ownsFolder(req) || !(await mayReach(req))) {
+      return res.status(403).json({ success: false, message: 'An HR reviewer must check another employee’s document.' });
+    }
+    const { status, note = '' } = req.body || {};
+    if (!['pending', 'verified', 'needs_correction'].includes(status)) {
+      return res.status(400).json({ success: false, message: 'Choose a valid review status.' });
+    }
+    if (typeof note !== 'string' || note.trim().length > 500 || (status === 'needs_correction' && !note.trim())) {
+      return res.status(400).json({ success: false, message: 'Describe the correction in 1–500 characters.' });
+    }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(`SELECT id, verification_status, verification_note, file_missing, stored_name, file_url
+        FROM employee_documents WHERE employee_id=$1 AND id=$2 FOR UPDATE`, [req.params.employeeId, req.params.docId]);
+      const doc = result.rows[0];
+      if (!doc || (status === 'verified' && (doc.file_missing || (!doc.stored_name && !doc.file_url)))) {
+        await client.query('ROLLBACK');
+        return res.status(doc ? 409 : 404).json({ success: false, message: doc ? 'Upload the missing file before verification.' : 'Document not found.' });
+      }
+      const nextNote = status === 'pending' ? null : note.trim() || null;
+      if (doc.verification_status !== status || doc.verification_note !== nextNote) {
+        await client.query(`UPDATE employee_documents SET verification_status=$1, verification_note=$2,
+          verified_by=CASE WHEN $1='verified' THEN $3::uuid END,
+          verified_at=CASE WHEN $1='verified' THEN NOW() END WHERE id=$4`, [status, nextNote, req.user._id, doc.id]);
+        await client.query(`INSERT INTO audit_log (actor_id, actor_email, actor_role, action, resource, resource_id, changes)
+          VALUES ($1,$2,$3,'UPDATE','Employee document',$4,$5::jsonb)`,
+          [req.user._id, req.user.email, req.user.role, doc.id, JSON.stringify({
+            fields: [{ field: 'verification_status', from: doc.verification_status, to: status }],
+            summary: 'Document review updated',
+          })]);
+      }
+      await client.query('COMMIT');
+      res.json({ success: true, message: 'Document review saved.' });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally { client.release(); }
+  } catch (err) { serverError(res, err); }
 });
 
 // DELETE — HR or a manager for their reports, or whoever uploaded it.

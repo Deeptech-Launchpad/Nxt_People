@@ -6,6 +6,7 @@ import useSortable from '../../../components/table/useSortable';
 import SortableTh from '../../../components/table/SortableTh';
 import { Spinner } from '../configKit';
 import { useCatalog, useScopedList, FormFilter, Field, input, select } from './kit';
+import { askConfirm } from '../../../utils/confirm';
 
 // Field Updates — "set this field to this value when the workflow fires".
 //
@@ -148,8 +149,8 @@ export default function FieldUpdates() {
     catalog.recordTypes.find(t => t.key === row.recordType)?.writableFields
       .find(f => f.key === row.targetField)?.label || row.targetField;
 
-  const remove = u => {
-    if (!window.confirm(`Delete ${u.name}?`)) return;
+  const remove = async u => {
+    if (!await askConfirm(`Delete ${u.name}?`)) return;
     api.delete(`/workflows/field-updates/${u.id}`)
       .then(() => { toast.success('Field update deleted'); reload(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not delete'));

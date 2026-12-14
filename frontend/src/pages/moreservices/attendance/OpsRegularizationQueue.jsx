@@ -11,6 +11,7 @@ import { useFormat, formatTime } from '../../../utils/datetime';
 import {
   useTeamScope, ScopeSwitch, withScope, useFilingPeople, DirectScopeNote, addButtonClass,
 } from '../../team/teamShared';
+import { askConfirm } from '../../../utils/confirm';
 
 /* ── Operations → Attendance → Regularization ────────────────────────────
  *  The organisation-wide queue, laid out the way the reference does it:
@@ -67,7 +68,7 @@ export default function OpsRegularizationQueue({ scopeKey = null }) {
 
   const act = async (row, action, rejectionReason, confirmed = false) => {
     const who = `${row.employee.firstName} ${row.employee.lastName || ''}`.trim();
-    if (action === 'rejected' && !confirmed && !window.confirm(`Reject ${who}'s regularization for ${fmtDay(row.date)}?`)) return;
+    if (action === 'rejected' && !confirmed && !await askConfirm(`Reject ${who}'s regularization for ${fmtDay(row.date)}?`)) return;
     setBusyId(row._id);
     try {
       await api.put(`/regularizations/${row._id}/action`, rejectionReason ? { action, rejectionReason } : { action });

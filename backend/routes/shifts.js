@@ -73,7 +73,7 @@ const ROW = `
   is_default AS "isDefault", sort_order AS "sortOrder",
   margin_enabled AS "marginEnabled", margin_before AS "marginBefore", margin_after AS "marginAfter",
   core_enabled AS "coreEnabled", core_start AS "coreStart", core_end AS "coreEnd",
-  weekend_source AS "weekendSource", allowance_enabled AS "allowanceEnabled",
+  weekend_source AS "weekendSource", allowance_enabled AS "allowanceEnabled", allowance_amount::float AS "allowanceAmount",
   eligibility`;
 
 router.get('/meta', (req, res) => {
@@ -111,6 +111,14 @@ function clean(b) {
     .filter(c => ELIGIBILITY_BY_KEY.has(c?.field) && String(c?.value ?? '').trim())
     .map(c => ({ field: c.field, value: String(c.value).trim() }));
 
+  let allowanceAmount = null;
+  if (b.allowanceEnabled && b.allowanceAmount !== '' && b.allowanceAmount != null) {
+    allowanceAmount = Number(b.allowanceAmount);
+    if (!Number.isFinite(allowanceAmount) || allowanceAmount < 0 || allowanceAmount > 100000) {
+      throw bad('Shift allowance must be an amount between 0 and 1,00,000 per day');
+    }
+  }
+
   const grace = Number(b.graceMinutes);
   if (!Number.isInteger(grace) || grace < 0 || grace > 120) {
     throw bad('Grace must be a whole number of minutes between 0 and 120');
@@ -132,6 +140,7 @@ function clean(b) {
     core_end: coreOn ? hhmm(b.coreEnd, 'Core end') : null,
     weekend_source: weekendSource,
     allowance_enabled: !!b.allowanceEnabled,
+    allowance_amount: allowanceAmount,
     eligibility: JSON.stringify(eligibility),
   };
 }
@@ -296,6 +305,10 @@ router.post('/:id/assign', authorize('admin', 'director', 'hr_admin', 'manager')
         return res.status(403).json({ success: false, message: 'You can only assign shifts to employees in your team' });
       }
     }
+    const safety = await require('../utils/nightSafety').assess(pool, targetIds, req.params.id, null);
+    if (safety.flagged.length && safety.mode === 'require') {
+      return res.status(422).json({ success: false, code: 'NIGHT_SAFETY', message: require('../utils/nightSafety').describe(safety) });
+    }
     await pool.query('UPDATE employees SET shift_id = $1 WHERE id = ANY($2)', [req.params.id, targetIds]);
     // Employees never change shift through the employees route, so this is the
     // only place the event can be raised. Fire-and-forget: a workflow must
@@ -303,7 +316,7 @@ router.post('/:id/assign', authorize('admin', 'director', 'hr_admin', 'manager')
     for (const employeeId of targetIds) {
       fire('employee', 'field_updated', { recordId: employeeId, actorId: req.user._id, changedFields: ['shift_id'] });
     }
-    res.json({ success: true, message: 'Shift assigned' });
+    res.json({ success: true, message: 'Shift assigned', safetyWarning: safety.flagged.length ? require('../utils/nightSafety').describe(safety) : undefined });
   } catch (err) { fail(res, err); }
 });
 

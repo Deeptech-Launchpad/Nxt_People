@@ -158,6 +158,16 @@ const SECTIONS = {
           to: nightEnabled ? hhmm(night.to, 'Late-night end', { allowBlank: false }) : '06:00',
         },
         absentEffectiveFrom: ymd(b.absentEffectiveFrom, 'Effective date'),
+        // Unpaid break taken off long days (plan #41). Off unless HR enables it.
+        autoBreak: (() => {
+          const ab = b.autoBreak || {};
+          const on = bool(ab.enabled);
+          return {
+            enabled: on,
+            afterHours: on ? hours(ab.afterHours, 'Break applies after') : 6,
+            minutes: on ? intIn(ab.minutes, 'Break length', 5, 180) : 30,
+          };
+        })(),
       };
     },
     // Expected hours are columns, not JSONB. Returned alongside the blob so the

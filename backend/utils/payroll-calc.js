@@ -191,7 +191,7 @@ function computePT(gross, settings, state, override) {
 /** Pure slab-walk + Section 87A rebate + 4% cess. Same math as the original
  *  computeMonthlyTDS, factored out so arrears can compute an incremental
  *  delta against the same slab table without duplicating the walk. */
-function computeAnnualTaxFromSlabs(taxableIncome, regime, slabs) {
+function computeAnnualTaxFromSlabs(taxableIncome, regime, slabs, params = legacyTaxParams(regime)) {
   let annualTax = 0;
   for (const s of slabs) {
     const from = Number(s.threshold_from);
@@ -201,38 +201,153 @@ function computeAnnualTaxFromSlabs(taxableIncome, regime, slabs) {
     const slice = Math.min(taxableIncome, to) - from;
     if (slice > 0) annualTax += slice * (rate / 100);
   }
-  if (regime === 'old' && taxableIncome <= 5_00_000) annualTax = Math.max(0, annualTax - 12_500);
-  if (regime === 'new' && taxableIncome <= 7_00_000) annualTax = Math.max(0, annualTax - 25_000);
-  return annualTax * 1.04;
+  // Section 87A rebate. Marginal relief: just above the rebate limit, tax may
+  // not exceed the income above the limit (so ₹12,10,000 never pays more
+  // than ₹10,000 in the new regime).
+  if (taxableIncome <= params.rebateIncomeLimit) {
+    annualTax = Math.max(0, annualTax - params.rebateMax);
+  } else if (params.marginalRelief) {
+    annualTax = Math.min(annualTax, taxableIncome - params.rebateIncomeLimit);
+  }
+  return annualTax * (1 + params.cessRate);
+}
+
+/** Rules used when payroll_tax_params has no row for the year: the pre-2025
+ *  rules this code always applied, so an unconfigured past year computes
+ *  exactly as it did before. */
+function legacyTaxParams(regime) {
+  return regime === 'old'
+    ? { standardDeduction: 50000, rebateIncomeLimit: 5_00_000, rebateMax: 12_500, marginalRelief: false, cessRate: 0.04, limits: DEFAULT_LIMITS }
+    : { standardDeduction: 50000, rebateIncomeLimit: 7_00_000, rebateMax: 25_000, marginalRelief: false, cessRate: 0.04, limits: DEFAULT_LIMITS };
+}
+
+/** Old-regime caps and HRA percentages (payroll_tax_params.limits). */
+const DEFAULT_LIMITS = Object.freeze({
+  sec80c: 150000, sec80d: 25000, homeLoan: 200000,
+  hraMetroPct: 0.5, hraOtherPct: 0.4, hraRentOverBasicPct: 0.1,
+  landlordPanAboveRent: 100000,
+});
+
+/** HRA exemption, Section 10(13A) with Rule 2A: the least of
+ *   (a) HRA actually received,
+ *   (b) rent paid less 10% of basic (+ DA),
+ *   (c) 50% of basic in a metro, 40% elsewhere.
+ *  All amounts for the same period (normally the year). */
+function hraExemption({ hraReceived, rentPaid, basic, metro }, limits = DEFAULT_LIMITS) {
+  const a = Math.max(0, Number(hraReceived) || 0);
+  const b = Math.max(0, (Number(rentPaid) || 0) - limits.hraRentOverBasicPct * (Number(basic) || 0));
+  const c = (metro ? limits.hraMetroPct : limits.hraOtherPct) * (Number(basic) || 0);
+  const exempt = Math.round(Math.min(a, b, c));
+  const least = exempt === Math.round(a) ? 'hra' : exempt === Math.round(b) ? 'rent' : 'basic';
+  return { exempt, hraReceived: Math.round(a), rentOverBasic: Math.round(b), basicShare: Math.round(c), least };
+}
+
+/** Months of the financial year an employee is paid by us: 12, or from the
+ *  joining month to March for someone who joined during the year. */
+function monthsInFy(fy, joinedOn) {
+  const startYear = Number(String(fy).slice(0, 4));
+  if (!joinedOn || !startYear) return 12;
+  const j = new Date(String(joinedOn instanceof Date ? joinedOn.toLocaleDateString('en-CA') : joinedOn).slice(0, 10) + 'T00:00:00');
+  const fyStart = new Date(startYear, 3, 1);
+  const fyEnd = new Date(startYear + 1, 2, 31);
+  if (!(j > fyStart) || j > fyEnd) return 12;
+  const idx = (j.getFullYear() - startYear) * 12 + j.getMonth() - 3; // April = 0
+  return Math.max(1, 12 - idx);
+}
+
+/** Standard deduction, rebate, marginal relief and cess for one financial
+ *  year and regime, from payroll_tax_params (HR-editable per Budget). */
+async function getTaxParams(client, fy, regime) {
+  const r = await client.query(
+    `SELECT standard_deduction, rebate_income_limit, rebate_max, marginal_relief, cess_rate, limits
+       FROM payroll_tax_params WHERE financial_year = $1 AND regime = $2`, [fy, regime]
+  ).catch(() => ({ rows: [] }));
+  const p = r.rows[0];
+  if (!p) return legacyTaxParams(regime);
+  return {
+    standardDeduction: Number(p.standard_deduction),
+    rebateIncomeLimit: Number(p.rebate_income_limit),
+    rebateMax: Number(p.rebate_max),
+    marginalRelief: !!p.marginal_relief,
+    cessRate: Number(p.cess_rate),
+    limits: { ...DEFAULT_LIMITS, ...(p.limits || {}) },
+  };
 }
 
 /** Resolve the employee's approved regime + taxable income (after standard
  *  deduction, and exemptions if old-regime + approved) for a given annual
  *  gross projection. Default = new regime, no exemptions, if no approved
  *  declaration exists for the FY. */
-async function resolveRegimeAndTaxableIncome(client, employeeId, fy, annualGrossFull) {
+async function resolveRegimeAndTaxableIncome(client, employeeId, fy, annualGrossFull, months = 12, lumpSum = 0) {
   const declRes = await client.query(
     `SELECT regime, hra_annual_rent, section_80c, section_80d, section_80e,
-            home_loan_interest, other_deductions, status
+            home_loan_interest, other_deductions, status, metro_city,
+            prev_gross, prev_tds, prev_pt, proof_status, verified_amounts
        FROM payroll_tax_declarations
       WHERE employee_id = $1 AND financial_year = $2`,
     [employeeId, fy]
   );
   const decl = declRes.rows[0];
-  const regime = (decl?.status === 'approved' && decl?.regime) ? decl.regime : 'new';
+  const approved = decl?.status === 'approved';
+  const regime = (approved && decl?.regime) ? decl.regime : 'new';
+  const params = await getTaxParams(client, fy, regime);
+  const L = params.limits || DEFAULT_LIMITS;
 
-  let taxableIncome = annualGrossFull - 50000; // standard deduction, both regimes
-  if (regime === 'old' && decl?.status === 'approved') {
-    const cap = (v, max) => Math.min(Number(v || 0), max);
-    taxableIncome -= cap(decl.hra_annual_rent, 1_50_000);
-    taxableIncome -= cap(decl.section_80c, 1_50_000);
-    taxableIncome -= cap(decl.section_80d, 25_000);
-    taxableIncome -= Number(decl.section_80e || 0);
-    taxableIncome -= cap(decl.home_loan_interest, 2_00_000);
-    taxableIncome -= Number(decl.other_deductions || 0);
+  // Once HR has verified the proofs (Form 12BB), the verified amounts replace
+  // what was declared at the start of the year.
+  const v = (approved && decl.proof_status === 'verified' && decl.verified_amounts) || null;
+  const amt = (key, col) => Number(v && v[key] != null ? v[key] : decl?.[col]) || 0;
+
+  // Income from an earlier employer this year counts in both regimes.
+  let prevGross = approved ? Number(decl.prev_gross) || 0 : 0;
+  let prevTds = approved ? Number(decl.prev_tds) || 0 : 0;
+  let remainingMonths = months;
+  // Opening balance: pay and tax already settled this year in the system the
+  // company moved from. Counts like income from an earlier employer.
+  try {
+    const ob = (await client.query(`SELECT gross, tds, months_covered FROM payroll_opening_balances WHERE employee_id = $1 AND financial_year = $2`, [employeeId, fy])).rows[0];
+    if (ob) {
+      const obGross = Number(ob.gross) || 0;
+      prevGross += obGross; prevTds += Number(ob.tds) || 0;
+      // Those months are already inside prevGross. Projecting the pay as a full
+      // `months` of this salary as well would count them twice, so only the
+      // months still to be paid are projected, and (in computeMonthlyTDS) the
+      // remaining tax is spread over just those months.
+      // `lumpSum` (arrears) is a one-off, not a monthly figure, so it is not scaled.
+      const monthly = months > 0 ? (annualGrossFull - lumpSum) / months : 0;
+      let covered = ob.months_covered == null ? null : Number(ob.months_covered);
+      // Not told how many months the opening figures cover: estimate from how
+      // many of today's monthly salary they amount to.
+      if (covered == null) covered = monthly > 0 ? Math.round(obGross / monthly) : 0;
+      covered = Math.min(11, Math.max(0, covered));
+      remainingMonths = Math.max(1, Math.min(months, 12 - covered));
+      annualGrossFull = monthly * remainingMonths + lumpSum;
+    }
+  } catch { /* table not created yet */ }
+
+  let taxableIncome = annualGrossFull + prevGross - params.standardDeduction;
+  let hra = null;
+  if (regime === 'old' && approved) {
+    const rent = amt('hra', 'hra_annual_rent') * (months / 12);
+    if (rent > 0) {
+      const st = await resolveSalaryStructure(client, employeeId, new Date());
+      hra = hraExemption({
+        hraReceived: Number(st?.hra || 0) * months,
+        rentPaid: rent,
+        basic: Number(st?.basic || 0) * months,
+        metro: !!decl.metro_city,
+      }, L);
+      taxableIncome -= hra.exempt;
+    }
+    taxableIncome -= Math.min(amt('80c', 'section_80c'), L.sec80c);
+    taxableIncome -= Math.min(amt('80d', 'section_80d'), L.sec80d);
+    taxableIncome -= amt('80e', 'section_80e');
+    taxableIncome -= Math.min(amt('home_loan', 'home_loan_interest'), L.homeLoan);
+    taxableIncome -= amt('other', 'other_deductions');
+    taxableIncome -= Number(decl.prev_pt) || 0; // professional tax, Section 16(iii)
   }
   if (taxableIncome < 0) taxableIncome = 0;
-  return { regime, taxableIncome };
+  return { regime, taxableIncome, params, prevGross, prevTds, hra, usingVerified: !!v, remainingMonths };
 }
 
 /** Monthly TDS for an employee — unchanged behavior from the original,
@@ -240,8 +355,12 @@ async function resolveRegimeAndTaxableIncome(client, employeeId, fy, annualGross
  *  the FY/regime (graceful degradation) or the gross is non-finite/<=0. */
 async function computeMonthlyTDS(client, { employeeId, monthlyGrossFull, fy }) {
   if (!Number.isFinite(monthlyGrossFull) || monthlyGrossFull <= 0) return 0;
-  const annualGrossFull = monthlyGrossFull * 12;
-  const { regime, taxableIncome } = await resolveRegimeAndTaxableIncome(client, employeeId, fy, annualGrossFull);
+  // A mid-year joiner is paid here only from the joining month; spreading the
+  // year's tax over 12 months would under-deduct.
+  const j = await client.query(`SELECT COALESCE(date_of_joining, joining_date) AS joined FROM employees WHERE id = $1`, [employeeId]).catch(() => ({ rows: [] }));
+  const months = monthsInFy(fy, j.rows[0]?.joined);
+  const annualGrossFull = monthlyGrossFull * months;
+  const { regime, taxableIncome, params, prevTds, remainingMonths } = await resolveRegimeAndTaxableIncome(client, employeeId, fy, annualGrossFull, months);
 
   const slabsRes = await client.query(
     `SELECT threshold_from, threshold_to, rate_percent FROM payroll_tax_slabs
@@ -250,8 +369,8 @@ async function computeMonthlyTDS(client, { employeeId, monthlyGrossFull, fy }) {
   );
   if (slabsRes.rows.length === 0) return 0;
 
-  const annualTax = computeAnnualTaxFromSlabs(taxableIncome, regime, slabsRes.rows);
-  return Math.round(annualTax / 12);
+  const annualTax = computeAnnualTaxFromSlabs(taxableIncome, regime, slabsRes.rows, params);
+  return Math.round(Math.max(0, annualTax - prevTds) / (remainingMonths || months));
 }
 
 /** Incremental extra TDS for a lump-sum arrears payment in one month — the
@@ -262,8 +381,8 @@ async function computeMonthlyTDS(client, { employeeId, monthlyGrossFull, fy }) {
  *  no slabs are seeded. */
 async function computeArrearsExtraTds(client, { employeeId, fy, baseAnnualGrossFull, arrearsAmount }) {
   if (!arrearsAmount || arrearsAmount <= 0) return 0;
-  const { regime, taxableIncome: baseTaxable } = await resolveRegimeAndTaxableIncome(client, employeeId, fy, baseAnnualGrossFull);
-  const { taxableIncome: withArrearsTaxable } = await resolveRegimeAndTaxableIncome(client, employeeId, fy, baseAnnualGrossFull + arrearsAmount);
+  const { regime, taxableIncome: baseTaxable, params } = await resolveRegimeAndTaxableIncome(client, employeeId, fy, baseAnnualGrossFull);
+  const { taxableIncome: withArrearsTaxable } = await resolveRegimeAndTaxableIncome(client, employeeId, fy, baseAnnualGrossFull + arrearsAmount, 12, arrearsAmount);
 
   const slabsRes = await client.query(
     `SELECT threshold_from, threshold_to, rate_percent FROM payroll_tax_slabs
@@ -272,8 +391,8 @@ async function computeArrearsExtraTds(client, { employeeId, fy, baseAnnualGrossF
   );
   if (slabsRes.rows.length === 0) return 0;
 
-  const baseTax = computeAnnualTaxFromSlabs(baseTaxable, regime, slabsRes.rows);
-  const withArrearsTax = computeAnnualTaxFromSlabs(withArrearsTaxable, regime, slabsRes.rows);
+  const baseTax = computeAnnualTaxFromSlabs(baseTaxable, regime, slabsRes.rows, params);
+  const withArrearsTax = computeAnnualTaxFromSlabs(withArrearsTaxable, regime, slabsRes.rows, params);
   return Math.round(withArrearsTax - baseTax);
 }
 
@@ -334,6 +453,12 @@ module.exports = {
   computeCTC,
   computePT,
   computeMonthlyTDS,
+  computeAnnualTaxFromSlabs,
+  getTaxParams,
+  hraExemption,
+  monthsInFy,
+  resolveRegimeAndTaxableIncome,
+  DEFAULT_LIMITS,
   computeArrearsExtraTds,
   getUnpaidArrears,
   splitCtcFromTemplate,

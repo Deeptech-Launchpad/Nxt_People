@@ -1,413 +1,355 @@
 ﻿import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Send, Search, UserPlus, Check, X, Clock, Circle, MessageCircle, ArrowLeft } from 'lucide-react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
+import { Send, Search, MessageCircle, ArrowLeft, Smile, X, Users, Info, CheckCheck, Check } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { useChat } from '../context/ChatContext';
 import { useFormat, formatInstantTime } from '../utils/datetime';
+import './chat/Chat.css';
+import { MediaBubble, VoiceBubble, FileBubble, useRecorder, AttachMenu, PendingFile, Lightbox, EmojiPanel, GifPicker, StickerBubble, Paperclip, Mic, Trash2 } from './chat/ChatParts';
+
+/* ─────────────────────────────────────────────────────────────────────────
+ *  Chat — like any workplace messenger: pick anyone in the company and
+ *  start typing. No connection requests.
+ *    left   search · All / Unread · conversations · everyone else (People)
+ *    right  header (presence, role) · messages by day · composer
+ * ──────────────────────────────────────────────────────────────────────── */
 
 const fmtTime = (iso, timeFormat) => formatInstantTime(iso, timeFormat);
 const fmtDay = (iso) => {
   if (!iso) return '';
-  const d = new Date(iso);
-  const today = new Date();
-  const yest  = new Date(); yest.setDate(today.getDate() - 1);
+  const d = new Date(iso); const today = new Date(); const yest = new Date(); yest.setDate(today.getDate() - 1);
   if (d.toDateString() === today.toDateString()) return 'Today';
-  if (d.toDateString() === yest.toDateString())  return 'Yesterday';
-  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  if (d.toDateString() === yest.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 };
+const fmtListTime = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso); const now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const diff = (now - d) / 864e5;
+  return diff < 7 ? d.toLocaleDateString('en-GB', { weekday: 'short' }) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+};
+const nameOf = (p) => `${p?.firstName || ''} ${p?.lastName || ''}`.trim();
+const TONES = ['#4b3ca8', '#2f8f4e', '#1b7fa6', '#c26a12', '#c23b5a', '#6a48c9', '#2563c9', '#5d7d17'];
+const toneOf = (id) => TONES[[...String(id || '')].reduce((a, c) => a + c.charCodeAt(0), 0) % TONES.length];
 
-function Avatar({ name, photoUrl, online, size = 40 }) {
-  const initials = (name || '').split(' ').map(p => p[0]).slice(0, 2).join('').toUpperCase();
+function Avatar({ person, online, size = 40 }) {
+  const initials = nameOf(person).split(' ').map(p => p[0]).slice(0, 2).join('').toUpperCase();
   return (
-    <div className="relative shrink-0" style={{ width: size, height: size }}>
-      {photoUrl ? (
-        <img src={photoUrl} alt="" className="w-full h-full rounded-full object-cover border border-slate-200" />
-      ) : (
-        <div className="w-full h-full rounded-full bg-slate-200 text-slate-600 flex items-center justify-center font-bold border border-slate-200"
-             style={{ fontSize: Math.max(11, size * 0.35) }}>
-          {initials || '?'}
-        </div>
-      )}
-      {online && (
-        <span className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 border-2 border-white rounded-full" />
-      )}
-    </div>
+    <span className="ch-av" style={{ width: size, height: size, '--c': toneOf(person?.id) }}>
+      {person?.photoUrl ? <img src={person.photoUrl} alt="" /> : <span style={{ fontSize: Math.max(11, size * 0.36) }}>{initials || '?'}</span>}
+      {online !== undefined && <i className={online ? 'is-on' : ''} />}
+    </span>
   );
 }
 
 export default function Chat() {
   const { user } = useAuth();
   const { timeFormat } = useFormat();
+  const navigate = useNavigate();
   const {
-    wsState, contacts,
-    messagesByPeer, loadMessages, sendMessage, markRead, sendTyping,
-    presence, typing,
-    searchEmployees, sendConnectionRequest, acceptConnection, declineConnection, cancelRequest,
+    wsState, contacts, messagesByPeer, loadMessages, sendMessage, sendAttachment, searchGifs, sendGif, markRead, sendTyping,
+    presence, typing, searchEmployees, listPeople, getPerson,
   } = useChat();
 
   const [params, setParams] = useSearchParams();
-  const initialPeerFromUrl = params.get('user');
+  const urlPeer = params.get('user');
+  const [activePeer, setActivePeer] = useState(null);
+  const [draft, setDraft] = useState('');
+  const [q, setQ] = useState('');
+  const [tab, setTab] = useState('all');
+  const [people, setPeople] = useState(null);
+  const [results, setResults] = useState(null);
+  const [showEmoji, setShowEmoji] = useState(false);
+  const [loadingThread, setLoadingThread] = useState(false);
+  const [showAttach, setShowAttach] = useState(false);
+  const [showGif, setShowGif] = useState(false);
+  const [pending, setPending] = useState(null);       // File waiting to be sent
+  const [uploading, setUploading] = useState(null);   // 0..1 progress
+  const [lightbox, setLightbox] = useState(null);
+  const [dragging, setDragging] = useState(false);
+  const fileRef = useRef(null);
+  const rec = useRecorder();
+  const scrollRef = useRef(null);
+  const inputRef = useRef(null);
+  const typingT = useRef(null);
 
-  const [activePeer, setActivePeer] = useState(null);  // contact object
-  const [draft, setDraft]           = useState('');
-  const [searchQ, setSearchQ]       = useState('');
-  const [searchResults, setSearchResults] = useState([]);
-  const [searching, setSearching]   = useState(false);
-  const messagesScrollRef = useRef(null);
-  const typingDebounce    = useRef(null);
+  useEffect(() => { listPeople().then(setPeople).catch(() => setPeople([])); }, [listPeople]);
 
-  // Open a specific contact when /chat?user=:id lands on the page. If we
-  // don't have a connection yet, fire off a request so the recipient sees
-  // it. Either way, switch the URL search-param away so a refresh doesn't
-  // re-fire the request.
-  const autoSent = useRef(false);
+  // /chat?user=:id opens that person straight away.
   useEffect(() => {
-    if (!initialPeerFromUrl || activePeer || autoSent.current) return;
-    const match = contacts.accepted.find(c => c.id === initialPeerFromUrl);
-    if (match) {
-      setActivePeer(match);
-    } else if (
-      !contacts.outgoing.some(c => c.id === initialPeerFromUrl) &&
-      !contacts.incoming.some(c => c.id === initialPeerFromUrl)
-    ) {
-      autoSent.current = true;
-      sendConnectionRequest(initialPeerFromUrl).catch(console.error);
-    }
-  }, [initialPeerFromUrl, contacts, activePeer, sendConnectionRequest]);
+    if (!urlPeer || activePeer?.id === urlPeer) return;
+    const known = contacts.accepted.find(c => c.id === urlPeer) || (people || []).find(p => p.id === urlPeer);
+    if (known) { setActivePeer(known); return; }
+    getPerson(urlPeer).then(p => { if (p) setActivePeer(p); }).catch(() => {});
+  }, [urlPeer, contacts.accepted, people]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load history + mark-read whenever the active peer changes.
   useEffect(() => {
     if (!activePeer) return;
-    loadMessages(activePeer.id).catch(console.error);
+    setLoadingThread(true);
+    loadMessages(activePeer.id).catch(() => {}).finally(() => setLoadingThread(false));
     markRead(activePeer.id);
-    // Reflect in URL so a refresh keeps the conversation open.
     setParams({ user: activePeer.id }, { replace: true });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePeer?.id]);
+    setTimeout(() => inputRef.current?.focus(), 50);
+  }, [activePeer?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const activeMessages = activePeer ? (messagesByPeer[activePeer.id] || []) : [];
+  const messages = activePeer ? (messagesByPeer[activePeer.id] || []) : [];
+  useEffect(() => { const el = scrollRef.current; if (el) el.scrollTop = el.scrollHeight; }, [messages.length, activePeer?.id]);
 
-  // Auto-scroll to the newest message when the active thread changes or a
-  // new message arrives.
   useEffect(() => {
-    const el = messagesScrollRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [activeMessages.length, activePeer?.id]);
-
-  // Debounced search against /api/chat/search.
-  useEffect(() => {
-    if (!searchQ.trim()) { setSearchResults([]); setSearching(false); return; }
-    setSearching(true);
-    const t = setTimeout(async () => {
-      try { setSearchResults(await searchEmployees(searchQ)); }
-      catch (err) { console.error(err); toast.error('Search failed'); setSearchResults([]); }
-      finally { setSearching(false); }
-    }, 250);
+    const s = q.trim();
+    if (!s) { setResults(null); return undefined; }
+    const t = setTimeout(() => { searchEmployees(s).then(setResults).catch(() => setResults([])); }, 200);
     return () => clearTimeout(t);
-  }, [searchQ, searchEmployees]);
+  }, [q, searchEmployees]);
 
-  // Group consecutive messages by day for the "Today / Yesterday / Date" separators.
-  const groupedMessages = useMemo(() => {
-    const out = [];
-    let lastDay = '';
-    for (const m of activeMessages) {
+  const grouped = useMemo(() => {
+    const out = []; let last = '';
+    messages.forEach((m, i) => {
       const day = fmtDay(m.createdAt);
-      if (day !== lastDay) { out.push({ daySep: day, key: `sep-${day}-${m.id}` }); lastDay = day; }
-      out.push({ msg: m, key: m.id });
-    }
-    return out;
-  }, [activeMessages]);
-
-  const handleSend = (e) => {
-    e?.preventDefault?.();
-    if (!activePeer || !draft.trim()) return;
-    const text = draft;
-    setDraft('');
-    sendTyping(activePeer.id, false);
-    sendMessage(activePeer.id, text).catch((err) => {
-      console.error(err);
-      setDraft(text);
-      toast.error('Message failed to send');
+      if (day !== last) { out.push({ sep: day, key: `s-${day}-${m.id}` }); last = day; }
+      const prev = messages[i - 1], next = messages[i + 1];
+      const first = !prev || prev.senderId !== m.senderId || fmtDay(prev.createdAt) !== day;
+      const lastInRun = !next || next.senderId !== m.senderId || fmtDay(next.createdAt) !== day;
+      out.push({ m, first, lastInRun, key: m.id });
     });
+    return out;
+  }, [messages]);
+
+  const insertEmoji = (e) => {
+    const el = inputRef.current;
+    const at = el ? el.selectionStart ?? draft.length : draft.length;
+    const end = el ? el.selectionEnd ?? at : at;
+    setDraft(d => d.slice(0, at) + e + d.slice(end));
+    requestAnimationFrame(() => { if (el) { el.focus(); el.setSelectionRange(at + e.length, at + e.length); } });
+  };
+  const onGif = async (g) => {
+    try { await sendGif(activePeer.id, g.id); }
+    catch (err) { toast.error(err.response?.data?.message || 'GIF failed to send'); throw err; }
+  };
+  const closePickers = (keep) => { if (keep !== 'attach') setShowAttach(false); if (keep !== 'emoji') setShowEmoji(false); if (keep !== 'gif') setShowGif(false); };
+  const pickFile = (accept) => { setShowAttach(false); if (fileRef.current) { fileRef.current.accept = accept; fileRef.current.click(); } };
+  const takeFile = (f) => {
+    if (!f) return;
+    if (f.size > 20 * 1024 * 1024) { toast.error('That file is over 20 MB'); return; }
+    setPending(f); setTimeout(() => inputRef.current?.focus(), 30);
+  };
+  const upload = async (file, opts = {}) => {
+    setUploading(0);
+    try { await sendAttachment(activePeer.id, file, { ...opts, onProgress: setUploading }); }
+    catch (err) { toast.error(err.response?.data?.message || 'Could not send that file'); }
+    finally { setUploading(null); }
+  };
+  const sendVoice = async () => {
+    const r = await rec.stop();
+    if (!r || r.dur < 0.6) { toast('Hold on — that was too short to send', { icon: '🎤' }); return; }
+    const ext = (r.blob.type.split('/')[1] || 'webm').split(';')[0];
+    upload(new File([r.blob], `voice-${Date.now()}.${ext}`, { type: r.blob.type }), { kind: 'voice', duration: Math.round(r.dur * 10) / 10 });
+  };
+  const startVoice = async () => {
+    try { await rec.start(); } catch { toast.error('Microphone access is blocked. Allow it in your browser to record.'); }
   };
 
-  const handleDraftChange = (e) => {
+  const send = (e) => {
+    e?.preventDefault?.();
+    if (activePeer && pending) {
+      const f = pending, cap = draft.trim(); setPending(null); setDraft(''); upload(f, { caption: cap }); return;
+    }
+    if (!activePeer || !draft.trim()) return;
+    const text = draft; setDraft(''); setShowEmoji(false);
+    sendTyping(activePeer.id, false);
+    sendMessage(activePeer.id, text).catch((err) => {
+      setDraft(text);
+      toast.error(err.response?.data?.message || 'Message failed to send');
+    });
+  };
+  const onDraft = (e) => {
     setDraft(e.target.value);
     if (!activePeer) return;
     sendTyping(activePeer.id, true);
-    clearTimeout(typingDebounce.current);
-    // Auto-clear typing on the peer's side if user pauses.
-    typingDebounce.current = setTimeout(() => sendTyping(activePeer.id, false), 2500);
+    clearTimeout(typingT.current);
+    typingT.current = setTimeout(() => sendTyping(activePeer.id, false), 2500);
   };
+  const onKey = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
 
-  const startConversation = async (emp) => {
-    // If we're already connected, just open the conversation. Otherwise
-    // send a request and surface a toast-style hint.
-    if (emp.connectionStatus === 'accepted') {
-      const match = contacts.accepted.find(c => c.id === emp.id);
-      if (match) setActivePeer(match);
-      else setSearchQ('');
-      return;
-    }
-    await sendConnectionRequest(emp.id);
-    setSearchQ('');
+  const convIds = new Set(contacts.accepted.map(c => c.id));
+  const convs = contacts.accepted.filter(c => tab === 'unread' ? c.unreadCount > 0 : true);
+  const others = (people || []).filter(p => !convIds.has(p.id));
+  const unread = contacts.accepted.reduce((n, c) => n + (c.unreadCount || 0), 0);
+  const open = (p) => { setActivePeer(p); setQ(''); };
+
+  const Row = ({ p, conv }) => {
+    const on = activePeer?.id === p.id;
+    const live = presence[p.id] ?? p.online;
+    return (
+      <button onClick={() => open(p)} className={`ch-row ${on ? 'is-on' : ''}`}>
+        <Avatar person={p} online={!!live} size={34} />
+        <span className="min-w-0 flex-1 text-left">
+          <span className="ch-row-top"><b>{nameOf(p)}</b>{conv && p.lastMessageAt && <em>{fmtListTime(p.lastMessageAt)}</em>}</span>
+          <span className="ch-row-sub">
+            {typing[p.id] ? <span className="ch-typing-txt">typing…</span>
+              : conv ? (p.lastMessage || <span className="opacity-70">Say hello 👋</span>)
+              : (p.designation || p.department || 'Colleague')}
+          </span>
+        </span>
+        {conv && p.unreadCount > 0 && !on && <span className="ch-unread">{p.unreadCount}</span>}
+      </button>
+    );
   };
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 flex overflow-hidden" style={{ height: 'calc(100vh - 9rem)' }}>
-      {/* ───────── Left sidebar: contacts + requests + search ─────────
-          On mobile, only one pane shows at a time — the sidebar hides once a
-          conversation is open, and the back button in the header returns to it. */}
-      <aside className={`${activePeer ? 'hidden md:flex' : 'flex'} w-full md:w-[340px] border-r border-slate-200 flex-col`}>
-        <div className="p-3 border-b border-slate-200">
-          <div className="flex items-center gap-2 mb-2">
-            <MessageCircle size={16} className="text-blue-600" />
-            <h2 className="text-[16px] font-bold text-slate-800">Chat</h2>
-            <span className={`ml-auto text-[12px] font-medium px-2 py-0.5 rounded-full ${
-              wsState === 'open' ? 'bg-emerald-50 text-emerald-700'
-              : wsState === 'connecting' ? 'bg-amber-50 text-amber-700'
-              : 'bg-slate-100 text-slate-500'
-            }`}>
-              {wsState === 'open' ? '● live' : wsState === 'connecting' ? '○ connecting' : '○ offline'}
-            </span>
+    <div className="ch-shell">
+      {/* ── list ── */}
+      <aside className={`ch-side ${activePeer ? 'hidden md:flex' : 'flex'}`}>
+        <div className="ch-side-head">
+          <div className="flex items-center gap-2">
+            <h2>Messages</h2>
+            <span className={`ch-live ch-live-${wsState}`}><i />{wsState === 'open' ? 'Live' : wsState === 'connecting' ? 'Connecting' : 'Offline'}</span>
           </div>
-          <div className="relative">
-            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              value={searchQ}
-              onChange={(e) => setSearchQ(e.target.value)}
-              placeholder="Search colleagues to connect…"
-              className="w-full pl-8 pr-3 py-1.5 text-[14px] border border-slate-200 rounded-md focus:outline-none focus:border-blue-400"
-            />
+          <div className="ch-search">
+            <Search size={15} />
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search or start a new chat" aria-label="Search colleagues" />
+            {q && <button onClick={() => setQ('')} aria-label="Clear search"><X size={13} /></button>}
           </div>
+          {!q && (
+            <div className="ch-tabs">
+              <button onClick={() => setTab('all')} className={tab === 'all' ? 'is-on' : ''}>All</button>
+              <button onClick={() => setTab('unread')} className={tab === 'unread' ? 'is-on' : ''}>Unread{unread ? <i>{unread}</i> : null}</button>
+            </div>
+          )}
         </div>
 
-        <div className="flex-1 overflow-y-auto">
-          {/* Search results take priority when query is non-empty. */}
-          {searchQ.trim() ? (
-            <div className="p-2">
-              <p className="px-2 py-1 text-[12px] font-semibold text-slate-400 uppercase tracking-wide">
-                {searching ? 'Searching…' : `${searchResults.length} result(s)`}
-              </p>
-              {searchResults.map(r => (
-                <div key={r.id} className="flex items-center gap-3 p-2 rounded-md hover:bg-slate-50">
-                  <Avatar name={`${r.firstName} ${r.lastName}`} photoUrl={r.photoUrl} size={36} />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[14px] font-semibold text-slate-800 truncate">
-                      {r.firstName} {r.lastName}
-                    </p>
-                    <p className="text-[13px] text-slate-500 truncate">{r.designation || r.department || ''}</p>
-                  </div>
-                  {r.connectionStatus === 'accepted' && (
-                    <button onClick={() => startConversation(r)}
-                            className="text-[13px] font-semibold text-blue-600 hover:text-blue-700">
-                      Message
-                    </button>
-                  )}
-                  {r.connectionStatus === 'pending' && (
-                    <span className="text-[13px] text-amber-600 flex items-center gap-1"><Clock size={11}/>Pending</span>
-                  )}
-                  {!r.connectionStatus && (
-                    <button onClick={() => startConversation(r)}
-                            className="inline-flex items-center gap-1 text-[13px] font-semibold text-white bg-blue-600 hover:bg-blue-700 px-2 py-1 rounded">
-                      <UserPlus size={11}/> Connect
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
+        <div className="ch-list">
+          {results ? (
+            <>
+              <p className="ch-sec">{results.length ? 'People' : 'No one found'}</p>
+              {results.map(p => <Row key={p.id} p={contacts.accepted.find(c => c.id === p.id) || p} conv={convIds.has(p.id)} />)}
+            </>
           ) : (
             <>
-              {/* Incoming connection requests */}
-              {contacts.incoming.length > 0 && (
-                <div className="p-2 border-b border-slate-100">
-                  <p className="px-2 py-1 text-[12px] font-semibold text-slate-400 uppercase tracking-wide">
-                    Requests ({contacts.incoming.length})
-                  </p>
-                  {contacts.incoming.map(c => (
-                    <div key={c.id} className="flex items-center gap-3 p-2 rounded-md hover:bg-slate-50">
-                      <Avatar name={`${c.firstName} ${c.lastName}`} photoUrl={c.photoUrl} size={36} />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[14px] font-semibold text-slate-800 truncate">
-                          {c.firstName} {c.lastName}
-                        </p>
-                        <p className="text-[13px] text-slate-500 truncate">wants to chat</p>
-                      </div>
-                      <button onClick={() => acceptConnection(c.id)} title="Accept"
-                              className="w-7 h-7 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center">
-                        <Check size={13}/>
-                      </button>
-                      <button onClick={() => declineConnection(c.id)} title="Decline"
-                              className="w-7 h-7 rounded-full bg-slate-200 hover:bg-slate-300 text-slate-700 flex items-center justify-center">
-                        <X size={13}/>
-                      </button>
-                    </div>
-                  ))}
-                </div>
+              <p className="ch-sec">Chats</p>
+              {convs.length === 0 && (
+                <p className="ch-hint">{tab === 'unread' ? 'No unread messages.' : 'No chats yet — pick someone below to start.'}</p>
               )}
-
-              {/* Outgoing pending requests */}
-              {contacts.outgoing.length > 0 && (
-                <div className="p-2 border-b border-slate-100">
-                  <p className="px-2 py-1 text-[12px] font-semibold text-slate-400 uppercase tracking-wide">
-                    Sent ({contacts.outgoing.length})
-                  </p>
-                  {contacts.outgoing.map(c => (
-                    <div key={c.id} className="flex items-center gap-3 p-2 rounded-md hover:bg-slate-50">
-                      <Avatar name={`${c.firstName} ${c.lastName}`} photoUrl={c.photoUrl} size={36} />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[14px] font-semibold text-slate-800 truncate">
-                          {c.firstName} {c.lastName}
-                        </p>
-                        <p className="text-[13px] text-amber-600 truncate flex items-center gap-1"><Clock size={10}/>Awaiting accept</p>
-                      </div>
-                      <button onClick={() => cancelRequest(c.id)} title="Cancel"
-                              className="text-[13px] text-slate-500 hover:text-red-600">
-                        Cancel
-                      </button>
-                    </div>
-                  ))}
-                </div>
+              {convs.map(c => <Row key={c.id} p={c} conv />)}
+              {tab === 'all' && (
+                <>
+                  <p className="ch-sec flex items-center gap-1.5"><Users size={11} /> People</p>
+                  {people === null && [0, 1, 2].map(i => <div key={i} className="ch-sk" />)}
+                  {others.map(p => <Row key={p.id} p={p} />)}
+                </>
               )}
-
-              {/* Accepted contacts */}
-              <div className="p-2">
-                <p className="px-2 py-1 text-[12px] font-semibold text-slate-400 uppercase tracking-wide">
-                  Conversations ({contacts.accepted.length})
-                </p>
-                {contacts.accepted.length === 0 && (
-                  <p className="px-2 py-3 text-[14px] text-slate-400 italic">
-                    Search above to connect with a colleague.
-                  </p>
-                )}
-                {contacts.accepted.map(c => {
-                  const isActive = activePeer?.id === c.id;
-                  return (
-                    <button
-                      key={c.id}
-                      onClick={() => setActivePeer(c)}
-                      className={`w-full flex items-center gap-3 p-2 rounded-md text-left transition-colors ${
-                        isActive ? 'bg-blue-50' : 'hover:bg-slate-50'
-                      }`}
-                    >
-                      <Avatar name={`${c.firstName} ${c.lastName}`} photoUrl={c.photoUrl} online={presence[c.id]} size={36} />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[14px] font-semibold text-slate-800 truncate">
-                          {c.firstName} {c.lastName}
-                        </p>
-                        <p className="text-[13px] text-slate-500 truncate">
-                          {typing[c.id] ? <span className="text-blue-600 italic">typing…</span> : (c.lastMessage || c.designation || '')}
-                        </p>
-                      </div>
-                      {c.unreadCount > 0 && !isActive && (
-                        <span className="text-[12px] font-bold text-white bg-blue-600 px-1.5 py-0.5 rounded-full min-w-[18px] text-center">
-                          {c.unreadCount}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
             </>
           )}
         </div>
       </aside>
 
-      {/* ───────── Right pane: conversation ───────── */}
-      <section className={`${activePeer ? 'flex' : 'hidden md:flex'} flex-1 flex-col bg-slate-50`}>
+      {/* ── conversation ── */}
+      <section className={`ch-main ${activePeer ? 'flex' : 'hidden md:flex'}`}>
         {activePeer ? (
           <>
-            <header className="flex items-center gap-3 px-5 py-3 bg-white border-b border-slate-200">
-              <button
-                type="button"
-                onClick={() => setActivePeer(null)}
-                className="md:hidden -ml-1 text-slate-500 hover:text-slate-800"
-                aria-label="Back to conversations"
-              >
-                <ArrowLeft size={18} />
-              </button>
-              <Avatar name={`${activePeer.firstName} ${activePeer.lastName}`} photoUrl={activePeer.photoUrl} online={presence[activePeer.id]} size={36} />
-              <div className="min-w-0">
-                <p className="text-[16px] font-bold text-slate-800 truncate">{activePeer.firstName} {activePeer.lastName}</p>
-                <p className="text-[13px] text-slate-500 truncate flex items-center gap-1.5">
-                  {typing[activePeer.id] ? (
-                    <span className="text-blue-600 italic">typing…</span>
-                  ) : presence[activePeer.id] ? (
-                    <><Circle size={6} className="fill-emerald-500 text-emerald-500"/> Online</>
-                  ) : (
-                    'Offline'
-                  )}
+            <header className="ch-head">
+              <button type="button" onClick={() => { setActivePeer(null); setParams({}, { replace: true }); }} className="md:hidden ch-icon" aria-label="Back"><ArrowLeft size={18} /></button>
+              <Avatar person={activePeer} online={!!(presence[activePeer.id] ?? activePeer.online)} size={34} />
+              <div className="min-w-0 flex-1">
+                <p className="ch-head-name">{nameOf(activePeer)}</p>
+                <p className="ch-head-sub">
+                  {typing[activePeer.id] ? <span className="ch-typing-txt">typing…</span>
+                    : (presence[activePeer.id] ?? activePeer.online) ? <><i className="ch-dot" />Online</>
+                    : (activePeer.designation || 'Offline')}
                 </p>
               </div>
+              <button onClick={() => navigate(`/employees/${activePeer.id}`)} className="ch-icon" title="View profile" aria-label="View profile"><Info size={17} /></button>
             </header>
 
-            <div ref={messagesScrollRef} className="flex-1 overflow-y-auto px-5 py-4 space-y-2">
-              {groupedMessages.map(item => {
-                if (item.daySep) {
-                  return (
-                    <div key={item.key} className="flex justify-center my-3">
-                      <span className="text-[13px] text-slate-500 bg-white border border-slate-200 px-3 py-0.5 rounded-full">
-                        {item.daySep}
+            <div ref={scrollRef} className={`ch-msgs ${dragging ? 'is-drag' : ''}`}
+              onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}
+              onDrop={e => { e.preventDefault(); setDragging(false); takeFile(e.dataTransfer.files?.[0]); }}>
+              {dragging && <div className="ch-drop">Drop to attach</div>}
+              {loadingThread && !messages.length && <div className="ch-loading"><span /><span /><span /></div>}
+              {!loadingThread && !messages.length && (
+                <div className="ch-start">
+                  <Avatar person={activePeer} size={56} />
+                  <b>{nameOf(activePeer)}</b>
+                  <small>{[activePeer.designation, activePeer.department].filter(Boolean).join(' · ')}</small>
+                  <p>This is the start of your chat. Say hi!</p>
+                  <div className="ch-start-q">
+                    {['Hi! 👋', 'Good morning ☀️', 'Do you have a minute?'].map(t => (
+                      <button key={t} onClick={() => { setDraft(t); inputRef.current?.focus(); }}>{t}</button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {grouped.map(it => {
+                if (it.sep) return <div key={it.key} className="ch-day"><span>{it.sep}</span></div>;
+                const m = it.m; const me = m.senderId === user._id;
+                const pending = String(m.id || '').startsWith('tmp-');
+                return (
+                  <div key={it.key} className={`ch-msg ${me ? 'is-me' : ''} ${it.first ? 'is-first' : ''}`}>
+                    {!me && <span className="ch-gutter">{it.first && <Avatar person={activePeer} size={28} />}</span>}
+                    <div className="ch-col">
+                    {it.first && <span className="ch-who">{me ? 'You' : activePeer.firstName} · {fmtTime(m.createdAt, timeFormat)}</span>}
+                    <div className={`ch-bubble ${it.lastInRun ? 'has-tail' : ''} ${m.hasFile || m.kind === 'sticker' ? `has-${m.kind}` : ''}`}>
+                      {m.hasFile && (m.kind === 'image' || m.kind === 'gif') && <MediaBubble m={m} onOpen={(src) => setLightbox({ src, name: m.fileName })} />}
+                      {m.hasFile && m.kind === 'voice' && <VoiceBubble m={m} mine={me} />}
+                      {m.hasFile && m.kind === 'file' && <FileBubble m={m} />}
+                      {m.kind === 'sticker' && <StickerBubble id={m.content} onOpen={(src) => setLightbox({ src, name: `${m.content}.svg` })} />}
+                      {m.content && m.kind !== 'sticker' && <p>{m.content}</p>}
+                      <span className="ch-meta">
+                        {fmtTime(m.createdAt, timeFormat)}
+                        {me && (pending ? ' · sending' : m.readAt ? <CheckCheck size={14} className="ch-read" /> : <Check size={14} />)}
                       </span>
                     </div>
-                  );
-                }
-                const m = item.msg;
-                const isMe = m.senderId === user._id;
-                return (
-                  <div key={item.key} className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>
-                    <div className={`max-w-[70%] px-3 py-2 rounded-2xl ${
-                      isMe ? 'bg-blue-600 text-white rounded-tr-sm' : 'bg-white border border-slate-200 text-slate-800 rounded-tl-sm'
-                    }`}>
-                      <p className="text-[15px] whitespace-pre-wrap break-words">{m.content}</p>
-                      <p className={`text-[12px] mt-0.5 ${isMe ? 'text-blue-100' : 'text-slate-400'}`}>
-                        {fmtTime(m.createdAt, timeFormat)}
-                        {isMe && (() => {
-                          // 3-state delivery indicator on outgoing messages.
-                          //   m.id starts with 'tmp-' → optimistic, not yet ACKed → "Sending"
-                          //   m.readAt set                                       → "Read"
-                          //   otherwise                                          → "Delivered"
-                          if (String(m.id || '').startsWith('tmp-')) return <span className="ml-1">· Sending…</span>;
-                          if (m.readAt) return <span className="ml-1">✓✓ Read</span>;
-                          return <span className="ml-1">✓ Delivered</span>;
-                        })()}
-                      </p>
                     </div>
                   </div>
                 );
               })}
-              {groupedMessages.length === 0 && (
-                <p className="text-center text-[14px] text-slate-400 italic py-10">
-                  No messages yet. Say hi 👋
-                </p>
-              )}
+              {typing[activePeer.id] && <div className="ch-msg"><div className="ch-bubble ch-dots"><span /><span /><span /></div></div>}
             </div>
 
-            <form onSubmit={handleSend} className="flex items-center gap-2 px-4 py-3 bg-white border-t border-slate-200">
-              <input
-                value={draft}
-                onChange={handleDraftChange}
-                placeholder={`Message ${activePeer.firstName}…`}
-                className="flex-1 px-4 py-2 text-[15px] border border-slate-200 rounded-full focus:outline-none focus:border-blue-400"
-              />
-              <button type="submit" disabled={!draft.trim()}
-                      className="w-10 h-10 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white rounded-full flex items-center justify-center transition-colors">
-                <Send size={15}/>
-              </button>
-            </form>
+            {(pending || uploading !== null) && (
+              <div className="ch-tray">
+                {pending && <PendingFile file={pending} onRemove={() => setPending(null)} />}
+                {uploading !== null && <div className="ch-upbar"><span>Sending…</span><i style={{ width: `${Math.round(uploading * 100)}%` }} /></div>}
+              </div>
+            )}
+            <input ref={fileRef} type="file" hidden onChange={e => { takeFile(e.target.files?.[0]); e.target.value = ''; }} />
+            {rec.state === 'recording' ? (
+              <div className="ch-compose ch-recording">
+                <button type="button" onClick={rec.cancel} className="ch-icon" aria-label="Cancel recording"><Trash2 size={17} /></button>
+                <span className="ch-rec-dot" />
+                <span className="ch-rec-t">{rec.fmt(rec.secs)}</span>
+                <span className="ch-rec-wave">{Array.from({ length: 24 }).map((_, i) => <i key={i} style={{ height: `${20 + Math.min(80, rec.level * 100 * (0.5 + Math.abs(Math.sin(i + rec.secs * 6))))}%` }} />)}</span>
+                <button type="button" onClick={sendVoice} className="ch-send" aria-label="Send voice message"><Send size={16} /></button>
+              </div>
+            ) : (
+              <form onSubmit={send} className="ch-compose">
+                {showEmoji && <EmojiPanel onPick={insertEmoji} onClose={() => setShowEmoji(false)} />}
+                {showGif && <GifPicker search={searchGifs} onSend={onGif} onSendBuiltin={(id) => sendMessage(activePeer.id, '', { gif: id }).catch(err => { toast.error(err.response?.data?.message || 'GIF failed to send'); throw err; })} onClose={() => setShowGif(false)}
+                  onUpload={() => { setShowGif(false); pickFile('image/gif'); }} />}
+                {showAttach && <AttachMenu onPick={pickFile} onClose={() => setShowAttach(false)} />}
+                <button type="button" data-picker-toggle onClick={() => { setShowAttach(v => !v); closePickers('attach'); }} className={`ch-icon ${showAttach ? 'is-on' : ''}`} aria-label="Attach"><Paperclip size={17} /></button>
+                <button type="button" data-picker-toggle onClick={() => { setShowEmoji(v => !v); closePickers('emoji'); }} className={`ch-icon ${showEmoji ? 'is-on' : ''}`} aria-label="Emoji"><Smile size={17} /></button>
+                <button type="button" data-picker-toggle onClick={() => { setShowGif(v => !v); closePickers('gif'); }} className={`ch-icon ch-gifbtn ${showGif ? 'is-on' : ''}`} aria-label="Send a GIF">GIF</button>
+                <textarea ref={inputRef} rows={1} value={draft} onChange={onDraft} onKeyDown={onKey}
+                  onPaste={e => { const f = [...(e.clipboardData?.files || [])][0]; if (f) { e.preventDefault(); takeFile(f); } }}
+                  placeholder={pending ? 'Add a caption (optional)…' : `Message ${activePeer.firstName}…`} aria-label="Message" />
+                {draft.trim() || pending
+                  ? <button type="submit" className="ch-send" aria-label="Send"><Send size={16} /></button>
+                  : <button type="button" onClick={startVoice} className="ch-send ch-mic" aria-label="Record a voice message"><Mic size={16} /></button>}
+              </form>
+            )}
           </>
         ) : (
-          <div className="flex-1 flex flex-col items-center justify-center text-slate-400 text-center px-6">
-            <MessageCircle size={48} className="mb-3 opacity-40" />
-            <p className="text-[16px] font-medium">Pick a conversation</p>
-            <p className="text-[14px] mt-1 max-w-xs">
-              Or search for a colleague above to send your first connection request.
-            </p>
+          <div className="ch-empty">
+            <span className="ch-empty-art"><MessageCircle size={34} /><i /><i /><i /></span>
+            <b>Your messages</b>
+            <p>Pick a chat on the left, or search anyone in the company to start one.</p>
           </div>
         )}
       </section>
+      {lightbox && <Lightbox src={lightbox.src} name={lightbox.name} onClose={() => setLightbox(null)} />}
     </div>
   );
 }

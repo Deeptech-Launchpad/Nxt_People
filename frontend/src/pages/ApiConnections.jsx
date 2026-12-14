@@ -6,6 +6,7 @@ import {
   Users, Search, Layers, BookOpen, BarChart3, Briefcase, Calendar, Cloud, Cog,
   Database, FileText, Image, Lock, Mail, Map, Phone, Server, Star, Tag,
 } from 'lucide-react';
+import { askConfirm } from '../utils/confirm';
 
 const DATA_TYPES = ['employees', 'employees:exited', 'attendance', 'leaves', 'timesheets'];
 
@@ -272,7 +273,7 @@ function AccessManager({ connection, onClose }) {
   useEffect(() => { load(); }, [load]);
 
   const toggle = (employeeId, currentlyHas) => async () => {
-    if (currentlyHas && !window.confirm('Revoke access for this employee? They will be blocked from logging in immediately.')) return;
+    if (currentlyHas && !await askConfirm('Revoke access for this employee? They will be blocked from logging in immediately.')) return;
     setSaving(true);
     try {
       if (currentlyHas) await api.delete(`/api-connections/${connection._id}/access/${employeeId}`);
@@ -295,7 +296,7 @@ function AccessManager({ connection, onClose }) {
 
   const bulkRevoke = async (ids) => {
     if (ids.length === 0) return;
-    if (!window.confirm(`Revoke access for ${ids.length} ${ids.length === 1 ? 'team_member' : 'employees'}? They'll be blocked from logging in immediately.`)) return;
+    if (!await askConfirm(`Revoke access for ${ids.length} ${ids.length === 1 ? 'team_member' : 'employees'}? They'll be blocked from logging in immediately.`)) return;
     setSaving(true);
     try {
       const r = await api.post(`/api-connections/${connection._id}/access/revoke`, { employeeIds: ids });
@@ -421,7 +422,7 @@ export default function ApiConnections() {
   useEffect(() => { fetchConnections(); }, [fetchConnections]);
 
   const deleteConnection = async (id, name) => {
-    if (!confirm(`Delete connection "${name}"?`)) return;
+    if (!await askConfirm(`Delete connection "${name}"?`)) return;
     try {
       await api.delete(`/api-connections/${id}`);
       toast.success('Connection deleted');
@@ -432,7 +433,7 @@ export default function ApiConnections() {
   };
 
   const regenerateKey = async (id, name) => {
-    if (!confirm(`Regenerate API key for "${name}"? The old key will stop working immediately.`)) return;
+    if (!await askConfirm(`Regenerate API key for "${name}"? The old key will stop working immediately.`)) return;
     try {
       const r = await api.post(`/api-connections/${id}/regenerate-key`);
       const apiKey = r.data?.data?.apiKey;

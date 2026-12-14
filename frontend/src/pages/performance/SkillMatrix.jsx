@@ -2,6 +2,7 @@
 import api from '../../utils/api';
 import useSortable from '../../components/table/useSortable';
 import SortableTh from '../../components/table/SortableTh';
+import { Avatar, Page, PageHeader, Panel, Loading } from '../../components/page/Kit';
 
 const SKILLS = ['JavaScript', 'React', 'Node.js', 'PostgreSQL', 'Python', 'Communication', 'Leadership'];
 const LEVELS = ['', 'Beginner', 'Intermediate', 'Expert'];
@@ -37,13 +38,13 @@ export default function SkillMatrix() {
     },
   });
 
-  if (loading) return <div className="p-6 flex justify-center py-20"><div className="w-6 h-6 border-[3px] border-blue-500 border-t-transparent rounded-full animate-spin"/></div>;
+  if (loading) return <Page><Loading rows={8} /></Page>;
 
   return (
-    <div className="p-6 max-w-6xl">
-      <h2 className="text-[17px] font-bold text-slate-800 mb-5">Skill Set Matrix</h2>
-      <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-auto">
-        <table className="w-full min-w-max">
+    <Page>
+      <PageHeader eyebrow="Performance" title="Skill Set Matrix" subtitle="Illustrative levels for now — skill data is not recorded per person yet." />
+      <Panel bodyClass="overflow-auto">
+        <table className="w-full">
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200">
               <SortableTh sort={sort} k="employee" className="px-4 py-3 text-left text-[13px] font-semibold text-slate-600 uppercase w-48 sticky left-0 bg-slate-50">Employee</SortableTh>
@@ -55,8 +56,7 @@ export default function SkillMatrix() {
               <tr key={e._id} className="hover:bg-slate-50 transition-colors">
                 <td className="px-4 py-3 sticky left-0 bg-white">
                   <div className="flex items-center gap-2.5">
-                    <img src={`https://ui-avatars.com/api/?name=${e.firstName}+${e.lastName}&size=28&background=e0e7ff&color=4f46e5`}
-                      className="w-7 h-7 rounded-full flex-shrink-0" alt={e.firstName}/>
+                    <Avatar first={e.firstName} last={e.lastName} photo={e.photoUrl} size={28} />
                     <div className="min-w-0">
                       <p className="text-[14px] font-semibold text-slate-800 truncate">{e.firstName} {e.lastName}</p>
                       <p className="text-[12px] text-slate-400 truncate">{e.designation || '—'}</p>
@@ -75,11 +75,11 @@ export default function SkillMatrix() {
             ))}
           </tbody>
         </table>
-      </div>
-      <p className="text-[13px] text-slate-400 mt-3">* Skill levels shown are for demonstration. Actual skill data requires employee self-assessment.</p>
+      </Panel>
+      <p className="text-[13px] text-slate-400">* Skill levels shown are for demonstration. Actual skill data requires employee self-assessment.</p>
       {employees.length >= 500 && (
-        <p className="text-[13px] text-amber-500 mt-1">Showing the first 500 active employees — results may be capped.</p>
+        <p className="text-[13px] text-amber-500">Showing the first 500 active employees — results may be capped.</p>
       )}
-    </div>
+    </Page>
   );
 }

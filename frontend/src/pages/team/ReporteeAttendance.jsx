@@ -55,7 +55,7 @@ export default function ReporteeAttendance() {
     [people, employeeId],
   );
 
-  const toList = () => navigate('/attendance/team/reportees');
+  const toList = () => navigate('/attendance/team/people');
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden min-h-[calc(100vh-9rem)]">

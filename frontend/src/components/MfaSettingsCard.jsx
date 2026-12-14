@@ -2,6 +2,7 @@
 import { ShieldCheck, ShieldAlert, X, Copy, Check } from 'lucide-react';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
+import { askConfirm } from '../utils/confirm';
 
 /**
  * MFA settings panel — drops onto the Profile "Security" section.
@@ -78,10 +79,10 @@ export default function MfaSettingsCard({ mfaEnabled, onChange }) {
 
   /* ── ESC closes any open modal ─────────────────────────────────── */
   useEffect(() => {
-    const onKey = (e) => {
+    const onKey = async (e) => {
       if (e.key !== 'Escape') return;
       if (backupCodes && !codesAck) {
-        if (!window.confirm("Are you sure you've saved your backup codes? They won't be shown again.")) return;
+        if (!await askConfirm("Are you sure you've saved your backup codes? They won't be shown again.")) return;
       }
       closeSetup();
       setDisableOpen(false);
@@ -118,7 +119,7 @@ export default function MfaSettingsCard({ mfaEnabled, onChange }) {
             <button
               onClick={startSetup}
               disabled={busy}
-              className="text-[14px] font-semibold text-white bg-[#1a73e8] hover:bg-[#1557B0] px-3 py-1.5 rounded-md transition-colors disabled:opacity-60"
+              className="text-[14px] font-semibold text-white bg-[#2a2260] hover:bg-[#1f184d] px-3 py-1.5 rounded-md transition-colors disabled:opacity-60"
             >
               Enable two-factor
             </button>
@@ -158,7 +159,7 @@ export default function MfaSettingsCard({ mfaEnabled, onChange }) {
             <button
               type="submit"
               disabled={busy || code.length !== 6}
-              className="bg-[#1a73e8] hover:bg-[#1557B0] text-white px-4 py-2 rounded-md text-[15px] font-semibold disabled:opacity-50"
+              className="bg-[#2a2260] hover:bg-[#1f184d] text-white px-4 py-2 rounded-md text-[15px] font-semibold disabled:opacity-50"
             >
               Verify & enable
             </button>
@@ -190,7 +191,7 @@ export default function MfaSettingsCard({ mfaEnabled, onChange }) {
           </label>
           <button
             onClick={closeSetup}
-            className="mt-3 w-full bg-[#1a73e8] hover:bg-[#1557B0] text-white py-2 rounded-md text-[15px] font-semibold"
+            className="mt-3 w-full bg-[#2a2260] hover:bg-[#1f184d] text-white py-2 rounded-md text-[15px] font-semibold"
           >
             I've saved them
           </button>
