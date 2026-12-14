@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200" width="240" height="200">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eef0f6"/><stop offset="1" stop-color="#d3d8e8"/></linearGradient></defs>
+<style>
+[style*=animation],.in{transform-box:fill-box;transform-origin:center}
+.t{font:800 22px 'Segoe UI',Roboto,Arial,sans-serif;fill:#2b3352;letter-spacing:-.3px}
+.in{animation:in .6s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes in{from{transform:scale(.6);opacity:0}}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+@keyframes pulse{0%,100%{transform:scale(1)}15%{transform:scale(1.14)}30%{transform:scale(.98)}45%{transform:scale(1.08)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes rise{0%{transform:translateY(10px);opacity:0}30%{opacity:1}100%{transform:translateY(-40px);opacity:0}}
+@keyframes fall{0%{transform:translateY(-30px) rotate(0);opacity:0}15%{opacity:1}100%{transform:translateY(120px) rotate(320deg);opacity:0}}
+@keyframes twinkle{0%,100%{opacity:.2;transform:scale(.6)}50%{opacity:1;transform:scale(1)}}
+@keyframes wig{0%,100%{transform:rotate(0)}25%{transform:rotate(-12deg)}75%{transform:rotate(10deg)}}
+@keyframes flick{0%,100%{transform:scale(1,1)}50%{transform:scale(.8,1.15)}}
+@keyframes draw{0%{stroke-dashoffset:120}40%,100%{stroke-dashoffset:0}}
+@keyframes slide{0%,100%{transform:translateX(-18px)}50%{transform:translateX(18px)}}
+@keyframes fade{0%,100%{opacity:.25}50%{opacity:1}}
+@keyframes shake{0%,100%{transform:rotate(0) translateY(0)}20%{transform:rotate(-6deg) translateY(-3px)}40%{transform:rotate(6deg) translateY(0)}60%{transform:rotate(-4deg) translateY(-2px)}80%{transform:rotate(4deg)}}
+@keyframes line{0%{transform:scaleX(0)}30%,100%{transform:scaleX(1)}}
+@keyframes hop{0%,60%,100%{transform:translateY(0)}30%{transform:translateY(-12px)}}
+@keyframes sunup{0%{transform:translateY(30px)}50%,100%{transform:translateY(0)}}
+@keyframes wave{0%,100%{transform:translateX(0)}50%{transform:translateX(-12px)}}
+</style>
+<rect width="240" height="200" rx="28" fill="url(#bg)"/>
+<g class="in">
+<g transform="translate(120 84)"><g style="animation:spin 2.4s cubic-bezier(.7,0,.3,1) infinite">
+<rect x="-32" y="-48" width="64" height="8" rx="4" fill="#2b3352"/><rect x="-32" y="40" width="64" height="8" rx="4" fill="#2b3352"/>
+<path d="M-24,-40 H24 Q24,-10 4,0 Q24,10 24,40 H-24 Q-24,10 -4,0 Q-24,-10 -24,-40 Z" fill="#ffffff" stroke="#2b3352" stroke-width="3"/>
+<path d="M-16,-30 H16 Q12,-12 0,-4 Q-12,-12 -16,-30 Z" fill="#ffb000"/><path d="M-18,38 Q0,18 18,38 Z" fill="#ffb000"/></g></g></g>
+<text class="t" x="120" y="178" text-anchor="middle">Be right back</text>
+</svg>

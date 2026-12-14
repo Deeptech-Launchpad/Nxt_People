@@ -1,0 +1,110 @@
+[
+{
+"id": "thank-you",
+"label": "Thank you!",
+"tags": "thanks thank you grateful appreciate",
+"c1": "#ffe4ec"
+},
+{
+"id": "good-morning",
+"label": "Good morning",
+"tags": "good morning gm morning sun hello",
+"c1": "#fff4d6"
+},
+{
+"id": "congrats",
+"label": "Congrats!",
+"tags": "congrats congratulations celebrate promotion win",
+"c1": "#efe8ff"
+},
+{
+"id": "great-job",
+"label": "Great job!",
+"tags": "great job good job nice thumbs up awesome",
+"c1": "#e3efff"
+},
+{
+"id": "on-it",
+"label": "On it!",
+"tags": "on it working started doing rocket asap",
+"c1": "#ddf7f2"
+},
+{
+"id": "done",
+"label": "Done!",
+"tags": "done completed finished check ok okay",
+"c1": "#e0f7e6"
+},
+{
+"id": "welcome",
+"label": "Welcome!",
+"tags": "welcome hello hi new joiner onboard aboard",
+"c1": "#e9f1ff"
+},
+{
+"id": "happy-birthday",
+"label": "Happy Birthday",
+"tags": "happy birthday bday cake wishes",
+"c1": "#ffeef6"
+},
+{
+"id": "coffee",
+"label": "Coffee break?",
+"tags": "coffee break tea chai lunch",
+"c1": "#f6ece6"
+},
+{
+"id": "lets-connect",
+"label": "Let's connect",
+"tags": "lets connect call meeting talk discuss sync",
+"c1": "#e6f4ff"
+},
+{
+"id": "brb",
+"label": "Be right back",
+"tags": "brb be right back away break wait",
+"c1": "#eef0f6"
+},
+{
+"id": "good-night",
+"label": "Good night",
+"tags": "good night gn bye sleep logging off",
+"c1": "#2a2260"
+},
+{
+"id": "well-done",
+"label": "Well done!",
+"tags": "well done star excellent superb kudos",
+"c1": "#fff6d8"
+},
+{
+"id": "noted",
+"label": "Noted",
+"tags": "noted ok okay sure got it acknowledged will do",
+"c1": "#eaf6ff"
+},
+{
+"id": "happy-weekend",
+"label": "Happy weekend",
+"tags": "happy weekend friday holiday vacation beach",
+"c1": "#dff6ff"
+},
+{
+"id": "haha",
+"label": "Haha!",
+"tags": "haha lol funny laugh lmao",
+"c1": "#fff8d4"
+},
+{
+"id": "teamwork",
+"label": "Teamwork!",
+"tags": "teamwork team together collaboration thanks team",
+"c1": "#f0ecff"
+},
+{
+"id": "checking",
+"label": "Let me check",
+"tags": "let me check looking checking review hmm search",
+"c1": "#eef3ff"
+}
+]

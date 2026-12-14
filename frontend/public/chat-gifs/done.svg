@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200" width="240" height="200">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e0f7e6"/><stop offset="1" stop-color="#b5ebc5"/></linearGradient></defs>
+<style>
+[style*=animation],.in{transform-box:fill-box;transform-origin:center}
+.t{font:800 22px 'Segoe UI',Roboto,Arial,sans-serif;fill:#0f5a2a;letter-spacing:-.3px}
+.in{animation:in .6s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes in{from{transform:scale(.6);opacity:0}}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+@keyframes pulse{0%,100%{transform:scale(1)}15%{transform:scale(1.14)}30%{transform:scale(.98)}45%{transform:scale(1.08)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes rise{0%{transform:translateY(10px);opacity:0}30%{opacity:1}100%{transform:translateY(-40px);opacity:0}}
+@keyframes fall{0%{transform:translateY(-30px) rotate(0);opacity:0}15%{opacity:1}100%{transform:translateY(120px) rotate(320deg);opacity:0}}
+@keyframes twinkle{0%,100%{opacity:.2;transform:scale(.6)}50%{opacity:1;transform:scale(1)}}
+@keyframes wig{0%,100%{transform:rotate(0)}25%{transform:rotate(-12deg)}75%{transform:rotate(10deg)}}
+@keyframes flick{0%,100%{transform:scale(1,1)}50%{transform:scale(.8,1.15)}}
+@keyframes draw{0%{stroke-dashoffset:120}40%,100%{stroke-dashoffset:0}}
+@keyframes slide{0%,100%{transform:translateX(-18px)}50%{transform:translateX(18px)}}
+@keyframes fade{0%,100%{opacity:.25}50%{opacity:1}}
+@keyframes shake{0%,100%{transform:rotate(0) translateY(0)}20%{transform:rotate(-6deg) translateY(-3px)}40%{transform:rotate(6deg) translateY(0)}60%{transform:rotate(-4deg) translateY(-2px)}80%{transform:rotate(4deg)}}
+@keyframes line{0%{transform:scaleX(0)}30%,100%{transform:scaleX(1)}}
+@keyframes hop{0%,60%,100%{transform:translateY(0)}30%{transform:translateY(-12px)}}
+@keyframes sunup{0%{transform:translateY(30px)}50%,100%{transform:translateY(0)}}
+@keyframes wave{0%,100%{transform:translateX(0)}50%{transform:translateX(-12px)}}
+</style>
+<rect width="240" height="200" rx="28" fill="url(#bg)"/>
+<g class="in">
+<g transform="translate(120 84)"><circle r="46" fill="#22a85a" style="animation:pulse 2s ease-in-out infinite"/>
+<circle r="46" fill="none" stroke="#22a85a" stroke-width="3" opacity=".35" style="animation:twinkle 2s ease-out infinite"/>
+<path d="M-22,0 L-6,16 L24,-16" stroke="#fff" stroke-width="9" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="120" style="animation:draw 2s ease-out infinite"/></g></g>
+<text class="t" x="120" y="178" text-anchor="middle">Done!</text>
+</svg>

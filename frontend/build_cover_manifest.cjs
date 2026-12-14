@@ -27,7 +27,7 @@ if (!fs.existsSync(dir)) {
 // "dusk-ridge.svg" reads as "Dusk ridge" on the tile. Deriving it means a file
 // dropped in needs no accompanying edit anywhere.
 const labelOf = (base) =>
-  base.replace(/[-_]+/g, ' ').replace(/^\w/, c => c.toUpperCase());
+  base.replace(/^(photo|day|fest|team|moment)-/, '').replace(/[-_]+/g, ' ').replace(/^\w/, c => c.toUpperCase());
 
 const covers = fs.readdirSync(dir)
   .filter(f => ALLOWED.has(path.extname(f).toLowerCase()))

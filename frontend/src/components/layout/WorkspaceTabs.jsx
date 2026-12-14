@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
+import subNavIcon from './subNavIcon';
 
 /* ── A tab strip that never runs off the end of the bar ────────────────────
  *  Seven Leave Tracker tabs do not fit beside the global icons, so the last
@@ -29,7 +30,8 @@ const Badge = ({ n, className }) => (n > 0 ? (
 ) : null);
 const navBadge = 'ml-2 bg-white/15 text-white';
 
-export default function WorkspaceTabs({ tabs, activeId, onSelect }) {
+export default function WorkspaceTabs({ tabs, activeId, onSelect, variant = 'dark', grow = true }) {
+  const light = variant === 'light';
   const rowRef = useRef(null);
   const measureRef = useRef(null);
   const menuRef = useRef(null);
@@ -43,8 +45,9 @@ export default function WorkspaceTabs({ tabs, activeId, onSelect }) {
     if (!row || !measure) return;
 
     const recompute = () => {
+      if (light && !grow) { setFitCount(tabs.length); return; }
       const widths = Array.from(measure.children).map(c => c.getBoundingClientRect().width);
-      const available = row.getBoundingClientRect().width - ROUNDING_SLACK;
+      const available = row.getBoundingClientRect().width - ROUNDING_SLACK - (light ? 8 : 0); // pill padding
       if (!widths.length || available <= 0) return;
 
       let used = 0;
@@ -86,32 +89,37 @@ export default function WorkspaceTabs({ tabs, activeId, onSelect }) {
     overflow = [displaced, ...overflow];
   }
 
-  const tabClass = (active) =>
-    `h-full px-4 flex items-center text-[16px] border-b-[3px] transition-all duration-150 tracking-[-0.01em] flex-shrink-0 whitespace-nowrap
+  const tabClass = (active) => light
+    ? `h-8 px-3 rounded-lg flex items-center gap-1.5 text-[13px] transition-all duration-200 flex-shrink-0 whitespace-nowrap
+       ${active ? 'bg-white text-[#17113d] font-semibold shadow-[0_1px_3px_rgba(16,24,40,0.14)]' : 'text-slate-500 font-medium hover:text-slate-800'}`
+    : `h-full px-4 flex items-center text-[16px] border-b-[3px] transition-all duration-150 tracking-[-0.01em] flex-shrink-0 whitespace-nowrap
      ${active ? 'border-blue-400 text-white font-semibold' : 'border-transparent text-white/60 font-medium hover:text-white'}`;
+  const badgeClass = light ? 'ml-2 bg-blue-100 text-blue-700' : navBadge;
 
   return (
-    <div ref={rowRef} className="flex items-center h-full min-w-0 flex-1 relative mr-7">
+    <div ref={rowRef} className={light ? `flex items-center h-10 min-w-0 relative ${grow ? 'flex-1' : 'flex-none'}` : 'flex items-center h-full min-w-0 flex-1 relative mr-7'}>
       {/* Hidden full-width copy, only ever read for its measurements. */}
       <div ref={measureRef} aria-hidden className="absolute invisible pointer-events-none flex whitespace-nowrap" style={{ top: -9999, left: 0 }}>
         {/* Measured in the ACTIVE weight — semibold is wider than medium, so
             this over-estimates rather than under-estimates and a tab can never
             become the one that overflows just by being selected. The badge is
             part of the width, or a counted tab would slide under the "…". */}
-        {tabs.map(t => <span key={t.id} className={tabClass(true)}>{t.label}<Badge n={t.badge} className={navBadge} /></span>)}
+        {tabs.map(t => <span key={t.id} className={tabClass(true)}>{light && (() => { const I = subNavIcon(t.label); return <I size={14} className={t.id === activeId ? 'text-[#5b3fd0]' : 'opacity-60'} />; })()}{t.label}<Badge n={t.badge} className={badgeClass} /></span>)}
       </div>
+      <div className={light ? 'inline-flex items-center bg-slate-100/80 rounded-xl p-1 max-w-full' : 'contents'}>
 
       {visible.map(t => (
         t.disabled ? (
           <span key={t.id} title={t.disabledReason || 'Coming soon'}
-            className={`${tabClass(false)} !text-white/30 font-semibold cursor-not-allowed`}>
+            className={`${tabClass(false)} ${light ? '!text-slate-300' : '!text-white/30'} font-semibold cursor-not-allowed`}>
             {t.label}
           </span>
         ) : (
           <button key={t.id} {...(t.attrs || {})} onClick={() => onSelect(t)}
             className={tabClass(t.id === activeId)}>
+            {light && (() => { const I = subNavIcon(t.label); return <I size={14} className={t.id === activeId ? 'text-[#5b3fd0]' : 'opacity-60'} />; })()}
             {t.label}
-            <Badge n={t.badge} className={navBadge} />
+            <Badge n={t.badge} className={badgeClass} />
           </button>
         )
       ))}
@@ -121,7 +129,9 @@ export default function WorkspaceTabs({ tabs, activeId, onSelect }) {
           <button
             onClick={() => setMenuOpen(o => !o)}
             aria-label="More tabs" title="More"
-            className={`h-full px-3 flex items-center border-b-[3px] border-transparent transition-colors
+            className={light
+              ? `h-8 px-2.5 rounded-lg flex items-center transition-colors ${menuOpen ? 'bg-white text-slate-800' : 'text-slate-500 hover:text-slate-800'}`
+              : `h-full px-3 flex items-center border-b-[3px] border-transparent transition-colors
               ${menuOpen ? 'text-white' : 'text-white/60 hover:text-white'}`}
           >
             <MoreHorizontal size={18} />
@@ -147,6 +157,7 @@ export default function WorkspaceTabs({ tabs, activeId, onSelect }) {
           )}
         </div>
       )}
+      </div>
     </div>
   );
 }

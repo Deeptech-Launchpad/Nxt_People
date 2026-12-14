@@ -1,15 +1,19 @@
 ﻿import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Search, Bell, Plus, CheckCircle, X, MoreHorizontal, Settings as SettingsIcon, ArrowLeft } from 'lucide-react';
+import { Search, Bell, Plus, CheckCircle, X, MoreHorizontal, ChevronDown, Settings as SettingsIcon, ArrowLeft, CalendarDays, Fingerprint, Home, Clock, Gift, Receipt, UserRound, CalendarCheck, LogOut, MonitorSmartphone } from 'lucide-react';
 import { serviceByKey, tabsOf, BASE as SETTINGS_BASE } from '../../pages/settings/serviceCatalog';
 import { operationsWorkspaceFor, tabHref } from '../../pages/moreservices/operationsWorkspaces';
 import WorkspaceTabs from './WorkspaceTabs';
+import BellPanel from './BellPanel';
+import { HeaderModule } from './Sidebar';
+import subNavIcon from './subNavIcon';
 import { useWorkspaceBadges } from '../../utils/workspaceBadges';
 import { useChat } from '../../context/ChatContext';
 import { useAuth } from '../../context/AuthContext';
 import { roleLabel, isFullAccess } from '../../utils/roles';
 import { PhotoAvatar, ImgWithFallback } from '../ui';
 import api from '../../utils/api';
+import { askConfirm } from '../../utils/confirm';
 
 /* Today's presence, as the employees list already reports it. Someone on
  * approved leave still reads as 'yetToCheckIn' here — the list endpoint
@@ -40,12 +44,15 @@ function getSection(pathname) {
   // Home's and the user is somewhere else entirely.
   if (pathname.startsWith('/attendance') || pathname.startsWith('/shift-change')) return 'attendance';
   if (pathname.startsWith('/time-tracker')) return 'timetracker';
+  if (pathname.startsWith('/calendar') || pathname.startsWith('/holidays')) return 'leavetracker';
+  if (['/team-space', '/team/', '/approvals', '/privacy', '/organization', '/org-chart', '/dept-tree', '/headcount', '/announcements',
+       '/policies', '/policy-library', '/birthdays', '/new-hires', '/directory', '/companies'].some(p => pathname.startsWith(p))) return 'people';
   if (pathname.startsWith('/leave-tracker') || pathname === '/leave' ||
       pathname.startsWith('/wfh') || pathname.startsWith('/comp-off') ||
       pathname.startsWith('/leave-calendar') || pathname.startsWith('/leave-encashment')) return 'leavetracker';
   if (pathname.startsWith('/performance')) return 'performance';
-  if (pathname.startsWith('/more-services') || pathname.startsWith('/documents')) return 'moreservices';
-  if (pathname.startsWith('/employees') || pathname.startsWith('/registrations')) return 'employeemaster';
+  if (pathname.startsWith('/more-services') || pathname.startsWith('/documents') || pathname.startsWith('/benefits')) return 'moreservices';
+  if (pathname.startsWith('/employees') || pathname.startsWith('/employee-records') || pathname.startsWith('/registrations')) return 'employeemaster';
   if (pathname.startsWith('/my-apps') || pathname.startsWith('/api-connections')) return 'nxtapps';
   if (pathname.startsWith('/payroll')) return 'payroll';
   if (pathname.startsWith('/reports') ||
@@ -56,14 +63,45 @@ function getSection(pathname) {
 
 /* ── Which Home sub-tab is active ─────────────────────────────────── */
 function getHomeTab(pathname) {
-  if (['/team-space', '/team/', '/approvals', '/attendance/team'].some(p => pathname.startsWith(p))) return 'team';
-  if (['/organization', '/org-chart', '/dept-tree', '/announcements', '/policies',
+  if (['/team-space', '/team/', '/approvals', '/privacy', '/attendance/team'].some(p => pathname.startsWith(p))) return 'team';
+  if (['/organization', '/org-chart', '/dept-tree', '/headcount', '/announcements', '/policies', '/policy-library',
        '/birthdays', '/new-hires', '/directory', '/companies', '/holidays'].some(p => pathname.startsWith(p))) return 'organization';
   return 'myspace';
 }
 
 /* ── Full nav config ─────────────────────────────────────────────── */
+const APPROVER_ROLES = ['admin', 'director', 'hr_admin', 'manager', 'team_incharge'];
 const NAV = {
+  /* People: everything about colleagues in one place (was Home → Team and
+   * Home → Organization). Ordered by how often people need it; the tail
+   * folds into the "…" menu on narrow screens. */
+  people: {
+    label: 'People',
+    links: [
+      { to: '/team-space',      label: 'My Team' },
+      { to: '/team/wall',       label: 'Wall' },
+      { to: '/team/inbox',      label: 'Inbox' },
+      { to: '/privacy',         label: 'Privacy' },
+      { to: '/team/hiring',     label: 'Hiring' },
+      { to: '/team/approvals',  label: 'Approvals',     roles: APPROVER_ROLES },
+      { to: '/team/onboarding', label: 'Onboarding',    roles: APPROVER_ROLES },
+      { to: '/team/reportees',  label: 'Reportees',     roles: APPROVER_ROLES },
+      { to: '/team/calendar',   label: 'Team Calendar', roles: APPROVER_ROLES },
+      { to: '/directory',       label: 'Directory' },
+      { to: '/org-chart',       label: 'Org Chart' },
+      { to: '/announcements',   label: 'Announcements' },
+      { to: '/policies',        label: 'Policies' },
+      { to: '/policy-library',  label: 'Policy Library' },
+      { to: '/birthdays',       label: 'Birthdays' },
+      { to: '/new-hires',       label: 'New Hires' },
+      { to: '/dept-tree',       label: 'Departments' },
+      { to: '/headcount',       label: 'Headcount', roles: ['admin', 'director', 'hr_admin'] },
+      { to: '/organization',    label: 'Company' },
+      { to: '/team/list',       label: 'Team List',     roles: APPROVER_ROLES },
+      { to: '/team/projects',   label: 'Projects' },
+      { to: '/team/ex-employees', label: 'Ex-Employees', roles: APPROVER_ROLES },
+    ],
+  },
   home: {
     primaryTabs: [
       { key: 'myspace',      label: 'My Space',     to: '/' },
@@ -74,11 +112,14 @@ const NAV = {
       myspace: [
         { to: '/',          label: 'Overview',   exact: true },
         { to: '/dashboard', label: 'Dashboard'               },
+        { to: '/requests',  label: 'My Requests'             },
         { to: '/calendar',  label: 'Calendar'                },
         { to: '/profile',   label: 'Profile'                 },
       ],
       team: [
         { to: '/team-space',      label: 'Team Space' },
+        { to: '/team/wall',       label: 'Wall' },
+        { to: '/team/hiring',     label: 'Hiring' },
         // Reportees / Team List / Ex-Employees are approver-only: they are the
         // reporting line looked at three ways, and reportsScope() has nothing
         // to scope by for someone with no reports.
@@ -97,15 +138,21 @@ const NAV = {
         // it to click. A Team Incharge (or manager) had no way to reach
         // their approval queue except by typing the URL or going through
         // Operations → Leave Approvals, an unrelated menu.
+        { to: '/team/inbox',      label: 'Inbox' },
+        { to: '/privacy',         label: 'Privacy' },
         { to: '/team/approvals',  label: 'Approvals',
+          roles: ['admin', 'director', 'hr_admin', 'manager', 'team_incharge'] },
+        { to: '/team/onboarding', label: 'Onboarding',
           roles: ['admin', 'director', 'hr_admin', 'manager', 'team_incharge'] },
       ],
       organization: [
         { to: '/organization', label: 'Overview'          },
         { to: '/org-chart',    label: 'Employee Tree'     },
         { to: '/dept-tree',    label: 'Department Tree'   },
+        { to: '/headcount',    label: 'Headcount', roles: ['admin', 'director', 'hr_admin'] },
         { to: '/announcements',label: 'Announcements'     },
         { to: '/policies',     label: 'Policies'          },
+        { to: '/policy-library', label: 'Policy Library'   },
         { to: '/birthdays',    label: 'Birthday Folks'    },
         { to: '/new-hires',    label: 'New Hires'         },
         { to: '/directory',    label: 'Directory'         },
@@ -123,10 +170,17 @@ const NAV = {
       // Methods, and the route refuses the request when they are. `method`
       // carries that through so a switched-off feature loses its tab instead
       // of offering a tab that lands on a 403.
-      { key: 'regularization', label: 'Regularization',   to: '/attendance/regularization', method: 'regularization' },
-      { key: 'onduty',         label: 'On Duty',          to: '/attendance/on-duty',        method: 'onDuty' },
-      { key: 'shiftchange',    label: 'Shift Change',     to: '/shift-change' },
-      { key: 'location',       label: 'Location History', to: '/attendance/location' },
+      { key: 'regularization', label: 'Regularization',   to: '/attendance/regularization', group: 'Requests', method: 'regularization' },
+      { key: 'onduty',         label: 'On Duty',          to: '/attendance/on-duty', group: 'Requests',        method: 'onDuty' },
+      { key: 'shiftchange',    label: 'Shift Change',     to: '/shift-change', group: 'Requests' },
+      { key: 'timesheets',     label: 'Timesheets',       to: '/attendance/timesheets', group: 'Work hours' },
+      { key: 'shiftswap',      label: 'Shift Swap',       to: '/attendance/shift-swap', group: 'Shifts' },
+      { key: 'roster',         label: 'Roster',           to: '/attendance/roster', group: 'Shifts',
+        roles: ['admin', 'director', 'hr_admin', 'manager'] },
+      { key: 'location',       label: 'Location History', to: '/attendance/location', group: 'Work hours' },
+      { key: 'overtime',       label: 'Overtime',         to: '/attendance/overtime', group: 'Work hours' },
+      { key: 'monthclose',     label: 'Month close',      to: '/attendance/month-close',
+        roles: ['admin', 'director', 'hr_admin'] },
     ],
     // '__landing__' on the tile page and on anything without a tab of its own
     // (check-in, a single day's detail) so nothing is highlighted misleadingly.
@@ -137,6 +191,11 @@ const NAV = {
       if (p.startsWith('/attendance/regularization'))return 'regularization';
       if (p.startsWith('/attendance/on-duty'))      return 'onduty';
       if (p.startsWith('/attendance/location'))     return 'location';
+      if (p.startsWith('/attendance/timesheets'))   return 'timesheets';
+      if (p.startsWith('/attendance/shift-swap'))   return 'shiftswap';
+      if (p.startsWith('/attendance/roster') || p.startsWith('/attendance/night-safety')) return 'roster';
+      if (p.startsWith('/attendance/overtime'))     return 'overtime';
+      if (p.startsWith('/attendance/month-close'))  return 'monthclose';
       return '__landing__';
     },
   },
@@ -162,12 +221,15 @@ const NAV = {
       { key: 'team',     label: 'Team',     to: '/leave-tracker/team',
         roles: ['admin', 'director', 'hr_admin', 'manager', 'team_incharge'] },
       { key: 'holidays', label: 'Holidays', to: '/leave-tracker/holidays' },
+      { key: 'yearend',  label: 'Year-end', to: '/leave-tracker/year-end',
+        roles: ['admin', 'director', 'hr_admin'] },
     ],
     // '__landing__' signals "we're on the root /leave-tracker page" — no tab highlighted,
     // and subNav['__landing__'] is undefined so the white sub-nav bar stays hidden.
     getActiveTab: p => {
       if (p === '/leave-tracker')                                              return '__landing__';
       if (p.startsWith('/leave-tracker/team'))                                 return 'team';
+      if (p.startsWith('/leave-tracker/year-end'))                             return 'yearend';
       if (p.startsWith('/leave-tracker/holidays') || p.startsWith('/leave-tracker/working-days') || p.startsWith('/leave-tracker/weekends')) return 'holidays';
       return 'mydata';
     },
@@ -212,22 +274,45 @@ const NAV = {
       // Travel + Compensation are intentionally disabled — the underlying
       // workflows aren't fully built out yet. Visible so users see what's
       // planned, but the click is a no-op until each is implemented.
-      { key: 'travel',       label: 'Travel',              to: '/more-services/travel',       disabled: true },
-      { key: 'compensation', label: 'Compensation',        to: '/more-services/compensation', disabled: true },
+      { key: 'travel',       label: 'Travel',              to: '/more-services/travel'       },
+      { key: 'compensation', label: 'Compensation',        to: '/more-services/compensation' },
+      { key: 'assets',       label: 'Assets',              to: '/more-services/assets'       },
       { key: 'hrletters',    label: 'HR Letters',          to: '/more-services/hr-letters'   },
+      { key: 'concerns',     label: 'Concerns',            to: '/more-services/concerns'     },
+      { key: 'desks',        label: 'Desks',               to: '/more-services/desks'        },
+      { key: 'learning',     label: 'Learning',            to: '/more-services/learning'     },
+      { key: 'perks',        label: 'Perks',               to: '/more-services/perks'        },
+      { key: 'benefits',     label: 'Benefits',            to: '/benefits'                   },
     ],
     getActiveTab: p => {
       if (p.startsWith('/more-services/operations'))   return 'operations';
       if (p.startsWith('/more-services/travel'))       return 'travel';
       if (p.startsWith('/more-services/compensation')) return 'compensation';
+      if (p.startsWith('/more-services/assets'))       return 'assets';
       if (p.startsWith('/more-services/hr-letters'))   return 'hrletters';
+      if (p.startsWith('/more-services/concerns'))     return 'concerns';
+      if (p.startsWith('/more-services/desks'))        return 'desks';
+      if (p.startsWith('/more-services/learning'))     return 'learning';
+      if (p.startsWith('/more-services/perks'))        return 'perks';
+      if (p.startsWith('/benefits'))                   return 'benefits';
       return 'files';
     },
     subNav: {
       files:        [{ to: '/more-services/files',        label: 'Document Storage' }],
       travel:       [{ to: '/more-services/travel',       label: 'Travel Requests'  }],
       compensation: [{ to: '/more-services/compensation', label: 'Claims'           }],
-      hrletters:    [{ to: '/more-services/hr-letters',   label: 'Letter Requests'  }],
+      assets:       [{ to: '/more-services/assets',       label: 'Company Items'    }],
+      hrletters:    [
+        { to: '/more-services/hr-letters',            label: 'Letter Requests'  },
+        { to: '/more-services/hr-letters/my-letters', label: 'My Letters'       },
+        { to: '/more-services/hr-letters/issue',      label: 'Issue Letters',    roles: ['admin', 'director', 'hr_admin'] },
+        { to: '/more-services/hr-letters/templates',  label: 'Letter Templates', roles: ['admin', 'director', 'hr_admin'] },
+      ],
+      concerns:     [{ to: '/more-services/concerns',     label: 'Concerns & My Data' }],
+      desks:        [{ to: '/more-services/desks',        label: 'Desk Booking'     }],
+      learning:     [{ to: '/more-services/learning',     label: 'My Learning'      }],
+      perks:        [{ to: '/more-services/perks',        label: 'Perks & Benefits' }],
+      benefits:     [{ to: '/benefits',                   label: 'My Benefits'      }],
     },
   },
   employeemaster: {
@@ -236,8 +321,9 @@ const NAV = {
       // Employee management is HR / Super Admin only (Team Leads excluded).
       { key: 'employees', label: 'Employees', to: '/employees', roles: ['admin', 'director', 'hr_admin'] },
       { key: 'registrations', label: 'Registrations', to: '/registrations', roles: ['admin', 'director', 'hr_admin'] },
+      { key: 'records', label: 'Records Setup', to: '/employee-records', roles: ['admin', 'director', 'hr_admin'] },
     ],
-    getActiveTab: p => p.startsWith('/registrations') ? 'registrations' : 'employees',
+    getActiveTab: p => p.startsWith('/registrations') ? 'registrations' : p.startsWith('/employee-records') ? 'records' : 'employees',
     subNav: {
       // No second-tier row for 'employees' — the primary tab above already
       // reads "Employees"; a single-item sub-nav repeating the same label
@@ -245,6 +331,7 @@ const NAV = {
       // bar, so an empty array here just cleanly hides it.
       employees: [],
       registrations: [{ to: '/registrations', label: 'Registrations' }],
+      records: [],
     },
   },
   nxtapps: {
@@ -270,6 +357,7 @@ const NAV = {
     landingPath: '/reports',
     primaryTabs: [
       { key: 'reports', label: 'Reports', to: '/reports' },
+      { key: 'insights', label: 'People Insights', to: '/reports/insights', roles: ['admin', 'director', 'hr_admin'] },
       // Same role gate as the configuration route itself.
       {
         key: 'configuration',
@@ -278,12 +366,12 @@ const NAV = {
         roles: ['admin', 'director', 'hr_admin'],
       },
     ],
-    getActiveTab: p => (p.startsWith('/reports/configuration') ? 'configuration' : 'reports'),
+    getActiveTab: p => (p.startsWith('/reports/configuration') ? 'configuration' : p.startsWith('/reports/insights') ? 'insights' : 'reports'),
   },
   payroll: {
     label: 'Payroll',
     primaryTabs: [
-      { key: 'mypayroll',      label: 'My Payroll',     to: '/payroll/my' },
+      { key: 'mypayroll',      label: 'My Pay',         to: '/payroll/my' },
       { key: 'taxdeclaration', label: 'Tax Declaration', to: '/payroll/tax-declaration' },
       { key: 'team',           label: 'Team',            to: '/payroll/team',   roles: ['admin', 'director', 'hr_admin', 'manager'] },
       { key: 'payrollrun',     label: 'Payroll Run',     to: '/payroll/run',    roles: ['admin', 'director', 'hr_admin'] },
@@ -293,10 +381,10 @@ const NAV = {
     getActiveTab: p => {
       if (p.startsWith('/payroll/tax-declaration') || p.startsWith('/payroll/declarations')) return 'taxdeclaration';
       if (p.startsWith('/payroll/team')) return 'team';
-      if (p.startsWith('/payroll/run') || p.startsWith('/payroll/increments')) return 'payrollrun';
-      if (p.startsWith('/payroll/setup') || p.startsWith('/payroll/templates')) return 'salarysetup';
-      if (p.startsWith('/payroll/compliance') || p.startsWith('/payroll/adjustments') || p.startsWith('/payroll/loans') ||
-          p.startsWith('/payroll/tax-slabs') || p.startsWith('/payroll/settings') || p.startsWith('/payroll/declaration-windows')) return 'compliance';
+      if (p.startsWith('/payroll/run') || p.startsWith('/payroll/increments') || p.startsWith('/payroll/increment-planning') || p.startsWith('/payroll/safety') || p.startsWith('/payroll/bank-transfers') || p.startsWith('/payroll/lop-correction') || p.startsWith('/payroll/parallel-test')) return 'payrollrun';
+      if (p.startsWith('/payroll/setup') || p.startsWith('/payroll/templates') || p.startsWith('/payroll/ctc-calculator') || p.startsWith('/payroll/pay-groups') || p.startsWith('/payroll/opening-balances')) return 'salarysetup';
+      if (p.startsWith('/payroll/compliance') || p.startsWith('/payroll/pf-ecr') || p.startsWith('/payroll/lwf') || p.startsWith('/payroll/adjustments') || p.startsWith('/payroll/loans') ||
+          p.startsWith('/payroll/tax-slabs') || p.startsWith('/payroll/wage-rules') || p.startsWith('/payroll/settings') || p.startsWith('/payroll/declaration-windows')) return 'compliance';
       return 'mypayroll';
     },
     subNav: {
@@ -308,17 +396,29 @@ const NAV = {
       team:           [{ to: '/payroll/team', label: 'Team Payroll', roles: ['admin', 'director', 'hr_admin', 'manager'] }],
       payrollrun: [
         { to: '/payroll/run',        label: 'Run Payroll',           roles: ['admin', 'director', 'hr_admin'] },
+        { to: '/payroll/safety',     label: 'Run Safety',            roles: ['admin', 'director', 'hr_admin'] },
         { to: '/payroll/increments', label: 'Increments & Arrears',  roles: ['admin', 'director', 'hr_admin'] },
+        { to: '/payroll/increment-planning', label: 'Increment Planning', roles: ['admin', 'director', 'hr_admin'] },
+        { to: '/payroll/bank-transfers', label: 'Bank Transfers',   roles: ['admin', 'director', 'hr_admin'] },
+        { to: '/payroll/lop-correction', label: 'Unpaid-day Fix',   roles: ['admin', 'director', 'hr_admin'] },
+        { to: '/payroll/parallel-test',  label: 'Parallel Test',    roles: ['admin', 'director', 'hr_admin'] },
       ],
       salarysetup: [
         { to: '/payroll/setup',     label: 'Salary Setup',     roles: ['admin', 'director', 'hr_admin'] },
         { to: '/payroll/templates', label: 'Salary Templates', roles: ['admin', 'director', 'hr_admin'] },
+        { to: '/payroll/ctc-calculator', label: 'Offer Calculator', roles: ['admin', 'director', 'hr_admin'] },
+        { to: '/payroll/pay-groups',     label: 'Pay Groups',       roles: ['admin', 'director', 'hr_admin'] },
+        { to: '/payroll/opening-balances', label: 'Opening Balances', roles: ['admin', 'director', 'hr_admin'] },
       ],
       compliance: [
         { to: '/payroll/compliance',          label: 'Compliance Reports',  roles: ['admin', 'director', 'hr_admin'] },
+        { to: '/payroll/pf-ecr',              label: 'PF Return (ECR)',     roles: ['admin', 'director', 'hr_admin'] },
+        { to: '/payroll/compliance-calendar', label: 'Due Dates',           roles: ['admin', 'director', 'hr_admin'] },
+        { to: '/payroll/lwf',                 label: 'Labour Welfare Fund', roles: ['admin', 'director', 'hr_admin'] },
         { to: '/payroll/adjustments',         label: 'Adjustments',         roles: ['admin', 'director', 'hr_admin'] },
         { to: '/payroll/loans',               label: 'Loans',                roles: ['admin', 'director', 'hr_admin'] },
         { to: '/payroll/tax-slabs',           label: 'Tax Slabs',            roles: ['admin', 'director', 'hr_admin'] },
+        { to: '/payroll/wage-rules',          label: 'Wage Rules',           roles: ['admin', 'director', 'hr_admin'] },
         { to: '/payroll/settings',            label: 'Compliance Settings', roles: ['admin', 'director', 'hr_admin'] },
         { to: '/payroll/declaration-windows', label: 'Declaration Windows', roles: ['admin', 'director', 'hr_admin'] },
       ],
@@ -331,147 +431,164 @@ const NAV = {
 // single best-match — preventing the case where `/payroll/setup` lit up
 // both "Payroll Report" (/payroll) and "Salary Setup" (/payroll/setup).
 const SubNavLink = React.memo(function SubNavLink({ to, label, isActive }) {
+  const Icon = subNavIcon(label);
   return (
     <NavLink to={to}
-      className={`h-full flex items-center px-1 border-b-2 text-[16px] whitespace-nowrap transition-all duration-150 mt-[2px] tracking-[-0.01em]
+      className={`nx-sub group relative h-full flex items-center gap-1.5 text-[13px] whitespace-nowrap transition-colors duration-200 tracking-[-0.01em]
         ${isActive
-          ? 'border-[#1a73e8] text-[#1a73e8] font-bold'
-          : 'border-transparent text-slate-500 dark:text-slate-300 font-semibold hover:text-slate-800 dark:hover:text-white hover:border-slate-300 dark:hover:border-slate-500'
+          ? 'text-[#17113d] font-semibold'
+          : 'text-[#6b6b7b] dark:text-slate-300 font-medium hover:text-[#17113d] dark:hover:text-white'
         }`}>
+      <span className={`nx-sub-ico ${isActive ? 'nx-sub-ico-on' : ''}`}><Icon size={14} strokeWidth={isActive ? 2.2 : 1.9} /></span>
       {label}
+      {isActive && <span className="nx-ul absolute left-0 right-0 bottom-0 h-[2.5px] rounded-t bg-[#2a2260]" />}
     </NavLink>
   );
 });
 
-/* ── SubNav (with overflow "More" dropdown) ──────────────────────── */
-/** When the sub-nav has too many tabs to fit on one line, this component
- *  measures the row on mount + on resize, hides the tail that overflows,
- *  and stuffs the rest behind a 3-dot button on the right. If the active
- *  route is in the overflow set, the More button gets the active styling. */
+/* ── SubNav (grouped dropdowns + overflow "More") ─────────────────── */
+/** Items are either a link ({to, label}) or a group ({label, children}). Groups
+ *  render as a dropdown so a busy module (Payroll, Attendance) shows a handful
+ *  of clear headings instead of a dozen cramped tabs. Whatever still does not
+ *  fit goes behind the "More" button, and the active page is always kept
+ *  visible. */
+const ICON_PAD = 22;   // icon + gap in front of every tab
+const CHEV_PAD = 16;   // chevron on a group
 function SubNav({ items }) {
   const location = useLocation();
   const containerRef = React.useRef(null);
   const measureRef   = React.useRef(null);
   const [visibleCount, setVisibleCount] = React.useState(items.length);
   const [showMore, setShowMore] = React.useState(false);
+  const [openGroup, setOpenGroup] = React.useState(null); // {label, left, top}
   const moreRef = React.useRef();
 
-  // Close the dropdown on outside click + route change.
   React.useEffect(() => {
     const h = (e) => {
       if (moreRef.current && !moreRef.current.contains(e.target)) setShowMore(false);
+      if (!e.target.closest?.('[data-subnav-group]')) setOpenGroup(null);
     };
     document.addEventListener('mousedown', h);
     return () => document.removeEventListener('mousedown', h);
   }, []);
-  React.useEffect(() => { setShowMore(false); }, [location.pathname]);
+  React.useEffect(() => { setShowMore(false); setOpenGroup(null); }, [location.pathname]);
 
-  // Measure: render every tab off-screen, then walk the widths and pick
-  // how many fit in the visible row (reserving ~52px for the More button).
+  // Best-match active leaf: the longest `to` that matches the pathname, so
+  // `/payroll/setup` lights up "Salary Setup" and not "Payroll".
+  const leaves = items.flatMap(i => i.children || [i]);
+  const activeLeaf = (() => {
+    let best = null, bestLen = -1;
+    leaves.forEach(item => {
+      const matches = item.exact
+        ? location.pathname === item.to
+        : (item.to === '/' ? location.pathname === '/' : location.pathname.startsWith(item.to));
+      if (matches && item.to.length > bestLen) { best = item; bestLen = item.to.length; }
+    });
+    return best;
+  })();
+  const isActiveEntry = (e) => (e.children ? e.children.includes(activeLeaf) : e === activeLeaf);
+  const activeIdx = items.findIndex(isActiveEntry);
+
+  // Measure every entry off-screen, then keep as many as fit. If the active
+  // entry would be pushed out, reserve room for it and keep it visible.
   React.useEffect(() => {
     const recompute = () => {
-      const container = containerRef.current;
-      const measure   = measureRef.current;
+      const container = containerRef.current, measure = measureRef.current;
       if (!container || !measure) return;
-      const available = container.clientWidth - 56; // reserve for More button
-      const children  = Array.from(measure.children);
+      const gap = 28;
+      const widths = Array.from(measure.children).map(c => c.offsetWidth);
+      const total = widths.reduce((a, w, i) => a + w + (i ? gap : 0), 0);
+      if (total <= container.clientWidth) { setVisibleCount(items.length); return; }
+      const available = container.clientWidth - 90; // room for More
+      const reserve = activeIdx >= 0 ? widths[activeIdx] + gap : 0;
       let used = 0, fit = 0;
-      const gap = 20; // matches gap-5 (1.25rem)
-      for (let i = 0; i < children.length; i++) {
-        const w = children[i].offsetWidth + (i > 0 ? gap : 0);
-        if (used + w > available) break;
-        used += w;
-        fit++;
+      for (let i = 0; i < widths.length; i++) {
+        if (i === activeIdx) continue;
+        const w = widths[i] + (fit > 0 ? gap : 0);
+        if (used + w + reserve > available) break;
+        used += w; fit++;
       }
-      // If everything fits, render normally (no More button).
-      setVisibleCount(fit >= items.length ? items.length : Math.max(1, fit));
+      setVisibleCount(Math.max(1, fit));
     };
     recompute();
     const ro = new ResizeObserver(recompute);
     if (containerRef.current) ro.observe(containerRef.current);
     window.addEventListener('resize', recompute);
     return () => { ro.disconnect(); window.removeEventListener('resize', recompute); };
-  }, [items]);
+  }, [items, activeIdx]);
 
-  const visible  = items.slice(0, visibleCount);
-  const overflow = items.slice(visibleCount);
+  // Order is preserved; the active entry stays visible even if it did not fit.
+  const others = items.filter((_, i) => i !== activeIdx);
+  const visibleSet = new Set(others.slice(0, visibleCount));
+  if (activeIdx >= 0) visibleSet.add(items[activeIdx]);
+  const visible  = items.filter(i => visibleSet.has(i));
+  const overflow = items.filter(i => !visibleSet.has(i));
 
-  // Best-match active rule: among all items whose `to` matches the current
-  // pathname, pick the one with the LONGEST `to`. That way `/payroll/setup`
-  // lights up "Salary Setup" only, not also "Payroll Report" (`/payroll`).
-  const activeIndex = (() => {
-    let best = -1, bestLen = -1;
-    items.forEach((item, i) => {
-      const matches = item.exact
-        ? location.pathname === item.to
-        : (item.to === '/'
-            ? location.pathname === '/'
-            : location.pathname.startsWith(item.to));
-      if (matches && item.to.length > bestLen) { best = i; bestLen = item.to.length; }
-    });
-    return best;
-  })();
-  const activeItem = activeIndex >= 0 ? items[activeIndex] : null;
-  const activeInOverflow = activeItem && overflow.includes(activeItem) ? activeItem : null;
+  const openMenu = (e, g) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setOpenGroup(o => (o?.label === g.label ? null : { label: g.label, left: r.left, top: r.bottom }));
+  };
+  const openEntry = openGroup ? items.find(i => i.children && i.label === openGroup.label) : null;
 
-  // If the active route is in the overflow set, swap it into the END of the
-  // visible row (just before the More button) — feels closer to "stays
-  // where my eye expects it" and avoids pushing every other tab right.
-  const finalVisible  = activeInOverflow
-    ? [...visible.slice(0, -1), activeInOverflow]
-    : visible;
-  const finalOverflow = activeInOverflow
-    ? [...overflow.filter(i => i !== activeInOverflow), visible[visible.length - 1]]
-    : overflow;
+  const rowItem = (item) => {
+    if (!item.children) return <SubNavLink key={item.to} to={item.to} label={item.label} isActive={item === activeLeaf} />;
+    const on = isActiveEntry(item); const Icon = subNavIcon(item.label); const open = openGroup?.label === item.label;
+    return (
+      <button key={`g-${item.label}`} type="button" data-subnav-group onClick={(e) => openMenu(e, item)}
+        className={`nx-sub group relative h-full flex items-center gap-1.5 text-[13px] whitespace-nowrap transition-colors duration-200 tracking-[-0.01em]
+          ${on || open ? 'text-[#17113d] font-semibold' : 'text-[#6b6b7b] font-medium hover:text-[#17113d]'}`}>
+        <span className={`nx-sub-ico ${on ? 'nx-sub-ico-on' : ''}`}><Icon size={14} strokeWidth={on ? 2.2 : 1.9} /></span>
+        {item.label}
+        <ChevronDown size={13} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+        {on && <span className="nx-ul absolute left-0 right-0 bottom-0 h-[2.5px] rounded-t bg-[#2a2260]" />}
+      </button>
+    );
+  };
+  const menuLink = (item) => (
+    <NavLink key={item.to} to={item.to} onClick={() => { setShowMore(false); setOpenGroup(null); }}
+      className={`flex items-center px-4 py-2 text-[14px] transition-colors
+        ${item === activeLeaf ? 'text-[#2a2260] font-bold bg-blue-50/50' : 'text-slate-600 font-semibold hover:text-slate-900 hover:bg-slate-50'}`}>
+      {(() => { const I = subNavIcon(item.label); return <I size={15} className="mr-2.5 opacity-70" />; })()}
+      {item.label}
+    </NavLink>
+  );
 
   return (
     <div ref={containerRef} className="flex-1 h-full flex items-center justify-between gap-3 min-w-0">
-      {/* Hidden measurement row — fixed to off-screen so it never contributes
-          to layout or causes horizontal scroll. The kids still measure at
-          their natural rendered widths. */}
-      <div
-        ref={measureRef}
-        className="flex items-center gap-5"
-        aria-hidden="true"
-        style={{ position: 'fixed', top: '-9999px', left: '-9999px', visibility: 'hidden' }}
-      >
+      <div ref={measureRef} className="flex items-center gap-7" aria-hidden="true"
+        style={{ position: 'fixed', top: '-9999px', left: '-9999px', visibility: 'hidden' }}>
         {items.map(item => (
-          <span key={`m-${item.to}`} className="text-[16px] font-semibold whitespace-nowrap px-1">{item.label}</span>
+          <span key={`m-${item.label}`} className="text-[13.5px] font-semibold whitespace-nowrap"
+            style={{ paddingLeft: ICON_PAD, paddingRight: item.children ? CHEV_PAD : 0 }}>{item.label}</span>
         ))}
       </div>
 
-      <div className="flex items-center gap-5 h-full min-w-0 overflow-hidden">
-        {finalVisible.map(item => (
-          <SubNavLink key={item.to} to={item.to} label={item.label} isActive={item === activeItem} />
-        ))}
+      <div className="flex items-center gap-7 h-full min-w-0">
+        {visible.map(rowItem)}
       </div>
 
-      {finalOverflow.length > 0 && (
+      {openEntry && (
+        <div data-subnav-group className="fixed bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 min-w-[210px] z-50"
+          style={{ left: openGroup.left, top: openGroup.top - 2 }}>
+          {openEntry.children.map(menuLink)}
+        </div>
+      )}
+
+      {overflow.length > 0 && (
         <div ref={moreRef} className="relative flex-shrink-0">
-          <button
-            onClick={() => setShowMore(v => !v)}
-            className={`h-7 w-9 rounded-md flex items-center justify-center transition-all
-              ${activeInOverflow || showMore
-                ? 'bg-slate-100 text-[#1a73e8]'
-                : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'
-              }`}
-            aria-label="More options"
-            title={`${finalOverflow.length} more`}
-          >
-            <MoreHorizontal size={18} strokeWidth={2.2} />
+          <button onClick={() => setShowMore(v => !v)}
+            className={`h-7 px-2 rounded-md flex items-center gap-1 text-[12.5px] font-semibold transition-all
+              ${showMore ? 'bg-slate-100 text-[#2a2260]' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'}`}
+            aria-label="More options" title={`${overflow.length} more`}>
+            <MoreHorizontal size={18} strokeWidth={2.2} /> More
           </button>
           {showMore && (
-            <div className="absolute right-0 top-[36px] bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 min-w-[200px] z-50">
-              {finalOverflow.map(item => (
-                <NavLink key={item.to} to={item.to} onClick={() => setShowMore(false)}
-                  className={`flex items-center px-4 py-2 text-[15px] transition-colors
-                    ${item === activeItem
-                      ? 'text-[#1a73e8] font-bold bg-blue-50/50'
-                      : 'text-slate-600 font-semibold hover:text-slate-900 hover:bg-slate-50'
-                    }`}>
-                  {item.label}
-                </NavLink>
-              ))}
+            <div className="absolute right-0 top-[36px] bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 min-w-[210px] z-50">
+              {overflow.map(item => item.children ? (
+                <div key={`og-${item.label}`}>
+                  <p className="px-4 pt-2 pb-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">{item.label}</p>
+                  {item.children.map(menuLink)}
+                </div>) : menuLink(item))}
             </div>
           )}
         </div>
@@ -667,6 +784,39 @@ export default function Topbar() {
   const primaryTabs  = inOperations ? [] : (config?.primaryTabs || []).filter(canSee).filter(methodOn);
   const activeTab    = isHome ? homeTab : (config?.getActiveTab?.(location.pathname) || primaryTabs[0]?.key);
   const subNavItems  = (config?.subNav?.[activeTab] || []).filter(canSee);
+  /* Row 2 is ONE flat list of the area's pages — no section pill plus a
+   * second tier. A section with several sub-pages contributes those pages;
+   * a section with one contributes itself. "Coming soon" entries are left
+   * out: a link that does nothing is noise. Home has no row 2 at all. */
+  const rowLinks = (() => {
+    if (!config || config.isLanding || section === 'home') return [];
+    if (config.links) return config.links.filter(canSee);
+    const entries = [];
+    primaryTabs.filter(t => !t.disabled).forEach(t => {
+      const subs = (config.subNav?.[t.key] || []).filter(canSee);
+      if (subs.length > 1) entries.push({ label: t.label, children: subs });
+      else entries.push({ to: t.to, label: t.label, group: t.group });
+    });
+    if (section === 'leavetracker') entries.push({ to: '/calendar', label: 'Calendar' });
+    // A short row stays a plain row of links. A busy one (Payroll, Attendance)
+    // collapses related pages under dropdown headings so everything is visible.
+    const flat = entries.flatMap(e => e.children || [e]);
+    if (flat.length <= 7) return flat;
+    const out = [];
+    entries.forEach(e => {
+      if (e.children) { out.push(e); return; }
+      if (e.group) {
+        const ex = out.find(o => o.children && o.label === e.group);
+        if (ex) ex.children.push({ to: e.to, label: e.label });
+        else out.push({ label: e.group, children: [{ to: e.to, label: e.label }] });
+        return;
+      }
+      out.push(e);
+    });
+    return out.map(o => (o.children && o.children.length === 1 ? o.children[0] : o));
+  })();
+  const showPrimary  = false;
+  const showSub      = !inOperationsWorkspace && rowLinks.length > 1;
 
   // On /settings/service/<key>/<tab>/... the navy bar carries the workspace's
   // own navigation: a way back, the service name, and its tabs. The workspace
@@ -683,109 +833,39 @@ export default function Topbar() {
 
   return (
     <div className="flex flex-col sticky top-0 z-40">
-      {/* ── Navy primary bar ─────────────────────────────────────────── */}
-      <div className="h-[48px] bg-[#1a2040] flex items-center justify-between px-5 shadow-sm flex-shrink-0">
-        <div className="flex items-center h-full gap-1 min-w-0 flex-1">
-          {/* An Operations workspace carries its own navigation here, for the
-              same reason Settings does below: one bar with a way back, the
-              workspace name and its tabs, rather than one bar per component
-              stacked down the page. */}
-          {opsWorkspace ? (
-            <>
-              <button
-                onClick={() => navigate('/more-services/operations')}
-                aria-label="Back to Operations"
-                className="w-7 h-7 rounded flex items-center justify-center bg-white/10 hover:bg-white/20 text-white flex-shrink-0 mr-3"
-              >
-                <ArrowLeft size={15} />
-              </button>
-              <span className="text-white text-[16px] font-semibold mr-3 border-r border-white/20 pr-4 flex-shrink-0">
-                {opsWorkspace.title}
-              </span>
-              <WorkspaceTabs
-                tabs={opsWorkspace.tabs.map(t => ({ ...t, badge: wsBadges[t.id] }))}
-                activeId={opsWorkspace.activeId}
-                onSelect={t => navigate(tabHref(opsWorkspace.base, t))}
-              />
-            </>
-          ) : settingsWorkspace ? (
-            <>
-              <button
-                onClick={() => navigate('/settings')}
-                aria-label="Back to Settings"
-                className="w-7 h-7 rounded flex items-center justify-center bg-white/10 hover:bg-white/20 text-white flex-shrink-0 mr-3"
-              >
-                <ArrowLeft size={15} />
-              </button>
-              <span className="text-white text-[16px] font-semibold mr-3 border-r border-white/20 pr-4 flex-shrink-0">
-                {settingsWorkspace.service.label}
-              </span>
-              {/* Same overflow behaviour as Operations: a horizontal scroll in
-                  the navy bar is invisible, so tabs that do not fit go behind
-                  a "…" instead of off the edge. */}
-              <WorkspaceTabs
-                tabs={settingsWorkspace.tabs.map(t => ({ id: t.key, label: t.label }))}
-                activeId={settingsWorkspace.activeTabKey}
-                onSelect={t => navigate(`${SETTINGS_BASE}/${settingsWorkspace.service.key}/${t.id}`)}
-              />
-            </>
-          ) : (
-          <>
-          {!isHome && (
-            <span className={`text-white text-[16px] font-semibold flex-shrink-0 ${
-              inOperations ? '' : 'mr-3 border-r border-white/20 pr-4'
-            }`}>
-              {inOperations ? 'Operations' : config.label}
-            </span>
-          )}
-          {/* Disabled primary tabs (e.g. Travel / Compensation in More
-              Services) still render, greyed and non-clickable with a
-              "Coming soon" tooltip — WorkspaceTabs carries that through to
-              the overflow menu as well. */}
-          {!config.isLanding && (
-            <WorkspaceTabs
-              tabs={primaryTabs.map(({ key, label, to, disabled }) => ({
-                id: key, label, to, disabled,
-                ...(key === 'team' && isHome ? { attrs: { 'data-tour': 'topbar-team' } } : {}),
-              }))}
-              activeId={isHome ? homeTab : activeTab}
-              onSelect={t => navigate(t.to)}
-            />
-          )}
-          </>
-          )}
-        </div>
+      {/* ── Row 1: logo · modules · actions ─────────────────────────────── */}
+      <div className="nx-topbar h-[58px] flex items-center justify-between px-5 flex-shrink-0 gap-4">
+        <HeaderModule />
 
         {/* Right icons */}
-        <div className="flex items-center gap-4 text-white">
+        <div className="flex items-center gap-1.5 text-[#4a4a5a] flex-shrink-0">
           {/* Quick Actions + button */}
           <div className="relative" ref={quickActionsRef}>
             <button
               data-tour="quick-actions"
               onClick={() => setShowQuickActions(v => !v)}
-              className="w-7 h-7 bg-[#1a73e8] hover:bg-[#1557B0] text-white rounded flex items-center justify-center transition-colors"
+              title="Quick actions"
+              className="w-8 h-8 bg-[#2a2260] hover:bg-[#1f184d] text-white rounded-full flex items-center justify-center transition-colors shadow-[0_6px_14px_-8px_rgba(42,34,96,.8)] mr-1"
             >
-              <Plus size={16} strokeWidth={2.5} />
+              <Plus size={16} strokeWidth={2.5} className={`transition-transform duration-300 ${showQuickActions ? 'rotate-45' : ''}`} />
             </button>
             {showQuickActions && (
-              <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-[#1f2937] rounded-xl shadow-2xl z-50 border border-slate-100 dark:border-[#374151] overflow-hidden">
-                <div className="px-4 py-2.5 border-b border-slate-100 dark:border-[#374151] bg-slate-50 dark:bg-[#111827] flex items-center justify-between">
-                  <span className="text-[14px] font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider">Quick Actions</span>
-                </div>
-                <div className="py-1">
+              <div className="nx-qa absolute right-0 top-[calc(100%+10px)] w-[272px] bg-white dark:bg-[#1f2937] rounded-2xl shadow-[0_24px_48px_-20px_rgba(23,17,61,.45)] z-50 border border-[#ececf2] dark:border-[#374151] p-2.5">
+                <p className="px-1.5 pb-2 text-[11px] font-bold uppercase tracking-[.14em] text-[#9a9aa8]">Quick actions</p>
+                <div className="grid grid-cols-3 gap-1.5">
                   {[
-                    { label: 'Leave',        to: '/leave-tracker/requests' },
-                    { label: 'WFH Request',  to: '/wfh'                   },
-                    { label: 'Comp-Off',     to: '/leave-tracker/comp-off' },
-                    { label: 'Check In',     to: '/attendance/checkin'    },
-                    { label: 'Documents',    to: '/more-services/files'   },
-                  ].map(({ label, to }) => (
-                    <button
-                      key={label}
-                      onClick={() => { navigate(to); setShowQuickActions(false); }}
-                      className="w-full text-left px-4 py-2.5 text-[15px] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#374151] transition-colors"
-                    >
-                      {label}
+                    { label: 'Leave',       icon: CalendarDays,  bg: '#ecebf6', fg: '#2a2260', to: '/leave-tracker/requests?apply=1' },
+                    { label: 'Check in',    icon: Fingerprint,   bg: '#e8f5ec', fg: '#2f8f4e', to: '/attendance/checkin' },
+                    { label: 'WFH',         icon: Home,          bg: '#e6f6fc', fg: '#1b7fa6', to: '/wfh' },
+                    { label: 'Regularize',  icon: Clock,         bg: '#fdf4e3', fg: '#a06a0a', to: '/attendance/regularization' },
+                    { label: 'Comp-off',    icon: Gift,          bg: '#fdeeee', fg: '#b84a4a', to: '/leave-tracker/comp-off' },
+                    { label: 'Claim',       icon: Receipt,       bg: '#f4eefb', fg: '#6b4ba8', to: '/more-services/compensation' },
+                  ].map(({ label, icon: Icon, bg, fg, to }, i) => (
+                    <button key={label} onClick={() => { navigate(to); setShowQuickActions(false); }}
+                      style={{ animationDelay: `${i * 35}ms` }}
+                      className="nx-qa-item group flex flex-col items-center gap-1.5 rounded-xl py-3 hover:bg-[#f6f6f9] dark:hover:bg-[#374151] transition-colors">
+                      <span className="w-9 h-9 rounded-xl flex items-center justify-center transition-transform group-hover:scale-110" style={{ background: bg, color: fg }}><Icon size={17} /></span>
+                      <span className="text-[12px] font-medium text-[#34324b] dark:text-slate-200">{label}</span>
                     </button>
                   ))}
                 </div>
@@ -795,10 +875,13 @@ export default function Topbar() {
           {/* Search */}
           <div className="relative" ref={searchRef}>
             <button
-              onClick={() => { setShowSearch(v => !v); closeSearch(); }}
-              className="hover:bg-white/10 transition-colors p-1 rounded"
+              onClick={() => { setShowSearch(false); closeSearch(); window.dispatchEvent(new Event('nx-cmdk')); }}
+              title="Search or run an action (Ctrl+K)"
+              data-tour="search"
+              className="hidden md:flex items-center gap-2 w-[190px] min-[1700px]:w-[260px] h-8 pl-3 pr-1 rounded-full bg-[#f4f4f8] border border-transparent text-[12.5px] text-[#9a9aa8] hover:bg-white hover:border-[#e2e1ec] transition-colors mr-1"
             >
-              <Search size={17} />
+              <Search size={14} /> <span className="flex-1 text-left truncate">Search…</span>
+              <kbd className="text-[10px] font-semibold text-[#8a8a98] bg-white border border-[#e6e6ee] rounded-full px-2 py-0.5">Ctrl K</kbd>
             </button>
             {showSearch && (
               <div className="absolute right-0 top-full mt-2 w-[380px] max-w-[calc(100vw-2rem)] bg-white dark:bg-[#1f2937] rounded-xl shadow-2xl z-50 border border-slate-100 dark:border-[#374151] overflow-hidden">
@@ -883,45 +966,21 @@ export default function Topbar() {
               Both share the same condition so the user always sees one if
               they see the other. */}
           <div className="relative flex items-center" ref={notifRef}>
-            <button onClick={() => setShowNotifs(!showNotifs)}
-              className="relative hover:bg-white/10 transition-colors p-1 rounded">
-              <Bell size={17} />
+            <button title="Notifications" onClick={() => setShowNotifs(!showNotifs)}
+              className="relative w-8 h-8 flex items-center justify-center hover:bg-[#f4f4f8] hover:text-[#17113d] transition-colors rounded-full">
+              <Bell size={16} />
               {unreadCount > 0 && (
                 <>
-                  <span className="absolute -top-0.5 -left-0.5 w-2 h-2 bg-[#0088FF] rounded-full ring-2 ring-[#1a2040] animate-pulse" />
-                  <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] bg-red-500 text-white text-[8px] font-bold rounded-full flex items-center justify-center ring-2 ring-[#1a2040]">
+                  <span className="absolute -top-0.5 -left-0.5 w-2 h-2 bg-[#0088FF] rounded-full ring-2 ring-white animate-pulse" />
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] bg-red-500 text-white text-[8px] font-bold rounded-full flex items-center justify-center ring-2 ring-white">
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </span>
                 </>
               )}
             </button>
             {showNotifs && (
-              <div className="absolute right-0 top-full mt-2 w-80 bg-white dark:bg-[#1f2937] rounded-xl shadow-2xl z-50 border border-slate-100 dark:border-[#374151] overflow-hidden">
-                <div className="px-4 py-3 border-b border-slate-100 dark:border-[#374151] flex justify-between items-center bg-slate-50 dark:bg-[#111827]">
-                  <h3 className="font-semibold text-base text-slate-800 dark:text-slate-100">Notifications</h3>
-                  <div className="flex items-center gap-3">
-                    {unreadCount > 0 && (
-                      <button onClick={markAllRead} className="text-[13px] text-blue-400 font-medium hover:underline flex items-center gap-1">
-                        <CheckCircle size={11}/> Mark all read
-                      </button>
-                    )}
-                    <button onClick={() => setShowNotifs(false)} className="text-slate-400 hover:text-slate-300"><X size={14}/></button>
-                  </div>
-                </div>
-                <div className="max-h-[340px] overflow-y-auto divide-y divide-slate-50 dark:divide-[#374151]">
-                  {notifications.length === 0 ? (
-                    <div className="p-8 text-center text-slate-400 text-base">
-                      <Bell size={28} className="mx-auto mb-2 opacity-30"/>No new notifications
-                    </div>
-                  ) : notifications.map(n => (
-                    <div key={n._id} onClick={() => handleNotifClick(n)}
-                      className={`px-4 py-3 hover:bg-slate-50 dark:hover:bg-[#374151] cursor-pointer transition-colors ${!n.isRead ? 'bg-blue-50/40 dark:bg-blue-900/20' : ''}`}>
-                      <p className={`text-base leading-snug ${!n.isRead ? 'font-semibold text-slate-800 dark:text-slate-100' : 'text-slate-600 dark:text-slate-300'}`}>{n.title}</p>
-                      <p className="text-sm text-slate-400 truncate mt-0.5">{n.message}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <BellPanel user={user} notifications={notifications} unreadCount={unreadCount}
+                onMarkAll={markAllRead} onOpenNotif={handleNotifClick} onClose={() => setShowNotifs(false)} />
             )}
           </div>
 
@@ -933,15 +992,15 @@ export default function Topbar() {
             onClick={() => navigate('/settings')}
             aria-label="Settings"
             title="Settings"
-            className={`p-1 rounded transition-colors ${
-              section === 'settings' ? 'bg-white/15 text-white' : 'hover:bg-white/10 text-white'
+            className={`w-8 h-8 flex items-center justify-center rounded-full transition-colors ${
+              section === 'settings' ? 'bg-[#ecebf3] text-[#17113d]' : 'hover:bg-[#f4f4f8] hover:text-[#17113d]'
             }`}
           >
-            <SettingsIcon size={17} />
+            <SettingsIcon size={16} />
           </button>
           )}
 
-          <div className="w-px h-5 bg-white/20"/>
+          <div className="w-px h-5 bg-[#ececf2] mx-1"/>
 
           {/* User menu */}
           <div className="relative" ref={userMenuRef}>
@@ -953,54 +1012,133 @@ export default function Topbar() {
               <ImgWithFallback
                 src={user?.photoUrl}
                 alt={user?.firstName || 'Avatar'}
-                className="w-8 h-8 rounded-full object-cover ring-2 ring-white/20"
+                className="w-8 h-8 rounded-full object-cover ring-2 ring-white shadow-[0_0_0_1px_#e2e1ec]"
                 fallback={
-                  <div className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-[13px] font-bold text-white ring-2 ring-white/20">
+                  <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#4b3ca8] to-[#2a2260] flex items-center justify-center text-[11.5px] font-semibold text-white ring-2 ring-white shadow-[0_0_0_1px_#e2e1ec]">
                     {user?.firstName?.[0] || 'U'}{user?.lastName?.[0] || ''}
                   </div>
                 }
               />
             </button>
-            {showUserMenu && (
-              <div className="absolute right-0 mt-2 w-52 bg-white dark:bg-[#1f2937] rounded-xl shadow-2xl z-50 border border-slate-100 dark:border-[#374151] overflow-hidden">
-                <div className="px-4 py-3.5 border-b border-slate-100 dark:border-[#374151] bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-[#1e3a5f] dark:to-[#1e1b4b]">
-                  <p className="font-semibold text-[15px] text-slate-800 dark:text-slate-100">{user?.firstName} {user?.lastName}</p>
-                  <p className="text-[13px] text-slate-500 dark:text-slate-400 capitalize mt-0.5">{user?.designation || roleLabel(user?.role)}</p>
-                  {user?.employeeId && <p className="text-[12px] text-blue-400 font-mono mt-1">{user.employeeId}</p>}
-                </div>
-                <div className="py-1">
-                  <button onClick={() => { navigate('/profile'); setShowUserMenu(false); }} className="w-full text-left px-4 py-2.5 text-[15px] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#374151]">My Profile</button>
-                  {canOpenSettings && (
-                  <button onClick={() => { navigate('/settings'); setShowUserMenu(false); }} className="w-full text-left px-4 py-2.5 text-[15px] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#374151]">Settings</button>
-                  )}
-                  <div className="border-t border-slate-100 dark:border-[#374151] mt-1 pt-1">
-                    <button onClick={logout} className="w-full text-left px-4 py-2.5 text-[15px] text-red-500 hover:bg-red-50 dark:hover:bg-[#450a0a] font-medium">Sign Out</button>
+            {showUserMenu && (() => {
+              const items = [
+                { icon: UserRound, label: 'My profile', hint: 'Your details and documents', to: '/profile', bg: '#ecebf6', fg: '#2a2260' },
+                { icon: CalendarCheck, label: 'My attendance', hint: 'Days, hours and requests', to: '/attendance/my', bg: '#e8f5ec', fg: '#2f8f4e' },
+                canOpenSettings && { icon: SettingsIcon, label: 'Settings', hint: 'Configure the workspace', to: '/settings', bg: '#e6f6fc', fg: '#1b7fa6' },
+              ].filter(Boolean);
+              return (
+                <div className="nx-qa absolute right-0 top-[calc(100%+8px)] w-[248px] bg-white dark:bg-[#1f2937] rounded-2xl shadow-[0_24px_48px_-20px_rgba(23,17,61,.45)] z-[60] border border-[#ececf2] dark:border-[#374151] overflow-hidden">
+                  {/* Who */}
+                  <div className="relative px-3.5 pt-3.5 pb-3 flex items-center gap-2.5 overflow-hidden border-b border-[#f1f1f5] dark:border-[#374151]">
+                    <span className="absolute -right-8 -top-12 w-28 h-28 rounded-full bg-[#ecebf6] opacity-60" />
+                    <span className="relative">
+                      <ImgWithFallback src={user?.photoUrl} alt={user?.firstName || 'Avatar'} className="w-10 h-10 rounded-full object-cover ring-2 ring-white shadow"
+                        fallback={<span className="w-10 h-10 rounded-full bg-[#2a2260] flex items-center justify-center text-[13px] font-semibold text-white ring-2 ring-white shadow">{user?.firstName?.[0] || 'U'}{user?.lastName?.[0] || ''}</span>} />
+                      <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#2f8f4e] ring-2 ring-white nx-pulse" style={{ '--nx-ring': 'rgba(47,143,78,.5)' }} />
+                    </span>
+                    <div className="relative min-w-0">
+                      <p className="text-[13px] font-semibold text-[#17113d] dark:text-slate-100 truncate leading-tight">{user?.firstName} {user?.lastName}</p>
+                      <p className="text-[11.5px] text-[#8a8a98] truncate">{user?.designation || roleLabel(user?.role)}</p>
+                      {user?.employeeId && <span className="inline-block mt-0.5 text-[10px] font-semibold px-1.5 py-px rounded-md bg-[#f1f1f7] text-[#4f4880] tracking-wide">{user.employeeId}</span>}
+                    </div>
+                  </div>
+                  <div className="p-1.5 space-y-px">
+                    {items.map((it, i) => (
+                      <button key={it.label} style={{ animationDelay: `${i * 40}ms` }}
+                        onClick={() => { navigate(it.to); setShowUserMenu(false); }}
+                        className="nx-qa-item group w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-[#f6f6f9] dark:hover:bg-[#374151] text-left">
+                        <span className="w-7 h-7 rounded-lg flex items-center justify-center transition-transform group-hover:scale-110 flex-shrink-0" style={{ background: it.bg, color: it.fg }}><it.icon size={14} /></span>
+                        <span className="flex-1 min-w-0">
+                          <span className="block text-[12.5px] font-semibold text-[#17113d] dark:text-slate-100 leading-tight">{it.label}</span>
+                          <span className="block text-[11px] text-[#8a8a98] truncate">{it.hint}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="border-t border-[#f1f1f5] dark:border-[#374151] p-1.5 flex items-center gap-1">
+                    <button onClick={logout}
+                      className="group flex-1 h-8 rounded-lg flex items-center justify-center gap-1.5 text-[12px] font-semibold text-[#c43b3b] hover:bg-[#fdecec] dark:hover:bg-[#450a0a] transition-colors">
+                      <LogOut size={13} className="transition-transform group-hover:translate-x-0.5" /> Sign out
+                    </button>
                     <button
+                      title="Sign out on every device — laptops, phones, every browser"
                       onClick={async () => {
-                        if (!window.confirm('Sign out from all devices? You will be logged out everywhere — laptops, phones, every browser.')) return;
+                        if (!await askConfirm('Sign out from all devices? You will be logged out everywhere — laptops, phones, every browser.')) return;
                         try {
                           const r = await api.post('/auth/logout-everywhere');
                           alert(r.data.message || 'Signed out from all devices.');
                         } catch (_) { /* server bumped revoked_at — local session is dead anyway */ }
                         logout();
                       }}
-                      className="w-full text-left px-4 py-2.5 text-[14px] text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#374151]"
-                    >
-                      Sign out from all devices
+                      className="flex-1 h-8 rounded-lg flex items-center justify-center gap-1.5 text-[11.5px] font-medium text-[#6e6d80] hover:bg-[#f6f6f9] dark:hover:bg-[#374151] transition-colors">
+                      <MonitorSmartphone size={13} /> All devices
                     </button>
                   </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         </div>
       </div>
 
-      {/* ── White sub-nav — hidden on landing pages (subNavItems is empty),
-          and on Operations workspace pages, whose own bar already covers it */}
-      {!config.isLanding && !inOperationsWorkspace && subNavItems.length > 0 && (
-        <div className="h-[42px] bg-white dark:bg-[#1a2040] border-b border-slate-200 dark:border-[#2d3748] flex items-center px-5 shadow-sm relative">
-          <SubNav items={subNavItems} />
+      {/* ── Row 2: sections (pill switcher) | sub-pages. Hidden entirely when
+          a page has neither, so landing pages get a single clean bar. ── */}
+      {(opsWorkspace || settingsWorkspace || showPrimary || showSub) && (
+        <div className="h-[48px] bg-white dark:bg-[#17113d] border-b border-slate-200 dark:border-[#2d3748] flex items-center gap-4 px-6 shadow-[0_2px_8px_-4px_rgba(16,24,40,0.10)] relative">
+          {opsWorkspace ? (
+            <>
+              <button
+                onClick={() => navigate('/more-services/operations')}
+                aria-label="Back to Operations"
+                className="w-8 h-8 rounded-lg flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-600 flex-shrink-0"
+              >
+                <ArrowLeft size={15} />
+              </button>
+              <span className="text-slate-800 text-[15px] font-bold flex-shrink-0">{opsWorkspace.title}</span>
+              <WorkspaceTabs
+                variant="light"
+                tabs={opsWorkspace.tabs.map(t => ({ ...t, badge: wsBadges[t.id] }))}
+                activeId={opsWorkspace.activeId}
+                onSelect={t => navigate(tabHref(opsWorkspace.base, t))}
+              />
+            </>
+          ) : settingsWorkspace ? (
+            <>
+              <button
+                onClick={() => navigate('/settings')}
+                aria-label="Back to Settings"
+                className="w-8 h-8 rounded-lg flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-600 flex-shrink-0"
+              >
+                <ArrowLeft size={15} />
+              </button>
+              <span className="text-slate-800 text-[15px] font-bold flex-shrink-0">{settingsWorkspace.service.label}</span>
+              <WorkspaceTabs
+                variant="light"
+                tabs={settingsWorkspace.tabs.map(t => ({ id: t.key, label: t.label }))}
+                activeId={settingsWorkspace.activeTabKey}
+                onSelect={t => navigate(`${SETTINGS_BASE}/${settingsWorkspace.service.key}/${t.id}`)}
+              />
+            </>
+          ) : showPrimary ? (
+            /* The module's name is already lit up in the row above, so this
+               row carries only its sections — no repeated title. */
+            <WorkspaceTabs
+              variant="light"
+              grow={!showSub}
+              tabs={primaryTabs.map(({ key, label, to, disabled }) => ({
+                id: key, label, to, disabled,
+                ...(key === 'team' && isHome ? { attrs: { 'data-tour': 'topbar-team' } } : {}),
+              }))}
+              activeId={isHome ? homeTab : activeTab}
+              onSelect={t => navigate(t.to)}
+            />
+          ) : null}
+          {showSub && (
+            <>
+              {(opsWorkspace || settingsWorkspace || showPrimary) && <div className="w-px h-6 bg-slate-200 flex-shrink-0" />}
+              <SubNav items={rowLinks} />
+            </>
+          )}
         </div>
       )}
     </div>
