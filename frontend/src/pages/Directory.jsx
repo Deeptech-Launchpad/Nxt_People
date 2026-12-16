@@ -1,5 +1,5 @@
 ﻿import React, { useState, useEffect } from 'react';
-import { Search, Phone, Mail, Users, X, ChevronDown, MessageCircle } from 'lucide-react';
+import { Search, Phone, Mail, Users, X, ChevronDown } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import './directory.css';
 import api from '../utils/api';
@@ -36,7 +36,6 @@ function EmployeeCard({ emp, i }) {
         </span>
       </button>
       <div className="dir-actions">
-        <button onClick={() => navigate(`/chat?user=${id}`)} className="dir-act is-primary"><MessageCircle size={14} /> Message</button>
         {emp.email
           ? <a href={`mailto:${emp.email}`} title={emp.email} className="dir-act" aria-label={`Email ${name}`}><Mail size={14} /></a>
           : <span className="dir-act is-off" title="No email"><Mail size={14} /></span>}

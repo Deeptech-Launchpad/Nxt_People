@@ -7,6 +7,7 @@ import ConfirmHost from './components/ConfirmHost';
 import StackLabels from './components/StackLabels';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LocaleProvider } from './utils/datetime';
+import { FeatureFlagsProvider } from './context/FeatureFlagsContext';
 import { AttendanceProvider } from './context/AttendanceContext';
 import { WeekendRulesProvider } from './context/WeekendRulesContext';
 import { FunctionAccessProvider } from './context/FunctionAccessContext';
@@ -29,6 +30,7 @@ const InboxPage = lazy(() => import('./pages/Inbox'));
 const MonthClose = lazy(() => import('./pages/attendance/MonthClose'));
 const ServiceHub = lazy(() => import('./pages/settings/ServiceHub'));
 const ServiceWorkspace = lazy(() => import('./pages/settings/ServiceWorkspace'));
+const FeatureFlagsSettings = lazy(() => import('./pages/settings/FeatureFlags'));
 const Employees       = lazy(() => import('./pages/Employees'));
 const EmployeeProfile = lazy(() => import('./pages/EmployeeProfile'));
 const Approvals       = lazy(() => import('./pages/Approvals'));
@@ -487,6 +489,7 @@ const AppRoutes = () => {
               its own tab bar and section rail; the workspace routes itself from
               serviceCatalog, so these three paths cover every service. */}
           <Route path="settings" element={<ProtectedRoute roles={['admin','director','hr_admin']}><ServiceHub/></ProtectedRoute>}/>
+          <Route path="settings/features" element={<ProtectedRoute roles={['admin','director','hr_admin']}><FeatureFlagsSettings/></ProtectedRoute>}/>
           <Route path="settings/service/:serviceKey" element={<ProtectedRoute roles={['admin','director','hr_admin']}><ServiceWorkspace/></ProtectedRoute>}/>
           <Route path="settings/service/:serviceKey/:tabKey" element={<ProtectedRoute roles={['admin','director','hr_admin']}><ServiceWorkspace/></ProtectedRoute>}/>
           <Route path="settings/service/:serviceKey/:tabKey/:sectionKey" element={<ProtectedRoute roles={['admin','director','hr_admin']}><ServiceWorkspace/></ProtectedRoute>}/>
@@ -511,6 +514,7 @@ export default function App() {
         {/* Reads the organisation's 12/24-hour and date format once, so every
             screen writes a time the same way instead of each choosing. */}
         <LocaleProvider>
+        <FeatureFlagsProvider>
         <FunctionAccessProvider>
           <WeekendRulesProvider>
             <AttendanceProvider>
@@ -548,6 +552,7 @@ export default function App() {
             </AttendanceProvider>
           </WeekendRulesProvider>
         </FunctionAccessProvider>
+        </FeatureFlagsProvider>
         </LocaleProvider>
       </AuthProvider>
   );

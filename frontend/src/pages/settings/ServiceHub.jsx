@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, CalendarCheck, CalendarDays, Clock, History, Settings2, ArrowRight, MessageSquare } from 'lucide-react';
+import { Users, CalendarCheck, CalendarDays, Clock, History, Settings2, ArrowRight, MessageSquare, Sliders } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { roleLabel } from '../../utils/roles';
 import api from '../../utils/api';
@@ -104,6 +104,15 @@ export default function ServiceHub() {
         <span className="min-w-0 flex-1">
           <span className="block text-[14px] font-semibold text-[#17113d]">Change history</span>
           <span className="block text-[12.5px] text-[#8a8a98]">Every configuration change — who made it, and what it changed.</span>
+        </span>
+        <ArrowRight size={16} className="text-[#c4c4cf] group-hover:text-[#2a2260]" />
+      </button>
+      <button type="button" onClick={() => navigate('/settings/features')}
+        className="w-full sm:w-auto group flex items-center gap-4 rounded-2xl bg-white border border-[#ececf2] hover:border-[#dcdbe8] px-5 py-4 text-left hover:shadow-[0_18px_34px_-26px_rgba(23,17,61,.45)]">
+        <span className="w-11 h-11 rounded-2xl bg-[#ecebf6] text-[#2a2260] flex items-center justify-center"><Sliders size={20} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] font-semibold text-[#17113d]">Features</span>
+          <span className="block text-[12.5px] text-[#8a8a98]">Turn sidebar modules on or off for everyone.</span>
         </span>
         <ArrowRight size={16} className="text-[#c4c4cf] group-hover:text-[#2a2260]" />
       </button>

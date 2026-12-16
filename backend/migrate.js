@@ -236,6 +236,9 @@ const ORDER = [
   // and /api/announcements/active 500'd with "column a.image_url does not exist".
   'migrate_announcement_image.js',       // announcements.image_url column
 
+  'migrate_feature_flags.js',            // settings.feature_flags — admin-managed sidebar/sub-tab toggles
+  'migrate_feature_flags_subtabs.js',     // People/Services sub-tab flags — seeds round-6-removed ones off
+
   'migrate_indexes.js',                  // perf indexes — run last
 ];
 

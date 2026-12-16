@@ -561,8 +561,8 @@ export default function MyAttendance() {
             </div>
             <div className="flex gap-6 pb-1.5">
               <div><p className="text-[11.5px] text-[#8a8a98]">Checked in</p><p className="text-[15px] font-semibold text-[#17113d] tabular-nums mt-0.5">{todayIn || '—'}</p></div>
-              <div><p className="text-[11.5px] text-[#8a8a98]">{remainingMin < 0 ? 'Overtime' : 'Time left'}</p>
-                <p className={`text-[15px] font-semibold tabular-nums mt-0.5 ${remainingMin < 0 ? 'text-[#a06a0a]' : 'text-[#17113d]'}`}>{state === 'idle' ? '—' : `${Math.floor(Math.abs(remainingMin) / 60)}h ${String(Math.abs(remainingMin) % 60).padStart(2, '0')}m`}</p></div>
+              <div><p className="text-[11.5px] text-[#8a8a98]">Time left</p>
+                <p className="text-[15px] font-semibold tabular-nums mt-0.5 text-[#17113d]">{state === 'idle' ? '—' : `${Math.floor(Math.max(0, remainingMin) / 60)}h ${String(Math.max(0, remainingMin) % 60).padStart(2, '0')}m`}</p></div>
               <div><p className="text-[11.5px] text-[#8a8a98]">Of shift</p><p className="text-[15px] font-semibold text-[#2f8f4e] tabular-nums mt-0.5">{Math.round(shiftPct * 100)}%</p></div>
             </div>
           </div>

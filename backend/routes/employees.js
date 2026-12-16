@@ -242,7 +242,7 @@ router.get('/', async (req, res) => {
        e.nick_name AS "nickName", e.work_location AS "workLocation", e.employment_type AS "employmentType",
        e.seating_location AS "seatingLocation", e.tags, e.onboarding_status AS "onboardingStatus",
        e.is_remote AS "isRemote",
-       e.source_of_hire AS "sourceOfHire", e.date_of_joining AS "dateOfJoining", e.date_of_birth AS "dateOfBirth",
+       e.source_of_hire AS "sourceOfHire", e.date_of_joining AS "dateOfJoining", TO_CHAR(e.date_of_birth, 'YYYY-MM-DD') AS "dateOfBirth",
        e.gender, e.marital_status AS "maritalStatus", e.about_me AS "aboutMe",
        e.work_phone AS "workPhone", e.extension, e.personal_email AS "personalEmail",
        e.current_address AS "presentAddress", e.permanent_address AS "permanentAddress",

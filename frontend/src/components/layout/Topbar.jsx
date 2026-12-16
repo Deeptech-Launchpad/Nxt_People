@@ -10,6 +10,7 @@ import subNavIcon from './subNavIcon';
 import { useWorkspaceBadges } from '../../utils/workspaceBadges';
 import { useChat } from '../../context/ChatContext';
 import { useAuth } from '../../context/AuthContext';
+import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { roleLabel, isFullAccess } from '../../utils/roles';
 import { PhotoAvatar, ImgWithFallback } from '../ui';
 import api from '../../utils/api';
@@ -79,19 +80,21 @@ const NAV = {
     label: 'People',
     links: [
       { to: '/team-space',      label: 'My Team' },
-      { to: '/team/wall',       label: 'Wall' },
-      { to: '/team/inbox',      label: 'Inbox' },
-      { to: '/privacy',         label: 'Privacy' },
-      { to: '/team/hiring',     label: 'Hiring' },
-      { to: '/team/approvals',  label: 'Approvals',     roles: APPROVER_ROLES },
-      { to: '/team/onboarding', label: 'Onboarding',    roles: APPROVER_ROLES },
-      { to: '/team/reportees',  label: 'Reportees',     roles: APPROVER_ROLES },
-      { to: '/team/calendar',   label: 'Team Calendar', roles: APPROVER_ROLES },
-      { to: '/directory',       label: 'Directory' },
-      { to: '/org-chart',       label: 'Org Chart' },
-      { to: '/announcements',   label: 'Announcements' },
+      { to: '/team/wall',       label: 'Wall', flagKey: 'wall' },
+      // Reintroduced behind a flag (Settings -> Features -> People Sub-tabs),
+      // seeded off in migrate_feature_flags_subtabs.js so round 6's hide
+      // stays the visible default until an admin opts back in.
+      { to: '/team/inbox',      label: 'Inbox', flagKey: 'inbox' },
+      { to: '/privacy',         label: 'Privacy', flagKey: 'privacy' },
+      { to: '/team/hiring',     label: 'Hiring', flagKey: 'hiring' },
+      { to: '/team/approvals',  label: 'Approvals',     roles: APPROVER_ROLES, flagKey: 'approvals' },
+      { to: '/team/onboarding', label: 'Onboarding',    roles: APPROVER_ROLES, flagKey: 'onboarding' },
+      { to: '/team/reportees',  label: 'Reportees',     roles: APPROVER_ROLES, flagKey: 'reportees' },
+      { to: '/team/calendar',   label: 'Team Calendar', roles: APPROVER_ROLES, flagKey: 'teamCalendar' },
+      { to: '/directory',       label: 'Directory', flagKey: 'directory' },
+      { to: '/org-chart',       label: 'Org Chart', flagKey: 'orgChart' },
+      { to: '/announcements',   label: 'Announcements', flagKey: 'announcements' },
       { to: '/policies',        label: 'Policies' },
-      { to: '/policy-library',  label: 'Policy Library' },
       { to: '/birthdays',       label: 'Birthdays' },
       { to: '/new-hires',       label: 'New Hires' },
       { to: '/dept-tree',       label: 'Departments' },
@@ -118,12 +121,14 @@ const NAV = {
       ],
       team: [
         { to: '/team-space',      label: 'Team Space' },
-        { to: '/team/wall',       label: 'Wall' },
-        { to: '/team/hiring',     label: 'Hiring' },
+        { to: '/team/wall',       label: 'Wall', flagKey: 'wall' },
+        { to: '/team/inbox',      label: 'Inbox', flagKey: 'inbox' },
+        { to: '/privacy',         label: 'Privacy', flagKey: 'privacy' },
+        { to: '/team/hiring',     label: 'Hiring', flagKey: 'hiring' },
         // Reportees / Team List / Ex-Employees are approver-only: they are the
         // reporting line looked at three ways, and reportsScope() has nothing
         // to scope by for someone with no reports.
-        { to: '/team/reportees',  label: 'Reportees',
+        { to: '/team/reportees',  label: 'Reportees', flagKey: 'reportees',
           roles: ['admin', 'director', 'hr_admin', 'manager', 'team_incharge'] },
         { to: '/team/department', label: 'Department' },
         { to: '/team/list',       label: 'Team List',
@@ -138,24 +143,21 @@ const NAV = {
         // it to click. A Team Incharge (or manager) had no way to reach
         // their approval queue except by typing the URL or going through
         // Operations → Leave Approvals, an unrelated menu.
-        { to: '/team/inbox',      label: 'Inbox' },
-        { to: '/privacy',         label: 'Privacy' },
-        { to: '/team/approvals',  label: 'Approvals',
+        { to: '/team/approvals',  label: 'Approvals', flagKey: 'approvals',
           roles: ['admin', 'director', 'hr_admin', 'manager', 'team_incharge'] },
-        { to: '/team/onboarding', label: 'Onboarding',
+        { to: '/team/onboarding', label: 'Onboarding', flagKey: 'onboarding',
           roles: ['admin', 'director', 'hr_admin', 'manager', 'team_incharge'] },
       ],
       organization: [
         { to: '/organization', label: 'Overview'          },
-        { to: '/org-chart',    label: 'Employee Tree'     },
+        { to: '/org-chart',    label: 'Employee Tree', flagKey: 'orgChart' },
         { to: '/dept-tree',    label: 'Department Tree'   },
         { to: '/headcount',    label: 'Headcount', roles: ['admin', 'director', 'hr_admin'] },
-        { to: '/announcements',label: 'Announcements'     },
+        { to: '/announcements',label: 'Announcements', flagKey: 'announcements' },
         { to: '/policies',     label: 'Policies'          },
-        { to: '/policy-library', label: 'Policy Library'   },
         { to: '/birthdays',    label: 'Birthday Folks'    },
         { to: '/new-hires',    label: 'New Hires'         },
-        { to: '/directory',    label: 'Directory'         },
+        { to: '/directory',    label: 'Directory', flagKey: 'directory' },
       ],
     },
   },
@@ -178,7 +180,6 @@ const NAV = {
       { key: 'roster',         label: 'Roster',           to: '/attendance/roster', group: 'Shifts',
         roles: ['admin', 'director', 'hr_admin', 'manager'] },
       { key: 'location',       label: 'Location History', to: '/attendance/location', group: 'Work hours' },
-      { key: 'overtime',       label: 'Overtime',         to: '/attendance/overtime', group: 'Work hours' },
       { key: 'monthclose',     label: 'Month close',      to: '/attendance/month-close',
         roles: ['admin', 'director', 'hr_admin'] },
     ],
@@ -270,19 +271,21 @@ const NAV = {
       // Operations was relocated to the left sidebar rail (Sidebar.jsx). It has
       // no sub-nav row: Services is the back arrow and the sidebar target, and
       // everything else is a tile on that grid or a workspace in the navy bar.
-      { key: 'files',        label: 'Files',               to: '/more-services/files'        },
-      // Travel + Compensation are intentionally disabled — the underlying
-      // workflows aren't fully built out yet. Visible so users see what's
-      // planned, but the click is a no-op until each is implemented.
-      { key: 'travel',       label: 'Travel',              to: '/more-services/travel'       },
-      { key: 'compensation', label: 'Compensation',        to: '/more-services/compensation' },
-      { key: 'assets',       label: 'Assets',              to: '/more-services/assets'       },
-      { key: 'hrletters',    label: 'HR Letters',          to: '/more-services/hr-letters'   },
-      { key: 'concerns',     label: 'Concerns',            to: '/more-services/concerns'     },
-      { key: 'desks',        label: 'Desks',               to: '/more-services/desks'        },
-      { key: 'learning',     label: 'Learning',            to: '/more-services/learning'     },
-      { key: 'perks',        label: 'Perks',               to: '/more-services/perks'        },
-      { key: 'benefits',     label: 'Benefits',            to: '/benefits'                   },
+      { key: 'files',        label: 'Files',               to: '/more-services/files', flagKey: 'files'        },
+      // Travel, Compensation, Concerns, Desks, Perks and Benefits were hard-
+      // removed in round 6; reintroduced here behind a flag each (Settings ->
+      // Features -> Services Sub-tabs), seeded off in
+      // migrate_feature_flags_subtabs.js so round 6's hide stays the visible
+      // default until an admin opts back in.
+      { key: 'travel',       label: 'Travel',              to: '/more-services/travel', flagKey: 'travel'       },
+      { key: 'compensation', label: 'Compensation',        to: '/more-services/compensation', flagKey: 'compensation' },
+      { key: 'assets',       label: 'Assets',              to: '/more-services/assets', flagKey: 'assets'       },
+      { key: 'hrletters',    label: 'HR Letters',          to: '/more-services/hr-letters', flagKey: 'hrLetters'   },
+      { key: 'concerns',     label: 'Concerns',            to: '/more-services/concerns', flagKey: 'concerns'     },
+      { key: 'desks',        label: 'Desks',               to: '/more-services/desks', flagKey: 'desks'        },
+      { key: 'learning',     label: 'Learning',            to: '/more-services/learning', flagKey: 'learning'     },
+      { key: 'perks',        label: 'Perks',               to: '/more-services/perks', flagKey: 'perks'        },
+      { key: 'benefits',     label: 'Benefits',            to: '/benefits', flagKey: 'benefits'                   },
     ],
     getActiveTab: p => {
       if (p.startsWith('/more-services/operations'))   return 'operations';
@@ -600,6 +603,7 @@ function SubNav({ items }) {
 /* ── Topbar ──────────────────────────────────────────────────────── */
 export default function Topbar() {
   const { user, logout } = useAuth();
+  const { flags: featureFlags } = useFeatureFlags();
   // /settings is already restricted to admin, director and HR by its route.
   // Showing the way in to everybody else meant a team member could click a
   // gear and be bounced, which reads as broken rather than as not-for-you.
@@ -760,6 +764,9 @@ export default function Topbar() {
   // Strip nav entries the current user isn't allowed to see — keeps employees
   // from seeing "Team" / "Daily Attendance" tabs that would just bounce them home.
   const canSee = (entry) => !entry.roles || entry.roles.includes(user?.role);
+  // Admin-managed visibility (Settings -> Features). Absence of a flagKey
+  // means the entry was never put behind a toggle, so it always shows.
+  const flagOn = (entry) => !entry.flagKey || !!featureFlags[entry.flagKey];
   /* Operations is a workspace, not a tab. Zoho shows a bar that says
    * "Operations" and nothing else, then the workspace's own navigation below
    * it. Ours was still offering Files / Travel / Compensation / HR Letters at
@@ -781,19 +788,19 @@ export default function Topbar() {
   // disappearing: until the answer is back they are treated as on, matching
   // the default the landing tiles use.
   const methodOn = (entry) => !entry.method || !methods || methods[entry.method] !== false;
-  const primaryTabs  = inOperations ? [] : (config?.primaryTabs || []).filter(canSee).filter(methodOn);
+  const primaryTabs  = inOperations ? [] : (config?.primaryTabs || []).filter(canSee).filter(methodOn).filter(flagOn);
   const activeTab    = isHome ? homeTab : (config?.getActiveTab?.(location.pathname) || primaryTabs[0]?.key);
-  const subNavItems  = (config?.subNav?.[activeTab] || []).filter(canSee);
+  const subNavItems  = (config?.subNav?.[activeTab] || []).filter(canSee).filter(flagOn);
   /* Row 2 is ONE flat list of the area's pages — no section pill plus a
    * second tier. A section with several sub-pages contributes those pages;
    * a section with one contributes itself. "Coming soon" entries are left
    * out: a link that does nothing is noise. Home has no row 2 at all. */
   const rowLinks = (() => {
     if (!config || config.isLanding || section === 'home') return [];
-    if (config.links) return config.links.filter(canSee);
+    if (config.links) return config.links.filter(canSee).filter(flagOn);
     const entries = [];
     primaryTabs.filter(t => !t.disabled).forEach(t => {
-      const subs = (config.subNav?.[t.key] || []).filter(canSee);
+      const subs = (config.subNav?.[t.key] || []).filter(canSee).filter(flagOn);
       if (subs.length > 1) entries.push({ label: t.label, children: subs });
       else entries.push({ to: t.to, label: t.label, group: t.group });
     });

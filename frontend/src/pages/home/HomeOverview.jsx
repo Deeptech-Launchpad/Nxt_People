@@ -793,6 +793,8 @@ export default function HomeOverview(props) {
           <div className="v4-c5"><V4Leave leaveCards={leaveCards} onApply={actions.applyLeaveOf} onOpen={actions.leave} /></div>
           <div className="v4-c8"><V4Month att={att} actions={actions} /></div>
           <div className="v4-c4">{approver ? <V4Inbox approvals={approvals} onAll={actions.approvals} /> : <V4Requests />}</div>
+        <div className="v4-c12"><Shortcuts links={shortcutLinks} userId={user?._id}
+          roleLabel={isFullAccess(user) ? 'admin & HR' : approver ? 'team leads' : 'you'} /></div>
         <div className="v4-c12">
           {allAnnouncements.length || (mySpace.birthdays || []).length || (mySpace.newHires || []).length
             ? <Announcements items={allAnnouncements} birthdays={mySpace.birthdays || []} newHires={mySpace.newHires || []}
@@ -801,8 +803,6 @@ export default function HomeOverview(props) {
                 <span className="flex-1"><b>All quiet from HR</b><small>New announcements, events and policy updates will show up here.</small></span>
                 <button onClick={actions.announcements} className="v4-link !p-0 !m-0">View all <ArrowRight size={13} /></button></div>}
         </div>
-        <div className="v4-c12"><Shortcuts links={shortcutLinks} userId={user?._id}
-          roleLabel={isFullAccess(user) ? 'admin & HR' : approver ? 'team leads' : 'you'} /></div>
         </div>
       </div>
 

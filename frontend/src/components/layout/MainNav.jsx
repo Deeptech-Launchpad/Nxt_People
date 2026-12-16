@@ -1,6 +1,7 @@
 import React from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { isApprover, isFullAccess } from '../../utils/roles';
 import { PAYROLL_ENABLED, PAYROLL_ADMIN_ENABLED, TIME_TRACKER_ENABLED, PERFORMANCE_ENABLED } from '../../config/features';
 import {
@@ -27,28 +28,29 @@ const REPORTS_PREFIXES = ['/reports', '/daily-attendance', '/shifts', '/shift-ro
 const NAV_ITEMS = [
   { to: '/', icon: Home, label: 'Home', end: true,
     matches: p => p === '/' || HOME_PREFIXES.some(x => p.startsWith(x)) },
-  // Messages — every role.
-  { to: '/chat', icon: MessageCircle, label: 'Chat', badge: 'chat',
+  // Colleagues, teams and the organization — one place instead of two.
+  { to: '/team-space', icon: Users, label: 'People', tour: 'topbar-team', flagKey: 'people',
+    matches: p => PEOPLE_PREFIXES.some(x => p.startsWith(x)) },
+  // Messages — visibility is admin-managed (Settings -> Features); backend
+  // chat routes/tables stay intact either way.
+  { to: '/chat', icon: MessageCircle, label: 'Chat', badge: 'chat', flagKey: 'chat',
     matches: p => p.startsWith('/chat') },
   // Shift Change sits under Attendance: it is a request about when you work.
-  { to: '/attendance', icon: CalendarCheck, label: 'Attendance',
+  { to: '/attendance', icon: CalendarCheck, label: 'Attendance', flagKey: 'attendance',
     matches: p => p.startsWith('/attendance') || p.startsWith('/shift-change') },
-  { to: '/time-tracker', icon: Clock, label: 'Time Tracker',
+  { to: '/time-tracker', icon: Clock, label: 'Time Tracker', flagKey: 'timeTracker',
     matches: p => p.startsWith('/time-tracker'), hidden: !TIME_TRACKER_ENABLED },
-  { to: '/leave-tracker/summary', icon: CalendarDays, label: 'Leave',
+  { to: '/leave-tracker/summary', icon: CalendarDays, label: 'Leave', flagKey: 'leave',
     matches: p => p.startsWith('/leave-tracker') || p === '/leave' || p.startsWith('/wfh') || p.startsWith('/comp-off') || p.startsWith('/leave-calendar') || p.startsWith('/leave-encashment') || p.startsWith('/calendar') || p.startsWith('/holidays') },
-  // Colleagues, teams and the organization — one place instead of two.
-  { to: '/team-space', icon: Users, label: 'People', tour: 'topbar-team',
-    matches: p => PEOPLE_PREFIXES.some(x => p.startsWith(x)) },
-  { to: '/payroll/my', icon: Wallet, label: 'My Pay', excludeRoles: PAYROLL_ADMIN_ROLES,
+  { to: '/payroll/my', icon: Wallet, label: 'My Pay', excludeRoles: PAYROLL_ADMIN_ROLES, flagKey: 'payroll',
     matches: p => p.startsWith('/payroll'), hidden: !PAYROLL_ENABLED },
-  { to: '/payroll/run', icon: Wallet, label: 'Payroll', roles: PAYROLL_ADMIN_ROLES,
+  { to: '/payroll/run', icon: Wallet, label: 'Payroll', roles: PAYROLL_ADMIN_ROLES, flagKey: 'payroll',
     matches: p => p.startsWith('/payroll'), hidden: !PAYROLL_ADMIN_ENABLED },
-  { to: '/performance/goals', icon: Trophy, label: 'Performance',
+  { to: '/performance/goals', icon: Trophy, label: 'Performance', flagKey: 'performance',
     matches: p => p.startsWith('/performance'), hidden: !PERFORMANCE_ENABLED },
-  { to: '/more-services/files', icon: LayoutGrid, label: 'Services',
+  { to: '/more-services/files', icon: LayoutGrid, label: 'Services', flagKey: 'services',
     matches: p => (p.startsWith('/more-services') && !p.startsWith('/more-services/operations')) || p.startsWith('/documents') },
-  { to: '/more-services/operations', icon: Briefcase, label: 'Operations', roles: OPERATIONS_ROLES,
+  { to: '/more-services/operations', icon: Briefcase, label: 'Operations', roles: OPERATIONS_ROLES, flagKey: 'operations',
     matches: p => p.startsWith('/more-services/operations') || p.startsWith('/my-apps') || p.startsWith('/api-connections') },
   { to: '/my-apps', icon: AppWindow, label: 'NXT Apps', excludeRoles: OPERATIONS_ROLES,
     matches: p => p.startsWith('/my-apps') || p.startsWith('/api-connections') },
@@ -77,9 +79,11 @@ export const NAV_GROUPS = {
 };
 export function useMainNavItems() {
   const { user } = useAuth();
+  const { flags: featureFlags } = useFeatureFlags();
   const flags = { reports: isApprover(user), manageEmployees: isFullAccess(user) };
   return NAV_ITEMS.filter(item =>
     !item.hidden &&
+    (!item.flagKey || featureFlags[item.flagKey]) &&
     (!item.roles || item.roles.includes(user?.role)) &&
     (!item.excludeRoles || !item.excludeRoles.includes(user?.role)) &&
     (!item.when || flags[item.when])
@@ -89,10 +93,12 @@ export function useMainNavItems() {
 export default function MainNav() {
   const { user } = useAuth();
   const { pathname } = useLocation();
+  const { flags: featureFlags } = useFeatureFlags();
   const flags = { reports: isApprover(user), manageEmployees: isFullAccess(user) };
 
   const items = NAV_ITEMS.filter(item =>
     !item.hidden &&
+    (!item.flagKey || featureFlags[item.flagKey]) &&
     (!item.roles || item.roles.includes(user?.role)) &&
     (!item.excludeRoles || !item.excludeRoles.includes(user?.role)) &&
     (!item.when || flags[item.when])

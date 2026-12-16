@@ -972,9 +972,6 @@ export default function Approvals({ embedded = false }) {
     ['wfh', 'Work from home', LOOK.wfh, data.wfhRequests?.length || 0],
     ['onduty', 'On duty', LOOK.on_duty, data.onDuty?.length || 0],
     ['compoff', 'Comp-off', LOOK.comp_off, data.compOffs?.length || 0],
-    ['timesheets', 'Timesheets', LOOK.timesheet, data.timesheets?.length || 0],
-    ['expenses', 'Expenses', LOOK.expense, data.expenses?.length || 0],
-    ['profileChanges', 'Profile changes', LOOK.profile_change, data.profileChanges?.filter(x => x.canAct).length || 0],
   ];
   const queueMax = Math.max(1, ...queue.map(q => q[3]));
   const approvedTiles = [
@@ -985,9 +982,6 @@ export default function Approvals({ embedded = false }) {
     ['Work from home', summary?.wfh, LOOK.wfh, { kind: 'wfh' }],
     ['Comp-off', summary?.compOff, LOOK.comp_off, { kind: 'comp_off' }],
     ['On duty', summary?.onDuty, LOOK.on_duty, { kind: 'on_duty' }],
-    ['Timesheets', data.approvedLeaves?.filter(x => x.kind === 'timesheet').length || 0, LOOK.timesheet, { kind: 'timesheet' }],
-    ['Expenses', data.approvedLeaves?.filter(x => x.kind === 'expense').length || 0, LOOK.expense, { kind: 'expense' }],
-    ['Profile changes', data.approvedLeaves?.filter(x => x.kind === 'profile_change').length || 0, LOOK.profile_change, { kind: 'profile_change' }],
   ];
   const openApproved = (label, f) => {
     setApprovedFilter({ ...f, label: `${label} approved` });
@@ -1330,52 +1324,6 @@ export default function Approvals({ embedded = false }) {
                 <ShowMoreFooter tabId="compoff" total={fd.compOffs.length} shown={getVisible('compoff', fd.compOffs).length} />
               </>)}
 
-            {tab === 'timesheets' && (data.timesheets?.length === 0
-              ? <EmptyState icon={Clock3} message="No timesheets waiting" />
-              : <>
-                {getVisible('timesheets', data.timesheets).map(t => row({
-                  pick: (t.status === 'submitted' && t.canAct && t.employee?._id !== user?._id) ? { endpoint: 'timesheets', id: t._id, name: `${t.employee?.firstName || ''}` } : null,
-                  key: t._id, emp: t.employee, look: LOOK.timesheet, title: 'Weekly timesheet',
-                  when: range(t.weekStartDate, t.weekEndDate),
-                  sub: `${Number(t.totalHours || 0).toFixed(1)} hours · ${(t.entries || []).length} entr${(t.entries || []).length === 1 ? 'y' : 'ies'}`,
-                  reason: t.notes, status: t.status,
-                  onView: () => setDetailTimesheet(t), clickable: true,
-                  actions: <ActionBtns endpoint="timesheets" id={t._id} canActLeave={t.canAct && t.employee?._id !== user?._id} status={t.status} />,
-                }))}
-                <ShowMoreFooter tabId="timesheets" total={data.timesheets.length} shown={getVisible('timesheets', data.timesheets).length} />
-              </>)}
-
-            {tab === 'expenses' && (data.expenses?.length === 0
-              ? <EmptyState icon={Wallet} message="No expense claims waiting" />
-              : <>
-                {getVisible('expenses', data.expenses).map(e => row({
-                  pick: (e.status === 'pending' && e.canAct && e.employee?._id !== user?._id) ? { endpoint: 'compensation', id: e._id, name: `${e.employee?.firstName || ''}` } : null,
-                  key: e._id, emp: e.employee, look: LOOK.expense,
-                  title: `${String(e.claimType || 'expense').replace(/_/g, ' ')} claim`,
-                  when: fmtDay(e.claimDate, { weekday: 'short', day: 'numeric', month: 'short' }),
-                  sub: `₹${Number(e.amount || 0).toLocaleString('en-IN')}`,
-                  reason: e.description, status: e.status,
-                  onView: () => setDetailExpense(e), clickable: true,
-                  actions: <ActionBtns endpoint="compensation" id={e._id} canActLeave={e.canAct && e.employee?._id !== user?._id} status={e.status} />,
-                }))}
-                <ShowMoreFooter tabId="expenses" total={data.expenses.length} shown={getVisible('expenses', data.expenses).length} />
-              </>)}
-
-            {tab === 'profileChanges' && (data.profileChanges?.filter(x => x.canAct).length === 0
-              ? <EmptyState icon={UserRound} message="No profile changes waiting" />
-              : <>
-                {getVisible('profileChanges', data.profileChanges.filter(x => x.canAct)).map(p => row({
-                  pick: (p.status === 'pending' && p.canAct) ? { endpoint: 'record-approvals/queue', id: p._id, name: `${p.employee?.firstName || ''}` } : null,
-                  key: p._id, emp: p.employee, look: LOOK.profile_change,
-                  title: 'Sensitive profile change',
-                  when: fmtDay(p.createdAt, { weekday: 'short', day: 'numeric', month: 'short' }),
-                  sub: `${(p.changes || []).length} field${(p.changes || []).length === 1 ? '' : 's'} changed`,
-                  reason: (p.changes || []).map(c => c.field).join(', '), status: p.status,
-                  onView: () => setDetailProfileChange(p), clickable: true,
-                  actions: <ActionBtns endpoint="record-approvals/queue" id={p._id} canActLeave={p.canAct} status={p.status} />,
-                }))}
-                <ShowMoreFooter tabId="profileChanges" total={data.profileChanges.filter(x => x.canAct).length} shown={getVisible('profileChanges', data.profileChanges.filter(x => x.canAct)).length} />
-              </>)}
           </div>
         )}
       </section>

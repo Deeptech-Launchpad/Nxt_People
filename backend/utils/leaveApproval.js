@@ -247,7 +247,6 @@ async function applyApproval(db, requestType, requestId, user) {
     return { ok: true, status: 'approved', allApproved: true };
   }
 
-  const maxLevel = Math.max(...levels.map(l => l.level));
   const full = isFullAccess(user.role);
   const ownLevel = levels.find(l => String(l.approverId) === String(user._id) && l.status === 'pending');
 
@@ -257,8 +256,12 @@ async function applyApproval(db, requestType, requestId, user) {
 
   // Determine the "ceiling" level this action approves up to.
   // - An assigned approver approves their own level (+ auto-covers lower).
-  // - Full-access without an own pending level finalises everything still pending.
-  const ceiling = ownLevel ? ownLevel.level : maxLevel;
+  // - Full-access without an own pending level advances only the next pending
+  //   level, one level per click — the same as any other approver. Resolving
+  //   every remaining level at once is what the separate "Approve All" action
+  //   (applyApproveAll) is for; this plain-approve path must not behave like it.
+  const nextPendingLevel = Math.min(...levels.filter(l => l.status === 'pending').map(l => l.level));
+  const ceiling = ownLevel ? ownLevel.level : nextPendingLevel;
 
   // NOTE: the previous "top level cannot act first" gate was removed by request —
   // any approver (and HR / Admin / Super Admin) may approve directly; lower

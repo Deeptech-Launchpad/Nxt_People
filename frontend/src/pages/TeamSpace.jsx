@@ -1,6 +1,6 @@
 ﻿import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, Cake, Search, Mail, MessageCircle, UserPlus, Crown, ArrowDown, PartyPopper, Sun, Sparkles, X } from 'lucide-react';
+import { Users, Cake, Search, Mail, UserPlus, Crown, ArrowDown, PartyPopper, Sun, Sparkles, X } from 'lucide-react';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
@@ -225,7 +225,6 @@ export default function TeamSpace() {
                     {p.rel === 'report' && <em className="ts-rel is-rep">Reports to you</em>}
                   </button>
                   <div className="ts-acts">
-                    <button onClick={() => navigate(`/chat?user=${p.id}`)} className="is-primary"><MessageCircle size={13} /> Message</button>
                     {p.email ? <a href={`mailto:${p.email}`} title={p.email} aria-label="Email"><Mail size={13} /></a> : <span className="is-off"><Mail size={13} /></span>}
                   </div>
                 </div>
