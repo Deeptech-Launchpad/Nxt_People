@@ -163,7 +163,7 @@ export default function BirthdayFolks() {
   const [flash, setFlash] = useState(null);
 
   useEffect(() => {
-    api.get('/employees?limit=500&status=active')
+    api.get('/employees/birthdays')
       .then(r => setPeople((r.data.data || []).map(norm).filter(p => p.dob && !Number.isNaN(p.dob.getTime()))))
       .catch(err => toast.error(err.response?.data?.message || 'Failed to load birthdays'))
       .finally(() => setLoading(false));

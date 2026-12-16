@@ -80,6 +80,9 @@ export default function CommandPalette() {
 
   const approver = isApprover(user);
   const admin = isFullAccess(user);
+  // Narrower than approver — team_incharge carries no /reports route (see
+  // App.jsx), so offering it here was a dead end that bounced back to Home.
+  const canReports = ['admin', 'director', 'hr_admin', 'manager'].includes(user?.role);
   const checkedIn = att?.isCheckedIn;
 
   const ACTIONS = useMemo(() => [
@@ -123,7 +126,7 @@ export default function CommandPalette() {
     { label: 'My profile', icon: UserRound, to: '/profile', keys: 'profile me photo details' },
     approver && { label: 'Reportees', icon: Users, to: '/team/reportees', keys: 'reportees team' },
     approver && { label: 'Team calendar', icon: CalendarDays, to: '/team/calendar', keys: 'team calendar who is off leave planner' },
-    approver && { label: 'Reports', icon: BarChart3, to: '/reports', keys: 'reports analytics' },
+    canReports && { label: 'Reports', icon: BarChart3, to: '/reports', keys: 'reports analytics' },
     admin && { label: 'Employees', icon: Users, to: '/employees', keys: 'employees staff list' },
     admin && { label: 'Operations', icon: Briefcase, to: '/more-services/operations', keys: 'operations admin' },
     admin && { label: 'Settings', icon: Settings, to: '/settings', keys: 'settings configure' },
@@ -134,7 +137,7 @@ export default function CommandPalette() {
     admin && { label: 'Increment planning', icon: Wallet, to: '/payroll/increment-planning', keys: 'increment planning appraisal hike budget revision' },
     admin && { label: 'Selfie & tablet check-in settings', icon: Tablet, to: '/settings/service/attendance', keys: 'selfie photo kiosk tablet entrance methods attendance settings pin' },
     admin && { label: 'User feedback & usage', icon: BarChart3, to: '/insights', keys: 'feedback usage insights analytics ux' },
-  ].filter(Boolean), [approver, admin]);
+  ].filter(Boolean), [approver, admin, canReports]);
 
   const groups = useMemo(() => {
     const score = (it) => fuzzy(`${it.label} ${it.hint || ''} ${it.keys || ''}`, q);

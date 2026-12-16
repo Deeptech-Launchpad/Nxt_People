@@ -102,7 +102,9 @@ const NAV = {
       { to: '/organization',    label: 'Company' },
       { to: '/team/list',       label: 'Team List',     roles: APPROVER_ROLES },
       { to: '/team/projects',   label: 'Projects' },
-      { to: '/team/ex-employees', label: 'Ex-Employees', roles: APPROVER_ROLES },
+      // Team Incharge excluded on purpose — ex-employee records are not part
+      // of a Team Lead's view, unlike the rest of APPROVER_ROLES above.
+      { to: '/team/ex-employees', label: 'Ex-Employees', roles: ['admin', 'director', 'hr_admin', 'manager'] },
     ],
   },
   home: {
@@ -135,8 +137,10 @@ const NAV = {
           roles: ['admin', 'director', 'hr_admin', 'manager', 'team_incharge'] },
         { to: '/team/projects',   label: 'Projects'   },
         { to: '/team/peers',      label: 'Peers'      },
+        // Team Incharge excluded on purpose — ex-employee records are not
+        // part of a Team Lead's view, unlike Team List just above.
         { to: '/team/ex-employees', label: 'Ex-Employees',
-          roles: ['admin', 'director', 'hr_admin', 'manager', 'team_incharge'] },
+          roles: ['admin', 'director', 'hr_admin', 'manager'] },
         // Missing entirely until now — the route (/team/approvals) has
         // existed all along, and the guided tour even tells people to
         // "click Home → Team → Approvals", but there was no link here for

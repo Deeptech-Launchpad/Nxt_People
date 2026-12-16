@@ -2,7 +2,7 @@ import React from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
-import { isApprover, isFullAccess } from '../../utils/roles';
+import { isFullAccess } from '../../utils/roles';
 import { PAYROLL_ENABLED, PAYROLL_ADMIN_ENABLED, TIME_TRACKER_ENABLED, PERFORMANCE_ENABLED } from '../../config/features';
 import {
   Home, CalendarCheck, Clock, CalendarDays, Trophy,
@@ -19,6 +19,11 @@ const OPERATIONS_ROLES = ['admin', 'director', 'hr_admin'];
 
 // The same roles every /payroll admin route is gated to in App.jsx.
 const PAYROLL_ADMIN_ROLES = ['admin', 'director', 'hr_admin'];
+
+// The same roles the /reports route itself is gated to in App.jsx. Narrower
+// than isApprover() — team_incharge carries no Reports route, so showing the
+// icon to them was a dead end that bounced back to Home on click.
+const REPORTS_ROLES = ['admin', 'director', 'hr_admin', 'manager'];
 
 const HOME_PREFIXES = ['/dashboard', '/requests', '/profile', '/exit', '/settings', '/audit'];
 const PEOPLE_PREFIXES = ['/team-space', '/team/', '/approvals', '/organization', '/org-chart', '/dept-tree',
@@ -80,7 +85,7 @@ export const NAV_GROUPS = {
 export function useMainNavItems() {
   const { user } = useAuth();
   const { flags: featureFlags } = useFeatureFlags();
-  const flags = { reports: isApprover(user), manageEmployees: isFullAccess(user) };
+  const flags = { reports: REPORTS_ROLES.includes(user?.role), manageEmployees: isFullAccess(user) };
   return NAV_ITEMS.filter(item =>
     !item.hidden &&
     (!item.flagKey || featureFlags[item.flagKey]) &&
@@ -94,7 +99,7 @@ export default function MainNav() {
   const { user } = useAuth();
   const { pathname } = useLocation();
   const { flags: featureFlags } = useFeatureFlags();
-  const flags = { reports: isApprover(user), manageEmployees: isFullAccess(user) };
+  const flags = { reports: REPORTS_ROLES.includes(user?.role), manageEmployees: isFullAccess(user) };
 
   const items = NAV_ITEMS.filter(item =>
     !item.hidden &&

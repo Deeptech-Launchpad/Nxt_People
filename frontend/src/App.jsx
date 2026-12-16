@@ -250,7 +250,7 @@ const AppRoutes = () => {
           <Route path="team/calendar"    element={<ProtectedRoute roles={['admin','director','hr_admin','manager','team_incharge']}><TeamCalendar/></ProtectedRoute>}/>
           <Route path="team/reportees"    element={<ProtectedRoute roles={['admin','director','hr_admin','manager','team_incharge']}><TeamReportees/></ProtectedRoute>}/>
           <Route path="team/list"         element={<ProtectedRoute roles={['admin','director','hr_admin','manager','team_incharge']}><TeamList/></ProtectedRoute>}/>
-          <Route path="team/ex-employees" element={<ProtectedRoute roles={['admin','director','hr_admin','manager','team_incharge']}><TeamExEmployees/></ProtectedRoute>}/>
+          <Route path="team/ex-employees" element={<ProtectedRoute roles={['admin','director','hr_admin','manager']}><TeamExEmployees/></ProtectedRoute>}/>
 
           {/* ── Home / Organization ──────────────────────────────────── */}
           <Route path="organization" element={<OrgOverview/>}/>

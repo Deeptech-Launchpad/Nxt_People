@@ -756,10 +756,13 @@ export default function HomeOverview(props) {
     dir: { label: 'Directory', icon: Users, onClick: actions.directory },
   };
   const pick = (...k) => k.map(x => SC[x]).filter(Boolean);
+  // Narrower than approver — team_incharge carries no /reports route (see
+  // App.jsx), so offering the shortcut was a dead end that bounced to Home.
+  const canReports = ['admin', 'director', 'hr_admin', 'manager'].includes(user?.role);
   const shortcutLinks = isFullAccess(user)
     ? pick('approvals', 'employees', 'reports', 'payrun', 'teamAtt', 'settings', 'leave', 'letters', 'org')
     : approver
-      ? pick('approvals', 'teamAtt', 'teamCal', 'reports', 'leave', 'reg', 'requests', 'payslip', 'dir')
+      ? pick('approvals', 'teamAtt', 'teamCal', ...(canReports ? ['reports'] : []), 'leave', 'reg', 'requests', 'payslip', 'dir')
       : pick('leave', 'reg', 'wfh', 'payslip', 'requests', 'claim', 'letters', 'docs', 'it', 'learn', 'policies');
 
   const bal = (code) => leaveCards.find(c => c.code === code);

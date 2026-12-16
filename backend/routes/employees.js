@@ -152,6 +152,26 @@ router.get('/metadata', async (req, res) => {
   }
 });
 
+// GET birthdays — name, photo and date of birth for every active employee,
+// to every authenticated role. The colleague view used by the list below
+// withholds date of birth everywhere else because a stranger's exact age is
+// not company-directory material, but the Birthdays page exists specifically
+// to show that date, and reusing the colleague view there reduced it to
+// "your own birthday" for every role except full access.
+router.get('/birthdays', async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT e.id AS "_id", e.first_name AS "firstName", e.last_name AS "lastName",
+              e.email, e.designation, e.department, e.photo_url AS "photoUrl",
+              TO_CHAR(e.date_of_birth, 'YYYY-MM-DD') AS "dateOfBirth"
+         FROM employees e
+        WHERE e.deleted_at IS NULL AND e.status = 'active' AND e.date_of_birth IS NOT NULL`);
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    serverError(res, err);
+  }
+});
+
 // GET all employees
 router.get('/', async (req, res) => {
   try {
