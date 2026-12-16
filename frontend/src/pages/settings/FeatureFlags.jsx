@@ -57,6 +57,29 @@ const SERVICES_SUBTABS = [
   { key: 'benefits',     label: 'Benefits' },
 ];
 
+// Wired into Topbar.jsx's NAV.leavetracker config. Year-end is hard-removed
+// from the tab row, like Policy Library, so it has no flag and no toggle
+// here. All four start on — none of these were ever hidden.
+const LEAVE_SUBTABS = [
+  { key: 'leaveMyData',   label: 'My Data' },
+  { key: 'leaveTeam',     label: 'Team' },
+  { key: 'leaveHolidays', label: 'Holidays' },
+  { key: 'leaveCalendar', label: 'Calendar' },
+];
+
+// Wired into Topbar.jsx's NAV.attendance config. Requests, Work hours and
+// Shifts each gate a whole dropdown group in the tab row (several routes
+// collapsed under one heading), not a single page. All six start on —
+// none of these were ever hidden.
+const ATTENDANCE_SUBTABS = [
+  { key: 'attendanceMyAttendance', label: 'My Attendance' },
+  { key: 'attendanceTeam',         label: 'Team' },
+  { key: 'attendanceRequests',     label: 'Requests' },
+  { key: 'attendanceWorkHours',    label: 'Work hours' },
+  { key: 'attendanceShifts',       label: 'Shifts' },
+  { key: 'attendanceMonthClose',   label: 'Month close' },
+];
+
 export default function FeatureFlags() {
   const { flags, loading, refresh } = useFeatureFlags();
   const [savingKey, setSavingKey] = useState(null);
@@ -107,7 +130,25 @@ export default function FeatureFlags() {
         </div>
       </Card>
 
-      <Note>Policy Library is not part of this system — it stays removed from People's sub-navigation.</Note>
+      <Card title="Leave Sub-tabs" description="All start on — none of these were ever hidden. Year-end is hard-removed from the tab row and isn't part of this system.">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+          {LEAVE_SUBTABS.map(s => (
+            <Toggle key={s.key} label={s.label} checked={!!flags[s.key]}
+              onChange={v => flip(s.key, v)} hint={savingKey === s.key ? 'Saving…' : undefined} />
+          ))}
+        </div>
+      </Card>
+
+      <Card title="Attendance Sub-tabs" description="All start on. Requests, Work hours and Shifts each gate a whole group of tabs, not a single page.">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+          {ATTENDANCE_SUBTABS.map(s => (
+            <Toggle key={s.key} label={s.label} checked={!!flags[s.key]}
+              onChange={v => flip(s.key, v)} hint={savingKey === s.key ? 'Saving…' : undefined} />
+          ))}
+        </div>
+      </Card>
+
+      <Note>Policy Library and Year-end are not part of this system — they stay removed from People's and Leave's sub-navigation.</Note>
     </div>
   );
 }

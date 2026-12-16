@@ -61,6 +61,21 @@ const DEFAULT_FLAGS = {
   learning: true,
   perks: false,
   benefits: false,
+  // Leave sub-tabs. Year-end is hard-removed from the tab row (like Policy
+  // Library) and deliberately has no flag here.
+  leaveMyData: true,
+  leaveTeam: true,
+  leaveHolidays: true,
+  leaveCalendar: true,
+  // Attendance sub-tabs. Requests/Work hours/Shifts each gate a whole
+  // dropdown group in the tab row (see Topbar.jsx NAV.attendance), not a
+  // single route.
+  attendanceMyAttendance: true,
+  attendanceTeam: true,
+  attendanceRequests: true,
+  attendanceWorkHours: true,
+  attendanceShifts: true,
+  attendanceMonthClose: true,
 };
 const KEYS = Object.keys(DEFAULT_FLAGS);
 

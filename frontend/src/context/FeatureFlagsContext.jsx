@@ -20,6 +20,9 @@ const DEFAULTS = {
   orgChart: true, announcements: true,
   files: true, travel: false, compensation: false, assets: true, hrLetters: true,
   concerns: false, desks: false, learning: true, perks: false, benefits: false,
+  leaveMyData: true, leaveTeam: true, leaveHolidays: true, leaveCalendar: true,
+  attendanceMyAttendance: true, attendanceTeam: true, attendanceRequests: true,
+  attendanceWorkHours: true, attendanceShifts: true, attendanceMonthClose: true,
 };
 
 const FeatureFlagsContext = createContext({ flags: DEFAULTS, loading: false, refresh: () => {} });

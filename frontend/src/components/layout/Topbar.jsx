@@ -165,22 +165,27 @@ const NAV = {
     label: 'Attendance',
     landingPath: '/attendance',
     primaryTabs: [
-      { key: 'my',             label: 'My Attendance',    to: '/attendance/my' },
-      { key: 'team',           label: 'Team',             to: '/attendance/team',
+      { key: 'my',             label: 'My Attendance',    to: '/attendance/my', flagKey: 'attendanceMyAttendance' },
+      { key: 'team',           label: 'Team',             to: '/attendance/team', flagKey: 'attendanceTeam',
         roles: ['admin', 'director', 'hr_admin', 'manager', 'team_incharge'] },
       // Regularization and On Duty can each be switched off in Configuration →
       // Methods, and the route refuses the request when they are. `method`
       // carries that through so a switched-off feature loses its tab instead
       // of offering a tab that lands on a 403.
-      { key: 'regularization', label: 'Regularization',   to: '/attendance/regularization', group: 'Requests', method: 'regularization' },
-      { key: 'onduty',         label: 'On Duty',          to: '/attendance/on-duty', group: 'Requests',        method: 'onDuty' },
-      { key: 'shiftchange',    label: 'Shift Change',     to: '/shift-change', group: 'Requests' },
-      { key: 'timesheets',     label: 'Timesheets',       to: '/attendance/timesheets', group: 'Work hours' },
-      { key: 'shiftswap',      label: 'Shift Swap',       to: '/attendance/shift-swap', group: 'Shifts' },
-      { key: 'roster',         label: 'Roster',           to: '/attendance/roster', group: 'Shifts',
+      // These three share one flag (attendanceRequests) — they collapse into
+      // a single "Requests" dropdown in the tab row, so the toggle at
+      // Settings -> Features governs that whole group, not each route.
+      { key: 'regularization', label: 'Regularization',   to: '/attendance/regularization', group: 'Requests', method: 'regularization', flagKey: 'attendanceRequests' },
+      { key: 'onduty',         label: 'On Duty',          to: '/attendance/on-duty', group: 'Requests',        method: 'onDuty', flagKey: 'attendanceRequests' },
+      { key: 'shiftchange',    label: 'Shift Change',     to: '/shift-change', group: 'Requests', flagKey: 'attendanceRequests' },
+      // Timesheets and Location History collapse into "Work hours".
+      { key: 'timesheets',     label: 'Timesheets',       to: '/attendance/timesheets', group: 'Work hours', flagKey: 'attendanceWorkHours' },
+      // Shift Swap and Roster collapse into "Shifts".
+      { key: 'shiftswap',      label: 'Shift Swap',       to: '/attendance/shift-swap', group: 'Shifts', flagKey: 'attendanceShifts' },
+      { key: 'roster',         label: 'Roster',           to: '/attendance/roster', group: 'Shifts', flagKey: 'attendanceShifts',
         roles: ['admin', 'director', 'hr_admin', 'manager'] },
-      { key: 'location',       label: 'Location History', to: '/attendance/location', group: 'Work hours' },
-      { key: 'monthclose',     label: 'Month close',      to: '/attendance/month-close',
+      { key: 'location',       label: 'Location History', to: '/attendance/location', group: 'Work hours', flagKey: 'attendanceWorkHours' },
+      { key: 'monthclose',     label: 'Month close',      to: '/attendance/month-close', flagKey: 'attendanceMonthClose',
         roles: ['admin', 'director', 'hr_admin'] },
     ],
     // '__landing__' on the tile page and on anything without a tab of its own
@@ -215,15 +220,16 @@ const NAV = {
   leavetracker: {
     label: 'Leave Tracker',
     primaryTabs: [
-      { key: 'mydata',   label: 'My Data',  to: '/leave-tracker/summary'  },
+      { key: 'mydata',   label: 'My Data',  to: '/leave-tracker/summary', flagKey: 'leaveMyData'  },
       // The Leave Tracker had no Team tab at all, so a manager could see their
       // own balance but never their reports' — the one thing the reference
       // puts here.
-      { key: 'team',     label: 'Team',     to: '/leave-tracker/team',
+      { key: 'team',     label: 'Team',     to: '/leave-tracker/team', flagKey: 'leaveTeam',
         roles: ['admin', 'director', 'hr_admin', 'manager', 'team_incharge'] },
-      { key: 'holidays', label: 'Holidays', to: '/leave-tracker/holidays' },
-      { key: 'yearend',  label: 'Year-end', to: '/leave-tracker/year-end',
-        roles: ['admin', 'director', 'hr_admin'] },
+      { key: 'holidays', label: 'Holidays', to: '/leave-tracker/holidays', flagKey: 'leaveHolidays' },
+      // Year-end is hard-removed from this row (like Policy Library from
+      // People's), not flag-gated — its route (/leave-tracker/year-end) and
+      // backend stay reachable by direct link, just not from this tab row.
     ],
     // '__landing__' signals "we're on the root /leave-tracker page" — no tab highlighted,
     // and subNav['__landing__'] is undefined so the white sub-nav bar stays hidden.
@@ -804,7 +810,7 @@ export default function Topbar() {
       if (subs.length > 1) entries.push({ label: t.label, children: subs });
       else entries.push({ to: t.to, label: t.label, group: t.group });
     });
-    if (section === 'leavetracker') entries.push({ to: '/calendar', label: 'Calendar' });
+    if (section === 'leavetracker' && flagOn({ flagKey: 'leaveCalendar' })) entries.push({ to: '/calendar', label: 'Calendar' });
     // A short row stays a plain row of links. A busy one (Payroll, Attendance)
     // collapses related pages under dropdown headings so everything is visible.
     const flat = entries.flatMap(e => e.children || [e]);

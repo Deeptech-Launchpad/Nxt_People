@@ -238,6 +238,7 @@ const ORDER = [
 
   'migrate_feature_flags.js',            // settings.feature_flags — admin-managed sidebar/sub-tab toggles
   'migrate_feature_flags_subtabs.js',     // People/Services sub-tab flags — seeds round-6-removed ones off
+  'migrate_feature_flags_leave_attendance.js', // Leave/Attendance sub-tab flags — seeds the rest on
 
   'migrate_indexes.js',                  // perf indexes — run last
 ];
