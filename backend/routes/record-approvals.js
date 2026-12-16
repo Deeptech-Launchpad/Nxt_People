@@ -213,25 +213,34 @@ router.put('/queue/:id/action', async (req, res) => {
       return res.status(403).json({ success: false, message: 'You cannot decide your own request' });
     }
 
-    const action = req.body?.action === 'approved' ? 'approved' : 'rejected';
+    const action = req.body?.action;
+    if (!['approved', 'rejected'].includes(action)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ success: false, message: 'Choose approve or reject.' });
+    }
     const note = String(req.body?.note || '').trim() || null;
+    if (action === 'rejected' && !note) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ success: false, message: 'Add a reason when rejecting a profile change.' });
+    }
+
+    let applied = null;
+    if (action === 'approved') {
+      /* Apply and decide in one transaction. A schema/write failure must not
+       * leave an approved request whose payload never reached the employee. */
+      applied = await applyPending(row, req, client);
+    }
 
     await client.query(
       `UPDATE pending_record_changes SET status=$1, decided_by=$2, decided_at=NOW(), decision_note=$3
         WHERE id=$4`, [action, req.user._id, note, req.params.id]);
     await client.query('COMMIT');
 
-    let applied = null;
-    if (action === 'approved') {
-      /* Replayed through the ordinary update path rather than written here.
-       * One place knows how to write an employee; a second would drift. */
-      applied = await applyPending(row, req);
-    }
-
     await logAudit(req, {
       action: action === 'approved' ? 'APPROVE' : 'REJECT',
       resource: 'Record change', resourceId: row.record_id,
-      changes: { summary: `${row.form} change ${action}`, fields: row.changes || [] },
+      changes: { summary: `${row.form} change ${action}`, fields: (row.changes || []).map(change => /bank|pan|account|aadhaar|ifsc/i.test(change.field)
+        ? { field: change.field, from: '(hidden)', to: '(hidden)' } : change) },
     });
 
     res.json({ success: true, applied: !!applied,
@@ -257,10 +266,7 @@ router.delete('/queue/:id', async (req, res) => {
 });
 
 /* Applying is deliberately a direct write of only the columns the queued
- * payload names, using the same column map the employee update uses. It runs
- * after the decision commits so a failure to apply cannot silently un-approve
- * — it surfaces instead, with the request already marked approved and
- * therefore visible. */
+ * payload names, using the same column map the employee update uses. The record and its decision commit together. */
 const COLUMN_MAP = {
   firstName: 'first_name', lastName: 'last_name', email: 'email', phone: 'phone',
   nickName: 'nick_name', department: 'department', designation: 'designation',
@@ -270,12 +276,13 @@ const COLUMN_MAP = {
   maritalStatus: 'marital_status', bloodGroup: 'blood_group', nationality: 'nationality',
   aboutMe: 'about_me', expertise: 'expertise', workPhone: 'work_phone', extension: 'extension',
   personalEmail: 'personal_email', seatingLocation: 'seating_location', tags: 'tags',
+  panNumber: 'pan_number', bankName: 'bank_name', bankAccount: 'bank_account', bankIfsc: 'bank_ifsc',
   address: 'current_address', permanentAddress: 'permanent_address', exitDate: 'exit_date',
   reportingManagerId: 'reporting_manager_id', secondaryManagerId: 'secondary_manager_id',
   approvingAuthorityId: 'approving_authority_id', onboardingStatus: 'onboarding_status',
 };
 
-async function applyPending(row, req) {
+async function applyPending(row, req, db = pool) {
   if (row.form !== 'employee') return null;   // department/designation land later
   const payload = row.payload || {};
   const cols = [], vals = [];
@@ -286,10 +293,11 @@ async function applyPending(row, req) {
   }
   if (!cols.length) return null;
   vals.push(req.user._id, row.record_id);
-  await pool.query(
+  const result = await db.query(
     `UPDATE employees SET ${cols.map((c, i) => `${c} = $${i + 1}`).join(', ')},
             updated_by = $${cols.length + 1}, updated_at = NOW()
       WHERE id = $${cols.length + 2}`, vals);
+  if (!result.rowCount) throw new Error('The employee for this request no longer exists');
   return true;
 }
 

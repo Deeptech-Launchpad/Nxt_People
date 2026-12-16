@@ -7,6 +7,7 @@ import EmployeePicker from '../leavetracker/EmployeePicker';
 import { ymd } from './shiftGrid';
 import useSortable from '../../../components/table/useSortable';
 import SortableTh from '../../../components/table/SortableTh';
+import { askConfirm } from '../../../utils/confirm';
 
 /* ── Operations → Shift → Shift Group ─────────────────────────────────────
  *  A named bucket of people with an effective period. The reference uses it
@@ -78,7 +79,7 @@ export default function OpsShiftGroups() {
   };
 
   const deleteGroup = async (g) => {
-    if (!window.confirm(`Delete the group "${g.name}"? Everyone mapped to it is unmapped. No schedule changes.`)) return;
+    if (!await askConfirm(`Delete the group "${g.name}"? Everyone mapped to it is unmapped. No schedule changes.`)) return;
     try {
       await api.delete(`/shift-groups/${g._id}`);
       toast.success('Group deleted');

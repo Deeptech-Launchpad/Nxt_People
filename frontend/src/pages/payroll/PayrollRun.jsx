@@ -10,17 +10,23 @@
  * Status lifecycle is rendered as a coloured pill (draft / locked / paid).
  */
 import React, { useEffect, useState, useMemo } from 'react';
-import { Play, Search, Eye, Lock, CheckCircle2, Trash2, Download, RefreshCw, FileText, Filter, AlertCircle, MailCheck, ListChecks, X } from 'lucide-react';
+import { Play, Search, Eye, Lock, CheckCircle2, Trash2, Download, RefreshCw, FileText, Filter, AlertCircle, MailCheck, ListChecks, X, Wallet, BadgeCheck } from 'lucide-react';
+import FlowGuide from '../../components/FlowGuide';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
 import useSortable from '../../components/table/useSortable';
 import SortableTh from '../../components/table/SortableTh';
 import { MONTH_NAMES, SHORT_MONTHS, fmtINR, fmtINRshort, StatusPill, StatCard } from './_shared';
+import { askConfirm } from '../../utils/confirm';
 
 export default function PayrollRun() {
   const today = new Date();
   const [month, setMonth] = useState(today.getMonth() + 1);
   const [year, setYear]   = useState(today.getFullYear());
+  // Optional: run only one pay group (empty = everyone).
+  const [payGroupId, setPayGroupId] = useState('');
+  const [payGroups, setPayGroups] = useState([]);
+  useEffect(() => { api.get('/payroll-extras/groups').then(r => setPayGroups(r.data.data.groups || [])).catch(() => {}); }, []);
   const [payslips, setPayslips] = useState([]);
   const [previewRows, setPreviewRows] = useState([]);
   const [previewAutoLoading, setPreviewAutoLoading] = useState(false);
@@ -48,7 +54,7 @@ export default function PayrollRun() {
         if (rows.length === 0) {
           setPreviewAutoLoading(true);
           try {
-            const pr = await api.post('/payroll/admin/run-month/preview', { month, year });
+            const pr = await api.post('/payroll/admin/run-month/preview', { month, year, payGroupId: payGroupId || undefined });
             const normalized = (pr.data.data || [])
               .filter(x => x.status !== 'no_structure')
               .map(x => ({
@@ -81,7 +87,7 @@ export default function PayrollRun() {
   const runPreview = async () => {
     setPreviewing(true);
     try {
-      const r = await api.post('/payroll/admin/run-month/preview', { month, year });
+      const r = await api.post('/payroll/admin/run-month/preview', { month, year, payGroupId: payGroupId || undefined });
       setPreview(r.data);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Preview failed');
@@ -89,10 +95,10 @@ export default function PayrollRun() {
   };
 
   const runPayroll = async (force = false) => {
-    if (!confirm(`Run payroll for ${MONTH_NAMES[month]} ${year}?\n\n${force ? '⚠️ Existing DRAFT payslips will be overwritten. Locked/paid are protected.' : 'Existing payslips will be skipped — flip the Force toggle to re-run.'}`)) return;
+    if (!await askConfirm(`Run payroll for ${MONTH_NAMES[month]} ${year}?\n\n${force ? '⚠️ Existing DRAFT payslips will be overwritten. Locked/paid are protected.' : 'Existing payslips will be skipped — flip the Force toggle to re-run.'}`)) return;
     setRunning(true);
     try {
-      const r = await api.post('/payroll/admin/run-month', { month, year, force });
+      const r = await api.post('/payroll/admin/run-month', { month, year, force, payGroupId: payGroupId || undefined });
       const { created, updated, skipped, errors } = r.data.results;
       toast.success(`Generated: ${created} new · ${updated} updated · ${skipped} skipped${errors.length ? ` · ${errors.length} errors` : ''}`);
       load();
@@ -103,7 +109,7 @@ export default function PayrollRun() {
 
   const lockPayslip = async (id) => {
     if (busyId) return;
-    if (!confirm('Lock this payslip? Employee will be able to see it once locked.')) return;
+    if (!await askConfirm('Lock this payslip? Employee will be able to see it once locked.')) return;
     setBusyId(id);
     try {
       await api.put(`/payroll/admin/payslips/${id}/lock`);
@@ -143,7 +149,7 @@ export default function PayrollRun() {
 
   const markPaid = async (id) => {
     if (busyId) return;
-    if (!confirm('Mark this payslip as paid?')) return;
+    if (!await askConfirm('Mark this payslip as paid?')) return;
     setBusyId(id);
     try {
       await api.put(`/payroll/admin/payslips/${id}/mark-paid`);
@@ -155,7 +161,7 @@ export default function PayrollRun() {
 
   const removeDraft = async (id) => {
     if (busyId) return;
-    if (!confirm('Delete this draft payslip? This cannot be undone.')) return;
+    if (!await askConfirm('Delete this draft payslip? This cannot be undone.')) return;
     setBusyId(id);
     try {
       await api.delete(`/payroll/admin/payslips/${id}`);
@@ -225,17 +231,24 @@ export default function PayrollRun() {
   }, [sourceRows]);
 
   return (
-    <div className="max-w-7xl mx-auto p-6 space-y-5">
+    <div className="min-h-full bg-[#f6f7fa] px-6 py-5 space-y-5">
       {/* Header */}
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-[20px] font-bold text-slate-800">Payroll · Run & Payslips</h1>
-          <p className="text-[15px] text-slate-500 mt-1">
+          <h1 className="text-[22px] font-semibold text-[#17113d] tracking-[-0.01em]">Run payroll</h1>
+          <p className="text-[13px] text-[#8a8a98] mt-0.5">
             Generate, review, lock, and pay employee salaries for any month.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <PeriodPicker month={month} year={year} onChange={(m, y) => { setMonth(m); setYear(y); }} />
+          {payGroups.length > 0 && (
+            <select value={payGroupId} onChange={e => setPayGroupId(e.target.value)} title="Run for one pay group"
+              className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-[14px] font-semibold text-slate-700">
+              <option value="">Everyone</option>
+              {payGroups.map(g => <option key={g.id} value={g.id}>{g.name} ({g.members})</option>)}
+            </select>
+          )}
           <button
             onClick={runPreview}
             disabled={previewing}
@@ -246,12 +259,34 @@ export default function PayrollRun() {
           <button
             onClick={() => runPayroll(false)}
             disabled={running}
-            className="flex items-center gap-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-4 py-2 rounded-lg text-[15px] font-semibold shadow hover:shadow-md transition-all disabled:opacity-60"
+            className="flex items-center gap-1.5 bg-[#2a2260] hover:bg-[#1f184d] text-white px-4 h-10 rounded-xl text-[13.5px] font-semibold shadow-[0_10px_22px_-12px_rgba(42,34,96,.8)] transition-all disabled:opacity-60"
           >
             <Play size={14} /> {running ? 'Running…' : 'Run Payroll'}
           </button>
         </div>
       </div>
+
+      {/* The month's journey — where payroll stands right now */}
+      <section className="att-kpi !p-6">
+        <div className="flex items-center justify-between mb-5">
+          <div>
+            <p className="text-[15px] font-semibold text-[#17113d]">{MONTH_NAMES[month]} {year} · payroll journey</p>
+            <p className="text-[12.5px] text-[#8a8a98] mt-0.5">
+              {isPreview ? 'Nothing is generated yet. Preview the numbers, then run payroll to create draft payslips.'
+                : stats.draft > 0 ? `${stats.draft} draft payslip${stats.draft === 1 ? '' : 's'} to review and lock.`
+                : stats.locked > 0 ? 'Payslips are locked. Mark them paid once salaries are transferred.'
+                : stats.paid > 0 ? 'All done — salaries for this month are paid.' : 'Start by setting up salary structures under Salary Setup.'}
+            </p>
+          </div>
+        </div>
+        <FlowGuide active={stats.total === 0 ? 0 : isPreview ? 1 : stats.draft > 0 ? 3 : stats.locked > 0 ? 4 : stats.paid > 0 ? 5 : 1} steps={[
+          { icon: Wallet, title: 'Salary set up', text: 'Structures for every employee' },
+          { icon: ListChecks, title: 'Preview', text: 'Check projected numbers' },
+          { icon: Play, title: 'Run', text: 'Create draft payslips' },
+          { icon: Lock, title: 'Lock', text: 'Freeze after review' },
+          { icon: BadgeCheck, title: 'Pay', text: 'Mark paid, payslips go out' },
+        ]} />
+      </section>
 
       {/* Stat row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -543,7 +578,7 @@ export function PayslipModal({ id, onClose, adminScope = false }) {
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl w-full max-w-3xl shadow-2xl max-h-[92vh] overflow-hidden flex flex-col">
         {/* Hero header — same colour identity as the PDF for consistency */}
-        <div className="bg-gradient-to-r from-[#1a2040] to-[#2d3578] text-white px-6 py-5 flex items-start justify-between">
+        <div className="nx-lite !rounded-none !border-x-0 !border-t-0 text-white px-6 py-5 flex items-start justify-between">
           <div>
             <p className="text-[13px] uppercase tracking-wider text-blue-200 font-bold">Payslip</p>
             <p className="text-[20px] font-bold mt-1">

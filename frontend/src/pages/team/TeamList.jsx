@@ -63,7 +63,13 @@ export default function TeamList({ embedded = false }) {
   ], []);
 
   return (
-    <div className={`${embedded ? 'p-5' : 'p-6'} flex flex-col min-h-[calc(100vh-13rem)]`}>
+    <div className={`${embedded ? 'p-5' : 'px-6 py-5'} bg-[#f6f7fa] flex flex-col gap-4 min-h-[calc(100vh-13rem)]`}>
+      {!embedded && (
+        <div>
+          <h1 className="text-[22px] font-semibold text-[#17113d] tracking-[-0.01em]">Team list</h1>
+          <p className="text-[13px] text-[#8a8a98] mt-0.5">Your whole team in one sortable table. Filter, sort and pick the columns you need.</p>
+        </div>
+      )}
       <DataListView
         columns={columns}
         rows={lv.rows} total={lv.total} loading={lv.loading}

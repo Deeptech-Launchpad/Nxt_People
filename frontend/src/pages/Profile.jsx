@@ -1,5 +1,6 @@
-﻿import React, { useState, useEffect, useRef } from 'react';
-import { Pencil, X, Eye, EyeOff, Key, Camera, Trash2, Check } from 'lucide-react';
+﻿import KioskPinCard from '../components/KioskPinCard';
+import React, { useState, useEffect, useRef } from 'react';
+import { Pencil, X, Eye, EyeOff, Key, Camera, Trash2, Check, UserRound, Briefcase, Network, Phone, Heart, MapPin, Home, ShieldCheck, Siren, GraduationCap, History, Lock, KeyRound, BadgeCheck, CalendarDays, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
@@ -8,6 +9,10 @@ import { roleLabel } from '../utils/roles';
 import MfaSettingsCard from '../components/MfaSettingsCard';
 import PhotoCropperModal from '../components/PhotoCropperModal';
 import { useFormat } from '../utils/datetime';
+import SensitiveChangeRequest from '../components/profile/SensitiveChangeRequest';
+import CareerTimeline from '../components/profile/CareerTimeline';
+import { RecordsTab } from '../components/profile/EmployeeRecords';
+import { askConfirm } from '../utils/confirm';
 
 /* ── helpers ──────────────────────────────────────────────────────────────── */
 
@@ -16,13 +21,37 @@ const fmtDate = (iso) =>
 
 /** Single field row — label on the left, value on the right (Zoho style). */
 const Row = ({ label, children }) => (
-  <div className="grid grid-cols-[160px_1fr] gap-4 items-start py-3 border-b border-slate-100 last:border-b-0">
-    <span className="text-[15px] text-slate-500">{label}</span>
-    <span className="text-[15px] text-slate-800 font-medium break-words">
-      {children == null || children === '' ? <span className="text-slate-300">-</span> : children}
+  <div className="grid grid-cols-[150px_1fr] gap-4 items-start py-3 border-b border-[#f1f1f5] last:border-b-0">
+    <span className="text-[12.5px] text-[#8a8a98] pt-0.5">{label}</span>
+    <span className="text-[13.5px] text-[#17113d] font-medium break-words">
+      {children == null || children === '' ? <span className="text-[#c4c4cf] font-normal">Not added</span> : children}
     </span>
   </div>
 );
+
+export const slug = (t) => t.toLowerCase().replace(/[^a-z]+/g, '-');
+const SECTION_ICONS = {
+  'Basic Information': UserRound, 'Work Information': Briefcase, 'Hierarchy Information': Network,
+  'Contact Information': Phone, 'Personal Details': Heart, 'Current Address': MapPin, 'Permanent Address': Home,
+  'Identity Information': ShieldCheck, 'Emergency Contact': Siren, 'Education': GraduationCap,
+  'Previous Employment': History, 'Privacy': Lock, 'Security': KeyRound,
+  'Career Timeline': History,
+};
+const SECTION_TINT = ['#ecebf6:#2a2260', '#e8f5ec:#2f8f4e', '#e6f6fc:#1b7fa6', '#fdf4e3:#a06a0a', '#f4eefb:#6b4ba8', '#fdeeee:#b84a4a'];
+const tintFor = (t) => SECTION_TINT[Object.keys(SECTION_ICONS).indexOf(t) % SECTION_TINT.length]?.split(':') || ['#ecebf6', '#2a2260'];
+export function SectionHead({ title, hint }) {
+  const Icon = SECTION_ICONS[title] || UserRound;
+  const [bg, fg] = tintFor(title);
+  return (
+    <div className="px-6 py-4 border-b border-[#f1f1f5] flex items-center gap-3">
+      <span className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: bg, color: fg }}><Icon size={17} /></span>
+      <div>
+        <h3 className="text-[15px] font-semibold text-[#17113d]">{title}</h3>
+        {hint && <p className="text-[11.5px] text-[#9a9aa8]">{hint}</p>}
+      </div>
+    </div>
+  );
+}
 
 /** Card section with title + a 2-column grid of rows. */
 /* ── What colleagues may see of you ────────────────────────────────────────
@@ -72,10 +101,8 @@ function PrivacyCard() {
   if (!prefs || !visible.length) return null;
 
   return (
-    <section className="bg-white border border-slate-200 rounded-md">
-      <h3 className="px-6 py-4 text-[17px] font-bold text-slate-800 border-b border-slate-100">
-        Privacy
-      </h3>
+    <section id="privacy" className="scroll-mt-[140px] bg-white border border-[#ececf2] rounded-2xl shadow-[0_10px_26px_-22px_rgba(23,17,61,.25)]">
+      <SectionHead title="Privacy" hint="Choose what colleagues can see" />
       <div className="px-6 py-2 divide-y divide-slate-100">
         {visible.map(f => {
           const on = prefs[f.key] !== false;
@@ -93,7 +120,7 @@ function PrivacyCard() {
                 disabled={saving === f.key}
                 onClick={() => toggle(f.key)}
                 className={`relative w-11 h-6 rounded-full transition-colors flex-shrink-0 disabled:opacity-60 ${
-                  on ? 'bg-blue-600' : 'bg-slate-300'
+                  on ? 'bg-[#2f8f4e]' : 'bg-[#d2d1dd]'
                 }`}
               >
                 <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-all ${
@@ -108,11 +135,9 @@ function PrivacyCard() {
   );
 }
 
-const Section = ({ title, children }) => (
-  <section className="bg-white border border-slate-200 rounded-md">
-    <h3 className="px-6 py-4 text-[17px] font-bold text-slate-800 border-b border-slate-100">
-      {title}
-    </h3>
+const Section = ({ title, hint, children }) => (
+  <section id={slug(title)} className="scroll-mt-[140px] bg-white border border-[#ececf2] rounded-2xl shadow-[0_10px_26px_-22px_rgba(23,17,61,.25)]">
+    <SectionHead title={title} hint={hint} />
     <div className="px-6 py-1 grid grid-cols-1 md:grid-cols-2 md:gap-x-12">
       {children}
     </div>
@@ -150,13 +175,13 @@ const FieldInput = ({ type = 'text', value, onChange, options, placeholder, rows
  *  what makes it read-only rather than a rule enforced by a note in a modal
  *  subtitle. */
 const EditableRow = ({ label, editing, value, onChange, type, options, placeholder, display }) => (
-  <div className="grid grid-cols-[160px_1fr] gap-4 items-start py-3 border-b border-slate-100 last:border-b-0">
-    <span className="text-[15px] text-slate-500">{label}</span>
-    <span className="text-[15px] text-slate-800 font-medium break-words">
+  <div className={`grid grid-cols-[150px_1fr] gap-4 items-start py-3 border-b border-[#f1f1f5] last:border-b-0 transition-colors ${editing ? 'bg-[#fbfbfe] -mx-2 px-2 rounded-lg' : ''}`}>
+    <span className="text-[12.5px] text-[#8a8a98] pt-0.5 flex items-center gap-1.5">{label}{editing && <Pencil size={10} className="text-[#7a74a0]" />}</span>
+    <span className="text-[13.5px] text-[#17113d] font-medium break-words">
       {editing
         ? <FieldInput type={type} value={value} onChange={onChange} options={options} placeholder={placeholder} />
-        : (display !== undefined ? display
-          : (value == null || value === '' ? <span className="text-slate-300">-</span> : value))}
+        : ((display !== undefined && display !== null && display !== '') ? display
+          : (value == null || value === '' || display === null || display === '' ? <span className="text-[#c4c4cf] font-normal">Not added</span> : value))}
     </span>
   </div>
 );
@@ -211,9 +236,9 @@ export default function Profile() {
     setFormSnapshot(form);
     setEditing(true);
   };
-  const cancelEdit = () => {
+  const cancelEdit = async () => {
     const dirty = JSON.stringify(form) !== JSON.stringify(formSnapshot);
-    if (dirty && !window.confirm('You have unsaved changes. Discard them?')) return;
+    if (dirty && !await askConfirm('You have unsaved changes. Discard them?')) return;
     setForm(formSnapshot);
     setEditing(false);
   };
@@ -233,6 +258,16 @@ export default function Profile() {
   // (the same UX as tapping your DP in WhatsApp / Instagram). Click
   // anywhere on the backdrop or press Escape to close.
   const [viewerOpen, setViewerOpen] = useState(false);
+  /* Which section is on screen — lights up the matching item in the side nav. */
+  const [activeSec, setActiveSec] = useState('basic-information');
+  useEffect(() => {
+    const io = new IntersectionObserver((entries) => {
+      const vis = entries.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+      if (vis) setActiveSec(vis.target.id);
+    }, { rootMargin: '-140px 0px -55% 0px' });
+    const t = setTimeout(() => document.querySelectorAll('section[id]').forEach(el => io.observe(el)), 400);
+    return () => { clearTimeout(t); io.disconnect(); };
+  });
   useEffect(() => {
     if (!viewerOpen) return;
     const close = (e) => { if (e.key === 'Escape') setViewerOpen(false); };
@@ -299,7 +334,7 @@ export default function Profile() {
   };
 
   const handlePhotoRemove = async () => {
-    if (!window.confirm('Remove your profile picture?')) return;
+    if (!await askConfirm('Remove your profile picture?')) return;
     try {
       await api.delete('/profile/photo');
       toast.success('Profile picture removed');
@@ -424,81 +459,7 @@ export default function Profile() {
     : null;
 
   return (
-    <div className="bg-[#f5f6f8] min-h-screen">
-      {/* ── Header bar (matches Zoho's compact top strip) ───────────────────── */}
-      <div className="bg-white border-b border-slate-200 sticky top-0 z-10">
-        <div className="max-w-6xl mx-auto px-6 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={triggerPhotoPicker}
-              title="Change profile picture"
-              className="relative group w-9 h-9 rounded-full overflow-hidden focus:outline-none focus:ring-2 focus:ring-blue-300"
-            >
-              {profile.photoUrl ? (
-                <img src={profile.photoUrl} alt="" className="w-9 h-9 rounded-full object-cover" />
-              ) : (
-                <div className="w-9 h-9 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-[14px] font-bold">
-                  {initials}
-                </div>
-              )}
-              <div className="absolute inset-0 bg-black/50 text-white items-center justify-center hidden group-hover:flex">
-                <Camera size={13} />
-              </div>
-            </button>
-            <h1 className="text-[17px] font-semibold text-slate-800">
-              {profile.employeeId} <span className="text-slate-400 font-normal">-</span> {fullName}
-            </h1>
-          </div>
-          <div className="flex items-center gap-2">
-            {editing ? (
-              <>
-                <button
-                  onClick={cancelEdit}
-                  disabled={saving}
-                  className="text-[13.5px] font-semibold text-slate-500 hover:text-slate-800 px-3 py-1.5 rounded-lg hover:bg-slate-100 transition-colors disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleSave}
-                  disabled={saving}
-                  className="flex items-center gap-1.5 text-[13.5px] font-semibold text-white bg-brand-600 hover:bg-brand-500 px-3.5 py-1.5 rounded-lg transition-colors disabled:opacity-60"
-                >
-                  <Check size={14} /> {saving ? 'Saving...' : 'Save'}
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  onClick={openEdit}
-                  className="w-8 h-8 rounded hover:bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-colors"
-                  title="Edit profile"
-                >
-                  <Pencil size={15} />
-                </button>
-                <button
-                  onClick={() => navigate('/')}
-                  className="w-8 h-8 rounded hover:bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-colors"
-                  title="Close"
-                >
-                  <X size={16} />
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-        {editing && (
-          <div className="bg-blue-50 border-t border-blue-100 px-6 py-2">
-            <p className="max-w-6xl mx-auto text-[13px] text-blue-800">
-              Your contact details, addresses and how you describe yourself are yours to update.
-              Work details, identity numbers and bank information are managed by HR — contact
-              admin to change those.
-            </p>
-          </div>
-        )}
-      </div>
-
+    <div className="bg-[#f6f7fa] min-h-screen pb-10">
       {/* Hidden file input — opened by the header avatar or the section button */}
       <input
         ref={fileInputRef}
@@ -542,72 +503,121 @@ export default function Profile() {
         onCancel={() => setCropSrc(null)}
       />
 
-      {/* ── Sections ───────────────────────────────────────────────────────── */}
-      <div className="max-w-6xl mx-auto px-6 py-6 space-y-4">
 
-        {/* Profile Picture — available to every role (employee / manager / admin) */}
-        <section className="bg-white border border-slate-200 rounded-md">
-          <h3 className="px-6 py-4 text-[17px] font-bold text-slate-800 border-b border-slate-100">
-            Profile Picture
-          </h3>
-          <div className="px-6 py-5 flex items-center gap-5">
-            <div className="relative shrink-0">
-              {profile.photoUrl ? (
-                <button
-                  type="button"
-                  onClick={() => setViewerOpen(true)}
-                  title="View full size"
-                  className="block rounded-full focus:outline-none focus:ring-2 focus:ring-blue-300"
-                >
-                  <img
-                    src={profile.photoUrl}
-                    alt="Profile"
-                    className="w-20 h-20 rounded-full object-cover border border-slate-200 cursor-zoom-in hover:opacity-90 transition-opacity"
-                  />
-                </button>
+      {/* ── Hero ── */}
+      <div className="px-6 pt-5">
+        <section className="relative rounded-3xl overflow-hidden bg-white border border-[#ececf2] shadow-[0_18px_40px_-30px_rgba(23,17,61,.5)]">
+          <div className="pf-cover relative h-[132px] overflow-hidden">
+            <span className="pf-blob pf-blob-1" /><span className="pf-blob pf-blob-2" /><span className="pf-blob pf-blob-3" />
+            <div className="absolute top-4 right-4 flex items-center gap-2">
+              {editing ? (
+                <>
+                  <button onClick={cancelEdit} disabled={saving} className="h-9 px-3.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[13px] font-semibold backdrop-blur disabled:opacity-50">Cancel</button>
+                  <button onClick={handleSave} disabled={saving} className="h-9 px-4 rounded-xl bg-white text-[#17113d] text-[13px] font-semibold flex items-center gap-1.5 hover:bg-[#f1f1f6] disabled:opacity-60"><Check size={14} /> {saving ? 'Saving…' : 'Save changes'}</button>
+                </>
               ) : (
-                <div className="w-20 h-20 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center text-[22px] font-bold border border-slate-200">
-                  {initials}
-                </div>
+                <>
+                  <button onClick={openEdit} className="h-9 px-3.5 rounded-xl bg-white text-[#17113d] text-[13px] font-semibold flex items-center gap-1.5 hover:bg-[#f1f1f6]"><Pencil size={13} /> Edit profile</button>
+                  <button onClick={() => navigate('/')} title="Close" className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center backdrop-blur"><X size={16} /></button>
+                </>
               )}
-              {uploadingPhoto && (
-                <div className="absolute inset-0 rounded-full bg-white/70 flex flex-col items-center justify-center">
-                  <div className="w-5 h-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
-                  {uploadProgress > 0 && (
-                    <span className="text-[12px] font-semibold text-blue-600 mt-1">{uploadProgress}%</span>
-                  )}
-                </div>
-              )}
-            </div>
-            <div className="flex-1">
-              <p className="text-[15px] text-slate-600 mb-1">
-                Add a photo so your colleagues can recognise you across the app.
-              </p>
-              <p className="text-[13px] text-slate-400 mb-3">JPG, PNG, WebP or GIF — up to 10 MB.</p>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={triggerPhotoPicker}
-                  disabled={uploadingPhoto}
-                  className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-white bg-brand-600 hover:bg-brand-500 px-3 py-1.5 rounded-md transition-colors disabled:opacity-60"
-                >
-                  <Camera size={13} /> {profile.photoUrl ? 'Change photo' : 'Upload photo'}
-                </button>
-                {profile.photoUrl && (
-                  <button
-                    type="button"
-                    onClick={handlePhotoRemove}
-                    disabled={uploadingPhoto}
-                    className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-slate-600 hover:text-red-600 border border-slate-200 hover:border-red-200 hover:bg-red-50/60 px-3 py-1.5 rounded-md transition-colors disabled:opacity-60"
-                  >
-                    <Trash2 size={13} /> Remove
-                  </button>
-                )}
-              </div>
             </div>
           </div>
-        </section>
+          <div className="relative px-6 pb-6 flex flex-col lg:flex-row lg:items-end gap-5">
+            {/* avatar */}
+            <div className="relative w-[112px] h-[112px] flex-shrink-0 -mt-14">
+              <span className="absolute -inset-[5px] rounded-full pf-ring" />
+              <button type="button" onClick={profile.photoUrl ? () => setViewerOpen(true) : triggerPhotoPicker}
+                className="relative w-full h-full rounded-full overflow-hidden ring-[3px] ring-white shadow-[0_14px_30px_-12px_rgba(23,17,61,.55)] group">
+                {profile.photoUrl
+                  ? <img src={profile.photoUrl} alt="" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
+                  : <span className="w-full h-full bg-[#2a2260] text-white flex items-center justify-center text-[34px] font-semibold">{initials}</span>}
+                {uploadingPhoto && (
+                  <span className="absolute inset-0 bg-white/75 flex flex-col items-center justify-center">
+                    <span className="w-6 h-6 border-[3px] border-[#2a2260] border-t-transparent rounded-full animate-spin" />
+                    {uploadProgress > 0 && <span className="text-[11px] font-semibold text-[#2a2260] mt-1">{uploadProgress}%</span>}
+                  </span>
+                )}
+              </button>
+              <button type="button" onClick={triggerPhotoPicker} disabled={uploadingPhoto} title={profile.photoUrl ? 'Change photo' : 'Upload photo'}
+                className="absolute bottom-1 right-1 w-9 h-9 rounded-full bg-[#2f8f4e] text-white ring-[3px] ring-white flex items-center justify-center hover:scale-110 transition-transform shadow-md">
+                <Camera size={15} />
+              </button>
+              {profile.photoUrl && (
+                <button type="button" onClick={handlePhotoRemove} disabled={uploadingPhoto} title="Remove photo"
+                  className="absolute top-1 right-1 w-7 h-7 rounded-full bg-white text-[#c43b3b] ring-2 ring-white shadow flex items-center justify-center opacity-0 hover:opacity-100 focus:opacity-100 transition-opacity"><Trash2 size={12} /></button>
+              )}
+            </div>
 
+            <div className="flex-1 min-w-0 lg:pb-1">
+              <h1 className="text-[24px] font-semibold text-[#17113d] tracking-[-0.01em]">{fullName}</h1>
+              <p className="text-[13.5px] text-[#6e6d80]">{profile.designation || roleLabel(profile.role)}{profile.department ? ` · ${profile.department}` : ''}</p>
+              <div className="flex flex-wrap gap-1.5 mt-3">
+                {[
+                  [BadgeCheck, profile.employeeId, '#ecebf6', '#2a2260'],
+                  profile.workLocation && [MapPin, profile.workLocation, '#e6f6fc', '#1b7fa6'],
+                  profile.joiningDate && [CalendarDays, `Joined ${new Date(profile.joiningDate).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}`, '#fdf4e3', '#a06a0a'],
+                  managerName && [Network, `Reports to ${managerName}`, '#f4eefb', '#6b4ba8'],
+                  profile.status && [Sparkles, profile.status, profile.status === 'active' ? '#e8f5ec' : '#f1f1f5', profile.status === 'active' ? '#2f8f4e' : '#6e6d80'],
+                ].filter(Boolean).map(([I, t, bg, fg], i) => (
+                  <span key={i} className="nx-qa-item inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-[12px] font-medium first-letter:uppercase" style={{ background: bg, color: fg, animationDelay: `${150 + i * 60}ms` }}><I size={12} />{t}</span>
+                ))}
+              </div>
+            </div>
+
+            {/* completeness */}
+            {(() => {
+              const CHECK = [
+                ['Photo', profile.photoUrl], ['Phone', profile.phone], ['Personal email', profile.personalEmail],
+                ['Date of birth', profile.dateOfBirth], ['Blood group', profile.bloodGroup], ['Address', profile.address || profile.addressLine1],
+                ['Emergency contact', profile.emergencyContactName && profile.emergencyContactPhone], ['About me', profile.aboutMe],
+              ];
+              const done = CHECK.filter(c => c[1]).length;
+              const pct = Math.round((done / CHECK.length) * 100);
+              const missing = CHECK.filter(c => !c[1]).map(c => c[0]);
+              const R = 30, C = 2 * Math.PI * R;
+              return (
+                <div className="flex items-center gap-3.5 rounded-2xl bg-[#f8f8fb] border border-[#ececf2] px-4 py-3 lg:w-[300px]">
+                  <div className="relative w-[72px] h-[72px] flex-shrink-0">
+                    <svg viewBox="0 0 72 72" className="w-full h-full -rotate-90">
+                      <circle cx="36" cy="36" r={R} fill="none" stroke="#e6e6ee" strokeWidth="7" />
+                      <circle cx="36" cy="36" r={R} fill="none" stroke={pct === 100 ? '#2f8f4e' : '#2a2260'} strokeWidth="7" strokeLinecap="round"
+                        strokeDasharray={C} strokeDashoffset={C * (1 - pct / 100)} style={{ transition: 'stroke-dashoffset 1.2s cubic-bezier(.2,.8,.2,1)' }} />
+                    </svg>
+                    <span className="absolute inset-0 flex items-center justify-center text-[16px] font-semibold text-[#17113d]">{pct}%</span>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-semibold text-[#17113d]">{pct === 100 ? 'Profile complete!' : 'Complete your profile'}</p>
+                    <p className="text-[11.5px] text-[#8a8a98] leading-snug mt-0.5">{pct === 100 ? 'Colleagues can find everything they need.' : `Add your ${missing.slice(0, 2).join(' and ').toLowerCase()}${missing.length > 2 ? ` +${missing.length - 2} more` : ''}.`}</p>
+                    {pct < 100 && !editing && <button onClick={missing[0] === 'Photo' ? triggerPhotoPicker : openEdit} className="mt-1.5 text-[12px] font-semibold text-[#2a2260] hover:underline">{missing[0] === 'Photo' ? 'Add photo →' : 'Fill in now →'}</button>}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+          {editing && (
+            <div className="bg-[#f2f1f9] border-t border-[#e6e4f3] px-6 py-2.5 text-[12.5px] text-[#2a2260] flex items-center gap-2">
+              <Pencil size={13} /> You can update your contact details, addresses and personal details. Work, identity and bank details are managed by HR.
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* ── Body: section nav + cards ── */}
+      <div className="px-6 pt-5 grid grid-cols-1 lg:grid-cols-[220px_1fr] gap-5 items-start">
+        <nav className="hidden lg:block sticky top-[124px] bg-white rounded-2xl border border-[#ececf2] p-2">
+          {['Basic Information', 'Work Information', 'Hierarchy Information', 'Contact Information', 'Personal Details', 'Current Address', 'Permanent Address', 'Identity Information', 'Emergency Contact', 'Education', 'Previous Employment', 'Career Timeline', 'Privacy', 'Security'].map(t => {
+            const Icon = SECTION_ICONS[t];
+            const on = activeSec === slug(t);
+            return (
+              <a key={t} href={`#${slug(t)}`} onClick={e => { e.preventDefault(); document.getElementById(slug(t))?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
+                className={`relative flex items-center gap-2.5 h-9 px-3 rounded-xl text-[12.5px] transition-all ${on ? 'bg-[#2a2260] text-white font-semibold' : 'text-[#4a4a5a] hover:bg-[#f6f6f9]'}`}>
+                <Icon size={14} className={on ? '' : 'text-[#9a9aa8]'} />{t.replace(' Information', '')}
+              </a>
+            );
+          })}
+        </nav>
+        <div className="space-y-4 min-w-0">
         <Section title="Basic Information">
           <Row label="Employee ID">{profile.employeeId}</Row>
           <Row label="Email Address">{profile.email}</Row>
@@ -717,16 +727,17 @@ export default function Profile() {
             onChange={v => set('permanentAddressCountry', v)} display={profile.permanentAddressCountry} />
         </Section>
 
-        <Section title="Identity Information">
+        <Section title="Identity Information" hint="Managed by HR · hidden by default">
           <Row label="PAN">{profile.panNumber ? <Masked value={profile.panNumber} /> : null}</Row>
           <Row label="Aadhaar Number">{profile.aadhaarNumber ? <Masked value={profile.aadhaarNumber} /> : null}</Row>
           <Row label="UAN Number">{profile.uanNumber ? <Masked value={profile.uanNumber} /> : null}</Row>
           <Row label="Bank Name">{profile.bankName}</Row>
           <Row label="Bank Account">{profile.bankAccount ? <Masked value={profile.bankAccount} /> : null}</Row>
           <Row label="Bank IFSC">{profile.bankIfsc}</Row>
+          <SensitiveChangeRequest profile={profile} onSubmitted={load} />
         </Section>
 
-        <Section title="Emergency Contact">
+        <Section title="Emergency Contact" hint="Who we call if something happens">
           <EditableRow label="Contact Name" editing={editing} value={form.emergencyContactName}
             onChange={v => set('emergencyContactName', v)} placeholder="Name"
             display={profile.emergencyContactName} />
@@ -744,10 +755,8 @@ export default function Profile() {
 
         {/* Education — synced from Zoho's "Education Details" tabular section.
             One card per row so multiple degrees show cleanly. */}
-        <section className="bg-white border border-slate-200 rounded-md">
-          <h3 className="px-6 py-4 text-[17px] font-bold text-slate-800 border-b border-slate-100">
-            Education
-          </h3>
+        <section id="education" className="scroll-mt-[140px] bg-white border border-[#ececf2] rounded-2xl shadow-[0_10px_26px_-22px_rgba(23,17,61,.25)]">
+          <SectionHead title="Education" />
           {profile.education && profile.education.length > 0 ? (
             <div className="px-6 py-3 space-y-3">
               {profile.education.map((ed, i) => (
@@ -762,17 +771,15 @@ export default function Profile() {
               ))}
             </div>
           ) : (
-            <p className="px-6 py-5 text-[15px] text-slate-400 italic">
+            <p className="px-6 py-5 text-[13px] text-[#9a9aa8]">
               No education records yet. Add a row under <span className="font-medium">Education Details</span> in Zoho People.
             </p>
           )}
         </section>
 
         {/* Previous Employment — synced from Zoho's "Work experience" tabular section. */}
-        <section className="bg-white border border-slate-200 rounded-md">
-          <h3 className="px-6 py-4 text-[17px] font-bold text-slate-800 border-b border-slate-100">
-            Previous Employment
-          </h3>
+        <section id="previous-employment" className="scroll-mt-[140px] bg-white border border-[#ececf2] rounded-2xl shadow-[0_10px_26px_-22px_rgba(23,17,61,.25)]">
+          <SectionHead title="Previous Employment" />
           {profile.previousEmployment && profile.previousEmployment.length > 0 ? (
             <div className="px-6 py-3 space-y-3">
               {profile.previousEmployment.map((pe, i) => (
@@ -786,15 +793,19 @@ export default function Profile() {
               ))}
             </div>
           ) : (
-            <p className="px-6 py-5 text-[15px] text-slate-400 italic">
+            <p className="px-6 py-5 text-[13px] text-[#9a9aa8]">
               No previous employment records yet. Add a row under <span className="font-medium">Work experience</span> in Zoho People.
             </p>
           )}
         </section>
 
+        <CareerTimeline employeeId={profile._id} />
+
+        <RecordsTab employeeId={profile._id} isHr={false} />
+
         <PrivacyCard />
 
-        <Section title="Security">
+        <Section title="Security" hint="Keep your account safe">
           <Row label="Password">
             <div className="flex items-center gap-3">
               <span className="text-slate-500">Last changed: unknown</span>
@@ -814,15 +825,15 @@ export default function Profile() {
         </Section>
 
         {/* Two-factor authentication — own card so the toggle is prominent */}
-        <div className="px-1">
-          <MfaSettingsCard mfaEnabled={!!profile.mfaEnabled} onChange={load} />
+        <MfaSettingsCard mfaEnabled={!!profile.mfaEnabled} onChange={load} />
+        <KioskPinCard />
         </div>
       </div>
 
 
       {/* ── Change Password Modal (unchanged behaviour) ─────────────────────── */}
       {pwModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-[#0e0a26]/45 backdrop-blur-[2px] z-[1000] flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl">
             <div className="flex items-center justify-between p-6 border-b border-slate-100">
               <h3 className="font-semibold text-slate-800 text-xl">Change Password</h3>

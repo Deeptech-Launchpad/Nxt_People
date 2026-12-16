@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { FileText, Upload, Eye, Download, Trash2, Loader2, AlertTriangle, Lock } from 'lucide-react';
+import { FileText, Upload, Eye, Download, Trash2, Loader2, AlertTriangle, Lock, CalendarClock } from 'lucide-react';
 import api from '../../../utils/api';
 import { downloadEmployeeDocument } from '../../../utils/employeeDocument';
 import DocumentPreview from '../../../components/DocumentPreview';
+import { askConfirm } from '../../../utils/confirm';
 
 /* An employee's papers, where the rest of their record is.
  *
@@ -16,6 +17,16 @@ import DocumentPreview from '../../../components/DocumentPreview';
  * Every button here goes through the endpoint that checks entitlement and
  * writes down who looked. Nothing addresses a file by URL.
  */
+// Days until a dated document lapses, and how loudly to say it.
+function expiryNote(on) {
+  if (!on) return null;
+  const days = Math.round((new Date(`${on}T00:00:00`) - new Date(new Date().toDateString())) / 86400000);
+  const when = new Date(`${on}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  if (days < 0) return { text: `Expired ${when}`, cls: 'text-rose-600' };
+  if (days <= 30) return { text: `Expires ${when} (${days} day${days === 1 ? '' : 's'})`, cls: 'text-amber-600' };
+  return { text: `Valid till ${when}`, cls: 'text-slate-500' };
+}
+
 const TYPES = [
   ['offer_letter', 'Offer Letter'],
   ['contract', 'Contract'],
@@ -79,6 +90,7 @@ export default function EmployeeDocuments({ employeeId, canEdit = true, emptyTex
     fd.append('file', adding.file);
     fd.append('name', adding.name.trim());
     fd.append('type', adding.type);
+    if (adding.expiresOn) fd.append('expiresOn', adding.expiresOn);
     try {
       await api.post(`/documents/${employeeId}`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       toast.success('Uploaded');
@@ -89,8 +101,16 @@ export default function EmployeeDocuments({ employeeId, canEdit = true, emptyTex
     } finally { setBusy(false); }
   };
 
+  const [expEdit, setExpEdit] = useState(null);
+  const saveExpiry = async () => {
+    try {
+      const r = await api.patch(`/documents/${employeeId}/${expEdit.id}/expiry`, { expiresOn: expEdit.value || null });
+      toast.success(r.data.message); setExpEdit(null); load();
+    } catch (err) { toast.error(err.response?.data?.message || 'Could not save the date'); }
+  };
+
   const remove = async (doc) => {
-    if (!window.confirm(`Delete "${doc.name}"? The file is removed from the server and cannot be recovered.`)) return;
+    if (!await askConfirm(`Delete "${doc.name}"? The file is removed from the server and cannot be recovered.`)) return;
     try {
       await api.delete(`/documents/${employeeId}/${doc._id}`);
       toast.success('Deleted');
@@ -143,6 +163,11 @@ export default function EmployeeDocuments({ employeeId, canEdit = true, emptyTex
                 {TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </div>
+            <div>
+              <label className="block text-[13px] font-medium text-slate-600 mb-1.5">Expires on <span className="font-normal text-slate-400">(optional)</span></label>
+              <input type="date" value={adding.expiresOn || ''} onChange={e => setAdding(a => ({ ...a, expiresOn: e.target.value }))}
+                className="w-full border border-slate-200 rounded-lg px-3 py-2 text-[14px] focus:outline-none focus:border-brand-400" />
+            </div>
           </div>
           <div className="flex gap-2 mt-4">
             <button onClick={save} disabled={busy}
@@ -183,6 +208,16 @@ export default function EmployeeDocuments({ employeeId, canEdit = true, emptyTex
                   {doc.createdAt ? ` · ${fmtWhen(doc.createdAt)}` : ''}
                   {doc.uploadedBy?.firstName ? ` · ${doc.uploadedBy.firstName} ${doc.uploadedBy.lastName || ''}` : ''}
                 </p>
+                {expEdit?.id === doc._id ? (
+                  <div className="flex items-center gap-2 mt-1.5">
+                    <input type="date" value={expEdit.value} onChange={e => setExpEdit({ ...expEdit, value: e.target.value })}
+                      className="border border-slate-200 rounded-lg px-2 py-1 text-[13px]" />
+                    <button onClick={saveExpiry} className="text-[13px] font-semibold text-brand-600">Save</button>
+                    <button onClick={() => setExpEdit(null)} className="text-[13px] text-slate-500">Cancel</button>
+                  </div>
+                ) : doc.expiresOn && (
+                  <p className={`text-[12.5px] flex items-center gap-1 ${expiryNote(doc.expiresOn).cls}`}><CalendarClock size={12} /> {expiryNote(doc.expiresOn).text}</p>
+                )}
               </div>
 
               {/* A row whose bytes are gone offers nothing to press. Two
@@ -197,6 +232,7 @@ export default function EmployeeDocuments({ employeeId, canEdit = true, emptyTex
                 <div className="flex items-center gap-0.5 flex-shrink-0">
                   <Btn onClick={() => setPreviewing(doc)} title="Preview" icon={Eye} />
                   <Btn onClick={() => downloadEmployeeDocument(employeeId, doc._id, doc.name)} title="Download" icon={Download} />
+                  {canEdit && <Btn onClick={() => setExpEdit({ id: doc._id, value: doc.expiresOn || '' })} title="Expiry date" icon={CalendarClock} />}
                   {canEdit && <Btn onClick={() => remove(doc)} title="Delete" icon={Trash2} tone="rose" />}
                 </div>
               )}

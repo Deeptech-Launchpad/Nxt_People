@@ -10,7 +10,7 @@
 // This hides the way in, not the routes themselves — /payroll/* still resolves
 // for anyone typing the URL. That is deliberate: it keeps the module reachable
 // for testing without advertising it to everyone.
-export const PAYROLL_ENABLED = false;
+export const PAYROLL_ENABLED = true;
 
 // The admin half of payroll IS live: running payroll, salary structures,
 // templates, increments, loans, adjustments, tax slabs and the compliance
@@ -32,5 +32,8 @@ export const PAYROLL_ADMIN_ENABLED = true;
 // Performance was previously shown greyed out with a dead click. That told
 // users it was planned, but a permanently inert icon reads as broken rather
 // than forthcoming, so it is hidden outright.
-export const TIME_TRACKER_ENABLED = false;
-export const PERFORMANCE_ENABLED = false;
+// Timesheets now persist their dated project/task rows, calculate totals on
+// the server, and enforce employee/approver scope. The module is ready to be
+// discoverable instead of requiring a typed URL.
+export const TIME_TRACKER_ENABLED = true;
+export const PERFORMANCE_ENABLED = true;

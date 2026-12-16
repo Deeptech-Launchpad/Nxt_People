@@ -5,6 +5,7 @@ import api from '../../../utils/api';
 import useSortable from '../../../components/table/useSortable';
 import SortableTh from '../../../components/table/SortableTh';
 import { Spinner } from '../configKit';
+import { askConfirm } from '../../../utils/confirm';
 
 // Locations, Departments, Designations, Companies, Business Units and Divisions
 // are the same screen with different fields: a list with a count of who is on
@@ -227,7 +228,7 @@ export default function RecordList({
   // Against totalCount, not the count in the column: the column shows current
   // staff, and a row reading 0 can still be carried by people who have left,
   // whose records every report and payroll history still reads.
-  const remove = row => {
+  const remove = async row => {
     if (row.totalCount > 0) {
       const former = row.totalCount - row.userCount;
       const who = former === row.totalCount
@@ -235,7 +236,7 @@ export default function RecordList({
         : former > 0 ? `${row.totalCount} employee(s), ${former} of them former,` : `${row.totalCount} employee(s)`;
       return toast.error(`${who} still have this ${singular.toLowerCase()}. Reassign them first.`);
     }
-    if (!window.confirm(`Delete ${row.name}?`)) return;
+    if (!await askConfirm(`Delete ${row.name}?`)) return;
     api.delete(`/org-setup/${resource}/${row.id}`)
       .then(() => { toast.success(`${singular} deleted`); load(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not delete'));

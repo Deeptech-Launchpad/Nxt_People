@@ -7,6 +7,7 @@ import SortableTh from '../../../components/table/SortableTh';
 import { Spinner } from '../configKit';
 import { useCatalog, useScopedList, FormFilter, Field, input, select } from './kit';
 import TimeInput from '../../../components/TimeInput';
+import { askConfirm } from '../../../utils/confirm';
 
 // Workflows — the reference's centrepiece: a trigger, optional criteria, and
 // the actions that follow.
@@ -358,8 +359,8 @@ export default function Workflows() {
       .catch(err => toast.error(err.response?.data?.message || 'Could not duplicate'));
   };
 
-  const remove = w => {
-    if (!window.confirm(`Delete ${w.name}?`)) return;
+  const remove = async w => {
+    if (!await askConfirm(`Delete ${w.name}?`)) return;
     api.delete(`/workflows/workflows/${w.id}`)
       .then(() => { toast.success('Workflow deleted'); reload(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not delete'));

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Trash2 } from 'lucide-react';
 import api from '../../utils/api';
+import { askConfirm } from '../../utils/confirm';
 
 // Holidays configuration — the reminder email template and the classifications
 // that name each holiday type. This is not the holiday list: the list of dates
@@ -59,10 +60,10 @@ export default function HolidayConfig() {
 
   const list = config.classifications || [];
 
-  const remove = (index) => {
+  const remove = async (index) => {
     const c = list[index];
     const count = inUse[c.key] || 0;
-    if (count && !window.confirm(`${count} holiday${count === 1 ? '' : 's'} use “${c.label}”. Removing it leaves them unclassified. Continue?`)) return;
+    if (count && !await askConfirm(`${count} holiday${count === 1 ? '' : 's'} use “${c.label}”. Removing it leaves them unclassified. Continue?`)) return;
     setList(list.filter((_, i) => i !== index));
   };
 

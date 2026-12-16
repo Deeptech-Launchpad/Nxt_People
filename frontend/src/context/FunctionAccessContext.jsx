@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import api from '../utils/api';
+import { useAuth } from './AuthContext';
 
 /* Settings → User Access Control → Function Based Permissions, read by the
  * screens it governs.
@@ -64,13 +65,18 @@ export const FunctionAccessProvider = ({ children }) => {
       .finally(() => setLoading(false));
   }, []);
 
+  // Reload whenever the signed-in person changes. Loading only on mount left
+  // `functions` null after signing in from /login — and null means "allow
+  // everything", so a team member saw admin-only controls until a refresh.
+  const { user } = useAuth();
+  const userId = user?._id || null;
   useEffect(() => {
     // Mounted for the whole app, /login included — calling this while logged
     // out 401s, and that 401 triggers api.js's hard redirect to /login, which
     // reloads the whole app and fires this same call again. Infinite loop.
-    if (!localStorage.getItem('nxt_token')) { setLoading(false); return; }
+    if (!userId || !localStorage.getItem('nxt_token')) { setFunctions(null); setLoading(!userId ? false : true); return; }
     reload();
-  }, [reload]);
+  }, [reload, userId]);
 
   const can = useCallback(
     key => (functions ? !!functions[key]?.allowed : true),

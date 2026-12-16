@@ -1,19 +1,22 @@
-﻿import React, { useState, useEffect } from 'react';
+﻿import Sidebar from './Sidebar';
+import React, { useState, useEffect } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
-import Sidebar from './Sidebar';
 import Topbar from './Topbar';
 import MotionLayer from './MotionLayer';
-import PageErrorBoundary from './PageErrorBoundary';
+import CommandPalette from './CommandPalette';
+import UsageTracker from './UsageTracker';
+import FeedbackPanel from './FeedbackPanel';
 import SmartChat from '../SmartChat';
 import GuidedTour from '../GuidedTour';
 import GeoPermissionModal from '../GeoPermissionModal';
-import { Moon, Sun, Volume2, VolumeX, HelpCircle, MapPin } from 'lucide-react';
+import PageErrorBoundary from './PageErrorBoundary';
+import ConsentGate from '../ConsentGate';
+import { Moon, Sun, Volume2, VolumeX, HelpCircle, MapPin, MessageSquare } from 'lucide-react';
 
 export default function Layout() {
   const navigate = useNavigate();
   // Fade the page in when switching modules (keyed on the first path
   // segment, so tab changes inside a module don't remount the page).
-  // Ported from the redesign branch's Layout.jsx — purely presentational.
   const { pathname } = useLocation();
   const moduleKey = pathname.split('/')[1] || 'home';
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('nxt-dark') === '1');
@@ -57,8 +60,8 @@ export default function Layout() {
           with it — main's overflow-x-hidden couldn't help, because the column
           around it had already been widened. */}
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
-        {/* Module nav (now the left rail) + the workspace bar stick together
-            at the top as one header — ported from the redesign branch. */}
+        {/* Module nav (formerly the left sidebar) + the workspace bar stick
+            together at the top as one header. */}
         <div className="sticky top-0 z-40">
           <Topbar />
         </div>
@@ -67,9 +70,13 @@ export default function Layout() {
             reclaim — enough to leave a report's footer scrollable by a sliver. */}
         <main className="flex-1 overflow-x-clip pb-[30px]">
           <MotionLayer />
+          <CommandPalette />
+          <UsageTracker />
+          <FeedbackPanel />
+          <ConsentGate />
           <div key={moduleKey} className="nx-page h-full">
             {/* A crash inside one page stays inside that page. Keyed by path so
-                navigating away clears it. Ported from the redesign branch. */}
+                navigating away clears it. */}
             <PageErrorBoundary key={pathname}>
               <Outlet />
             </PageErrorBoundary>
@@ -78,7 +85,7 @@ export default function Layout() {
 
         {/* ── Persistent bottom bar (Zoho-style) ─────────────────── */}
         <div className="h-[30px] bg-white border-t border-slate-200 fixed bottom-0 left-0 lg:left-[96px] right-0 z-40 flex items-center px-4 justify-between text-[13px] text-slate-500 shadow-sm">
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-4" data-tour="help-bar">
             <button
               onClick={() => navigate('/help')}
               className="flex items-center gap-1.5 hover:text-slate-800 transition-colors font-medium"
@@ -90,6 +97,12 @@ export default function Layout() {
               className="flex items-center gap-1.5 hover:text-slate-800 transition-colors font-medium"
             >
               <MapPin size={13} /> Take a Tour
+            </button>
+            <button
+              onClick={() => window.dispatchEvent(new Event('nx-feedback'))}
+              className="flex items-center gap-1.5 font-semibold text-[#2a2260] hover:text-[#17113d] transition-colors"
+            >
+              <MessageSquare size={13} /> Give feedback
             </button>
           </div>
           <div className="flex items-center gap-2">

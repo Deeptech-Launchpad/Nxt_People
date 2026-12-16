@@ -40,6 +40,20 @@ export function Panel({ title, subtitle, right, children, className = '', bodyCl
   );
 }
 
+/** Placeholder while a page loads — shapes, not a spinner, so the page does not jump when data arrives. */
+export function Loading({ cards = 0, rows = 5 }) {
+  const bar = 'rounded-lg bg-[#ecebf3] animate-pulse';
+  return (
+    <div className="space-y-4" aria-busy="true" aria-label="Loading">
+      {cards > 0 && <div className={`grid grid-cols-2 ${({ 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-4', 5: 'lg:grid-cols-5', 6: 'lg:grid-cols-6' })[Math.min(Math.max(cards, 3), 6)]} gap-3`}>{Array.from({ length: cards }).map((_, i) => <div key={i} className="rounded-2xl border border-[#ececf3] bg-white p-4"><div className={`${bar} h-3 w-16`} /><div className={`${bar} h-7 w-14 mt-3`} /></div>)}</div>}
+      <div className="rounded-2xl border border-[#ececf3] bg-white p-5 space-y-3">
+        <div className={`${bar} h-4 w-40`} />
+        {Array.from({ length: rows }).map((_, i) => <div key={i} className="flex items-center gap-3"><div className={`${bar} h-8 w-8 rounded-full`} /><div className={`${bar} h-3 flex-1`} style={{ maxWidth: `${85 - (i % 3) * 18}%` }} /></div>)}
+      </div>
+    </div>
+  );
+}
+
 export function Empty({ icon: Icon, title, text, action, tone = 'navy' }) {
   const t = tone === 'green' ? 'bg-[#e8f5ec] text-[#2f8f4e]' : tone === 'amber' ? 'bg-[#fdf4e3] text-[#a06a0a]' : 'bg-[#ecebf3] text-[#2a2260]';
   return (

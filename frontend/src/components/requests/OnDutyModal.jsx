@@ -4,6 +4,7 @@ import api from '../../utils/api';
 import { DateField, useFormat } from '../../utils/datetime';
 import TimeInput from '../TimeInput';
 import RequestShell, { Field, AttachmentField, inputClass } from './RequestShell';
+import { undoToast } from '../UndoToast';
 import EmployeePicker from '../../pages/moreservices/leavetracker/EmployeePicker';
 
 /* Request On Duty, over the day you pressed.
@@ -24,7 +25,7 @@ const DURATIONS = ['Full Day', 'Half Day', 'Quarter Day'];
 
 /* employeeId raises the request FOR somebody else, and `people` picks who —
  * see RegularizeModal. */
-export default function OnDutyModal({ date, employeeId, people = null, peopleLoading = false, onClose, onDone }) {
+export default function OnDutyModal({ date, employeeId, people = null, peopleLoading = false, initialType = null, onClose, onDone }) {
   const fmt = useFormat();
   const [pickedId, setPickedId] = useState('');
   const picking = !employeeId && Array.isArray(people);
@@ -33,7 +34,8 @@ export default function OnDutyModal({ date, employeeId, people = null, peopleLoa
   const [from, setFrom] = useState(date || iso(new Date()));
   const [to, setTo] = useState(date || iso(new Date()));
   const [unit, setUnit] = useState('days');
-  const [type, setType] = useState(TYPES[0]);
+  // initialType lets a caller start the form on the type that was picked.
+  const [type, setType] = useState(TYPES.includes(initialType) ? initialType : TYPES[0]);
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime] = useState('');
   const [file, setFile] = useState(null);
@@ -71,6 +73,7 @@ export default function OnDutyModal({ date, employeeId, people = null, peopleLoa
     }
     setSaving(true);
     try {
+      let r = null;
       const payload = {
         startDate: from, endDate: to, unit,
         requestType: type,
@@ -82,11 +85,22 @@ export default function OnDutyModal({ date, employeeId, people = null, peopleLoa
         const fd = new FormData();
         Object.entries(payload).forEach(([k, v]) => fd.append(k, v));
         fd.append('attachment', file);
-        await api.post('/on-duty', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+        r = await api.post('/on-duty', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       } else {
-        await api.post('/on-duty', payload);
+        r = await api.post('/on-duty', payload);
       }
-      toast.success('On Duty request submitted');
+      /* Undo for 10 seconds — only for your own request: the withdraw
+         endpoint only deletes the caller's own pending on-duty. */
+      const createdId = r?.data?.data?._id;
+      if (createdId && !subject) {
+        undoToast('On-duty request sent', async () => {
+          await api.delete(`/on-duty/${createdId}`);
+          toast.success('Request withdrawn');
+          onDone();
+        }, { sub: 'Sent to your manager' });
+      } else {
+        toast.success('On Duty request submitted');
+      }
       onDone();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not submit that request');

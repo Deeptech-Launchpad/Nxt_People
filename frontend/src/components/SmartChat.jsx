@@ -218,7 +218,7 @@ export default function SmartChat({ open, onClose }) {
                     onClick={() => choose(item)}
                     onMouseEnter={() => setActiveIdx(idx)}
                     className={`w-full text-left flex items-center gap-3 px-4 py-2 transition-colors ${
-                      isActive ? 'bg-blue-50 text-[#1a73e8]' : 'text-slate-700 hover:bg-slate-50'
+                      isActive ? 'bg-blue-50 text-[#2a2260]' : 'text-slate-700 hover:bg-slate-50'
                     }`}
                   >
                     {item.type === 'team_member' ? (
@@ -226,7 +226,7 @@ export default function SmartChat({ open, onClose }) {
                                    className="w-7 h-7" textClassName="text-[10px]" />
                     ) : (
                       <div className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
-                        isActive ? 'bg-[#1a73e8] text-white' : 'bg-slate-100 text-slate-500'
+                        isActive ? 'bg-[#2a2260] text-white' : 'bg-slate-100 text-slate-500'
                       }`}>
                         <Icon size={14} />
                       </div>

@@ -6,6 +6,7 @@ import useSortable from '../../../components/table/useSortable';
 import SortableTh from '../../../components/table/SortableTh';
 import { Spinner } from '../configKit';
 import { useCatalog, Field, MergeFields, input, select } from './kit';
+import { askConfirm } from '../../../utils/confirm';
 
 // Email Templates — the same table the Attendance screen writes to.
 //
@@ -41,8 +42,8 @@ export default function EmailTemplates() {
     catalog.recordTypes.find(x => x.key === t.recordType)?.label
     || (t.service ? t.service.charAt(0).toUpperCase() + t.service.slice(1) : null);
 
-  const remove = t => {
-    if (!window.confirm(`Delete ${t.name}?`)) return;
+  const remove = async t => {
+    if (!await askConfirm(`Delete ${t.name}?`)) return;
     api.delete(`/workflows/templates/${t.id}`)
       .then(() => { toast.success('Template deleted'); load(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not delete'));

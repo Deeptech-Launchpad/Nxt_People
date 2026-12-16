@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { isFullAccess } from '../utils/roles';
+import { isFullAccess, isApprover } from '../utils/roles';
 import { useAttendance } from '../context/AttendanceContext';
 import { useWeekendRules } from '../context/WeekendRulesContext';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -8,15 +8,16 @@ import usePolling from '../hooks/usePolling';
 import { useFunctionAccess } from '../context/FunctionAccessContext';
 import { leaveChipText } from './moreservices/shift/shiftGrid';
 import ManualAttendance from './moreservices/ManualAttendance';
+import HomeOverview from './home/HomeOverview';
 
 import {
   Megaphone, Clock, ExternalLink, User as UserIcon, Image as ImageIcon,
   MoreHorizontal, LogIn, LogOut,
   Calendar, Star, CheckCircle,
   MessageSquare, Briefcase, Filter, X, Activity, Settings, User, Search,
-  ChevronLeft, ChevronRight
+  ChevronLeft, ChevronRight, Newspaper, UserCheck, Timer, Wallet
 } from 'lucide-react';
-import CoverImageDialog, { coverStyle, useCanChangeCover, loadCovers } from '../components/CoverImagePicker';
+import CoverImageDialog, { coverStyle, coverUrl, coverBadge, useCanChangeCover, loadCovers } from '../components/CoverImagePicker';
 
 import api from '../utils/api';
 import useSortable from '../components/table/useSortable';
@@ -31,8 +32,10 @@ import AnnouncementDetailModal from '../components/AnnouncementDetailModal';
 import toast from 'react-hot-toast';
 import PhotoCropperModal from '../components/PhotoCropperModal';
 import { ImgWithFallback } from '../components/ui';
+import ProfilePhotoDialog from '../components/ProfilePhotoDialog';
 import { PAYROLL_ENABLED, TIME_TRACKER_ENABLED } from '../config/features';
 import ExitInterviewModal from './moreservices/employeeinfo/ExitInterviewModal';
+import { askConfirm } from '../utils/confirm';
 
 /* Same wording LeaveCalendar.jsx and Leave.jsx already use for a leave
  * type's name. Permission is deliberately absent — it is hours within a
@@ -325,18 +328,52 @@ const PresenceLabel = ({ person }) => {
 };
 
 /* ─ Tab button ─ */
-const Tab = ({ active, onClick, children }) => (
-  <button
-    onClick={onClick}
-    className={`py-3.5 px-1 text-[15px] font-medium border-b-[2.5px] transition-all whitespace-nowrap mt-[2px] cursor-pointer
-      ${active
-        ? 'border-[#3b82f6] text-[#1a1d35] font-semibold'
-        : 'border-transparent text-[#777] hover:text-[#333]'
-      }`}
-  >
-    {children}
-  </button>
-);
+/* ─ Section icon + tint for each Home section header ─ */
+const TAB_META = {
+  'Activities':             { icon: Activity,    tint: 'bg-emerald-50 text-emerald-600' },
+  'Feeds':                  { icon: Newspaper,   tint: 'bg-sky-50 text-sky-600' },
+  'Profile':                { icon: UserIcon,    tint: 'bg-violet-50 text-violet-600' },
+  'Approvals':              { icon: CheckCircle, tint: 'bg-amber-50 text-amber-600' },
+  'Leave':                  { icon: Calendar,    tint: 'bg-rose-50 text-rose-600' },
+  'Attendance':             { icon: Clock,       tint: 'bg-teal-50 text-teal-600' },
+  'Marking Present/Absent': { icon: UserCheck,   tint: 'bg-indigo-50 text-indigo-600' },
+  'Time Logs':              { icon: Timer,       tint: 'bg-cyan-50 text-cyan-600' },
+  'Payslips':               { icon: Wallet,      tint: 'bg-lime-50 text-lime-700' },
+};
+/* ─ Initials avatar — a coloured monogram instead of a grey silhouette ─ */
+const AVATAR_GRADS = [
+  'from-emerald-400 to-green-700', 'from-sky-400 to-indigo-600', 'from-amber-400 to-orange-600',
+  'from-fuchsia-400 to-purple-700', 'from-teal-400 to-cyan-700', 'from-rose-400 to-pink-700',
+];
+const Initials = ({ first = '', last = '', className = '' }) => {
+  const text = `${(first || '')[0] || ''}${(last || '')[0] || ''}`.toUpperCase() || '?';
+  const g = AVATAR_GRADS[[...`${first || ''}${last || ''}`].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_GRADS.length];
+  return <div className={`w-full h-full flex items-center justify-center bg-gradient-to-br ${g} text-white font-bold ${className}`}>{text}</div>;
+};
+
+/* ─ Live date + clock shown on the hero banner. Ticks on its own so the
+ *   rest of the dashboard doesn't re-render every second. ─ */
+function HeroClock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const t = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(t); }, []);
+  const h24 = now.getHours();
+  const hh = String(h24 % 12 || 12).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const ss = String(now.getSeconds()).padStart(2, '0');
+  const date = now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  return (
+    <div className="nx-in text-white select-none">
+      <p className="text-[12px] uppercase tracking-[0.22em] text-white/75 font-semibold">{date}</p>
+      <p className="mt-1.5 flex items-baseline gap-2 drop-shadow-[0_2px_10px_rgba(0,0,0,0.35)]">
+        <span className="text-[44px] font-bold leading-none tabular-nums tracking-tight">
+          {hh}<span className="nx-blink">:</span>{mm}
+        </span>
+        <span key={ss} className="nx-tick text-[18px] font-semibold text-white/60 tabular-nums">{ss}</span>
+        <span className="text-[15px] font-bold text-white/85 ml-0.5">{h24 < 12 ? 'AM' : 'PM'}</span>
+      </p>
+    </div>
+  );
+}
 
 /* ─ Feed card ─ */
 const FeedCard = ({ icon, children }) => (
@@ -460,6 +497,8 @@ export default function Dashboard() {
   const [orgLogo, setOrgLogo] = useState(null);
   const [showCover, setShowCover] = useState(false);
   const canChangeCover = useCanChangeCover();
+  // undefined = no preview; null = animated default; string = image url
+  const [coverPreview, setCoverPreview] = useState(undefined);
   const loadCover = React.useCallback(() => {
     api.get('/cover-image').then(r => setCover(r.data.data)).catch(() => {});
   }, []);
@@ -471,7 +510,6 @@ export default function Dashboard() {
     api.get('/org-details/details').then(r => setOrgLogo(r.data.data?.logoUrl || null)).catch(() => {});
   }, []);
 
-  const [activeTab, setActiveTab] = useState('activities');
   const [feedTab, setFeedTab] = useState('all');
 
   /* can() answers true while permissions load, which would flash Marking to
@@ -485,10 +523,11 @@ export default function Dashboard() {
    * link opened before permissions load still lands on the tab. */
   const [searchParams] = useSearchParams();
   useEffect(() => {
-    if (searchParams.get('section') === 'marking' && canMark) setActiveTab('marking');
-    // Exit Interview notifications link here with `/?section=exit` — the
-    // cards below render on the Activities tab, so land there too.
-    if (searchParams.get('section') === 'exit') setActiveTab('activities');
+    // Every section is on the page now, so a ?section= link scrolls to it.
+    const sec = searchParams.get('section');
+    if (!sec || (sec === 'marking' && !canMark)) return;
+    const t = setTimeout(() => document.getElementById(`home-section-${sec}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 400);
+    return () => clearTimeout(t);
   }, [searchParams, canMark]);
 
   /* ─ Pending Exit Interview task — surfaces whenever HR has started the
@@ -691,6 +730,7 @@ export default function Dashboard() {
     const [avatarOpen, setAvatarOpen] = useState(false);
     const [photoUploading, setPhotoUploading] = useState(false);
     const photoFileRef = useRef(null);
+    const homePhotoRef = useRef(null);   // the Home banner's "Change photo"
     useEffect(() => {
       if (!avatarOpen) return;
       const close = (e) => { if (e.key === 'Escape') setAvatarOpen(false); };
@@ -706,23 +746,24 @@ export default function Dashboard() {
     // Step 1 — user picked a file. Validate size/type, read as data URL,
     // hand off to the cropper. The upload itself waits until they confirm
     // the crop region, matching the Profile page's flow exactly.
-    const handleDashPhotoPicked = (e) => {
-      const file = e.target.files?.[0];
+    const handlePhotoFile = React.useCallback((file) => {
       if (!file) return;
-      if (file.size > 10 * 1024 * 1024) {
-        toast.error('Image must be 10 MB or smaller');
-        e.target.value = '';
-        return;
-      }
-      if (!/^image\//i.test(file.type)) {
-        toast.error('Only image files are allowed');
-        e.target.value = '';
-        return;
-      }
+      if (file.size > 10 * 1024 * 1024) { toast.error('Image must be 10 MB or smaller'); return; }
+      if (!/^image\//i.test(file.type)) { toast.error('Only image files are allowed'); return; }
       const reader = new FileReader();
       reader.onload = () => setCropSrc(reader.result);
       reader.readAsDataURL(file);
+    }, []);
+    const handleDashPhotoPicked = (e) => {
+      handlePhotoFile(e.target.files?.[0]);
       e.target.value = '';
+    };
+    const handleDashPhotoRemove = async () => {
+      try {
+        await api.delete('/profile/photo');
+        setUser(prev => prev ? { ...prev, photoUrl: null } : prev);
+        toast.success('Profile photo removed');
+      } catch (err) { toast.error(err.response?.data?.message || 'Could not remove the photo'); }
     };
 
     // Step 2 — cropper produced a cropped JPEG blob. Upload, patch the
@@ -879,7 +920,7 @@ export default function Dashboard() {
 
    /* ─ load payslips when tab is active or FY changes */
   useEffect(() => {
-    if (activeTab !== 'payslips') return;
+    if (!PAYROLL_ENABLED) return;
     setPayslipsLoading(true);
     // /payslips was removed with the legacy payslip archive when the payroll
     // module was rebuilt; this tab kept calling it and 404'd on every load.
@@ -909,11 +950,10 @@ export default function Dashboard() {
       })
       .catch(() => toast.error('Failed to load payslips'))
       .finally(() => setPayslipsLoading(false));
-   }, [activeTab, payslipFY]);
+   }, [payslipFY]);
 
    /* ─ load pending approvals when tab is active */
    useEffect(() => {
-     if (activeTab !== 'approvals') return;
      setLoadingApprovals(true);
      api.get('/approvals/pending')
        .then(r => {
@@ -941,7 +981,7 @@ export default function Dashboard() {
          else toast.error('Failed to load pending approvals');
        })
        .finally(() => setLoadingApprovals(false));
-   }, [activeTab]);
+   }, []);
 
    /* ─ load all leave-type balances for the Leave tab (same source as
         Leave Tracker → Leave Summary, so every configured type shows). */
@@ -1108,6 +1148,8 @@ export default function Dashboard() {
   weekEnd.setDate(weekStart.getDate() + 6);
   const weekRange = `${weekStart.toLocaleDateString('en-IN', { day:'2-digit', month:'2-digit', year:'numeric' })} - ${weekEnd.toLocaleDateString('en-IN', { day:'2-digit', month:'2-digit', year:'numeric' })}`;
   // The 7-day rows shown in the Attendance tab for the navigated week.
+  // What a smart:* banner needs to pick its art — the clock, festivals, team, personal days.
+  const smartCtx = { holidays, department: profileData?.department || user?.department, designation: profileData?.designation || user?.designation, dateOfBirth: profileData?.dateOfBirth, joiningDate: profileData?.joiningDate };
   const attWeek = getCurrentWeek(user?.shift?.workingDays, holidays, isWeekendByRule, attWeekOffset);
 
   /* ─ tabs ─ */
@@ -1116,313 +1158,11 @@ export default function Dashboard() {
     ...(canMark ? ['Marking Present/Absent'] : []),
     ...(TIME_TRACKER_ENABLED ? ['Time Logs'] : []),
     ...(PAYROLL_ENABLED ? ['Payslips'] : [])];
-  const tabKey = (tab) => (tab === 'Marking Present/Absent' ? 'marking' : tab.toLowerCase().replace(' ', ''));
-
-  return (
-    <div className="flex flex-col relative w-full min-h-full font-sans bg-[#f2f3f7]">
-
-      {/* ─ Hero Banner ─ */}
-      {/* The banner used to be a hardcoded Unsplash URL, so every dashboard
-          load fetched an image from a third party and the two cover-image
-          settings on Organization Policy governed nothing. It now comes from
-          whatever this person, or the organization, chose. */}
-      <div
-        className="w-full h-[200px] relative flex-shrink-0 bg-slate-700"
-        style={coverStyle(cover?.cover, covers)}
-      >
-        <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/10" />
-        <div className="absolute top-4 right-6 flex items-center gap-2">
-          {/* Access My Payroll — only while payroll is live. */}
-          {PAYROLL_ENABLED && (
-            <button
-              onClick={() => navigate('/payroll/my')}
-              className="bg-white/90 backdrop-blur-sm hover:bg-white text-slate-700 text-[14px] font-semibold px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-all shadow-sm border border-white/80"
-            >
-              <ExternalLink size={12} /> Access my payroll
-            </button>
-          )}
-
-          {/* ─ Payroll more menu */}
-          <div className="relative" ref={payrollMoreRef}>
-            <button
-              onClick={() => setShowPayrollMore(v => !v)}
-              className="bg-white/20 backdrop-blur-sm hover:bg-white/30 text-white w-7 h-7 rounded-md flex items-center justify-center transition-all"
-            >
-              <MoreHorizontal size={15} />
-            </button>
-            {showPayrollMore && (
-              <div className="absolute right-0 top-9 w-52 bg-white rounded-xl shadow-2xl z-50 border border-slate-100 overflow-hidden py-1">
-                <button
-                  onClick={() => { navigate('/profile'); setShowPayrollMore(false); }}
-                  className="w-full text-left px-4 py-2.5 text-[15px] text-slate-700 hover:bg-slate-50 flex items-center gap-2"
-                >
-                  <UserIcon size={14} className="text-slate-400" /> View Profile
-                </button>
-                {/* Alongside Profile and Settings rather than as a button on the
-                    banner: it is changed once and then never again, which is a
-                    menu item, not a permanent control over the page. Hidden
-                    entirely for anybody who is not allowed to change it. */}
-                {canChangeCover && (
-                  <button
-                    onClick={() => { setShowCover(true); setShowPayrollMore(false); }}
-                    className="w-full text-left px-4 py-2.5 text-[15px] text-slate-700 hover:bg-slate-50 flex items-center gap-2"
-                  >
-                    <ImageIcon size={14} className="text-slate-400" /> Cover image
-                  </button>
-                )}
-                {isFullAccess(user) && (
-                  <button
-                    onClick={() => { navigate('/settings'); setShowPayrollMore(false); }}
-                    className="w-full text-left px-4 py-2.5 text-[15px] text-slate-700 hover:bg-slate-50 flex items-center gap-2"
-                  >
-                    <Settings size={14} className="text-slate-400" /> Settings
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <CoverImageDialog open={showCover} onClose={() => setShowCover(false)} onChanged={loadCover} />
-
-      {/* ─ Main content (overlaps banner by ~80px) ─ */}
-      <div className="relative z-10 w-full px-6 -mt-[80px] pb-12">
-        {/* Removed the 1200px cap — on wide monitors the right side was
-            sitting empty. Let the row stretch with the parent so the
-            activity panel fills available width. */}
-        <div className="flex items-start gap-5 w-full">
-
-          {/* ══ LEFT COLUMN ═══════════════════════════════════════════ */}
-          <div className="w-[280px] flex-shrink-0 space-y-4">
-
-            {/* Profile card */}
-            <div className="bg-white rounded-xl shadow-[0_4px_20px_rgba(0,0,0,0.08)] border border-slate-200 overflow-visible text-center pb-5">
-              {/* Avatar — larger, passport style. Clickable: opens a Zoho-
-                  style modal showing the full photo plus a "Change Image"
-                  button that navigates to the Profile page. */}
-              <div className="flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => setAvatarOpen(true)}
-                  title="View profile photo"
-                  className="w-[110px] h-[110px] rounded-xl bg-slate-50 border-4 border-white flex items-center justify-center text-slate-300 -mt-[55px] shadow-xl relative z-10 overflow-hidden hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-300 cursor-pointer transition-colors"
-                >
-                  <ImgWithFallback src={user?.photoUrl} alt="avatar" className="w-full h-full object-cover"
-                    fallback={<UserIcon size={60} strokeWidth={1} className="opacity-30" />} />
-                </button>
-              </div>
-
-              <div className="mt-2 px-4">
-                {/* Employee ID on top */}
-                <p className="text-[13px] font-semibold text-slate-500 tracking-wider">
-                  {user?.employeeId || '—'}
-                </p>
-                {/* Full name */}
-                <h2 className="text-[17px] font-bold text-slate-800 tracking-tight mt-0.5">
-                  {user?.firstName} {user?.lastName}
-                </h2>
-                {/* Designation */}
-                <p className="text-[14px] text-slate-500 mt-0.5">
-                  {user?.designation || 'Employee'}
-                </p>
-              </div>
-
-              {/* Status + timer – Zoho clean style */}
-              <div className="mt-4 flex flex-col items-center gap-2">
-                {/* Status badge */}
-                <span className={`text-[14px] font-bold px-3 py-0.5 rounded ${
-                  isCheckedOut
-                    ? 'text-rose-600'
-                    : isCheckedIn
-                      ? 'text-emerald-600'
-                      : 'text-slate-500'
-                }`}>
-                  {isCheckedOut ? 'Out' : isCheckedIn ? 'In' : 'Not Checked In'}
-                </span>
-
-                {/* Zoho-style timer: each two-digit segment in its own
-                    rounded gray pill, separated by colons.
-                    HH : MM : SS */}
-                <div className="flex items-center gap-2 font-mono">
-                  <span className="text-[20px] font-bold text-slate-800 tracking-tighter bg-slate-100 rounded-md px-2.5 py-1 min-w-[44px] text-center leading-none">{hrs}</span>
-                  <span className="text-[18px] font-bold text-slate-400">:</span>
-                  <span className="text-[20px] font-bold text-slate-800 tracking-tighter bg-slate-100 rounded-md px-2.5 py-1 min-w-[44px] text-center leading-none">{mins}</span>
-                  <span className="text-[18px] font-bold text-slate-400">:</span>
-                  <span className="text-[20px] font-bold text-slate-800 tracking-tighter bg-slate-100 rounded-md px-2.5 py-1 min-w-[44px] text-center leading-none">{secs}</span>
-                </div>
-              </div>
-
-              {/* Check-in / out button */}
-              <div className="mt-4 px-6" data-tour="checkin-btn">
-                {!isCheckedIn && !isCheckedOut && (
-                  <button
-                    onClick={handleCheckIn}
-                    disabled={attActionLoading}
-                    className="w-full bg-slate-700 hover:bg-slate-800 text-white text-[15px] font-bold py-2.5 rounded-lg transition-all flex items-center justify-center gap-2 shadow-sm disabled:opacity-60"
-                  >
-                    <LogIn size={15} /> Check-in
-                  </button>
-                )}
-                {isCheckedIn && (
-                  <button
-                    onClick={handleCheckOut}
-                    disabled={attActionLoading}
-                    className="w-full border-2 border-rose-500 text-rose-500 hover:bg-rose-50 text-[15px] font-bold py-2.5 rounded-lg transition-all flex items-center justify-center gap-2 disabled:opacity-60"
-                  >
-                    <LogOut size={15} /> Check-out
-                  </button>
-                )}
-                {isCheckedOut && record?.checkOut && (
-                  <div className="space-y-2">
-                    <p className="text-[13px] text-slate-400 font-medium">
-                      Checked out at <span className="text-slate-600 font-bold">{fmt.instant(record.checkOut)}</span>
-                    </p>
-                    <button
-                      onClick={handleCheckIn}
-                      disabled={attActionLoading}
-                      className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-[15px] font-bold py-2.5 rounded-lg transition-all flex items-center justify-center gap-2"
-                    >
-                      <LogIn size={15} /> Re-check-in
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Reporting Manager Card */}
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm hover:shadow-md transition-shadow">
-              <h3 className="text-[13px] font-bold text-slate-500 uppercase tracking-wider mb-3">Reporting Person</h3>
-              {(manager || profileData?.manager) ? (
-                <div
-                  className="flex items-center gap-3 -m-1 p-1 rounded-lg cursor-pointer hover:bg-slate-50 transition-colors"
-                  onClick={() => navigate(`/employees/${(manager || profileData?.manager).id || (manager || profileData?.manager)._id}`)}
-                >
-                  <div className="relative flex-shrink-0">
-                    <div className="w-12 h-12 bg-slate-100 rounded-lg border border-slate-100 flex items-center justify-center text-slate-300 overflow-hidden">
-                      <ImgWithFallback src={(manager || profileData?.manager).photoUrl} alt="manager" className="w-full h-full object-cover"
-                        fallback={<User size={24} />} />
-                    </div>
-                    <div className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 border-2 border-white rounded-full ${PRESENCE_DOT[presenceOf(manager || profileData?.manager)] || 'bg-slate-300'}`} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[14px] font-bold text-slate-700">Reporting Person</p>
-                    <p className="text-[15px] font-bold text-slate-700 truncate">
-                      {(manager || profileData?.manager).employeeId} - {(manager || profileData?.manager).firstName}
-                    </p>
-                    <PresenceLabel person={manager || profileData?.manager} />
-                  </div>
-                </div>
-              ) : (
-                <p className="text-[14px] text-slate-400 italic">No manager assigned</p>
-              )}
-            </div>
-
-             {/* Department Members */}
-             <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm hover:shadow-md transition-shadow">
-               <h3 className="text-[14px] font-bold text-slate-800 mb-4">Department Members</h3>
-               <div className="flex flex-col overflow-hidden">
-                 {loadingDeptMembers ? (
-                   <div className="flex items-center gap-2">
-                     <div className="w-6 h-6 border-[3px] border-blue-500 border-t-transparent rounded-full animate-spin" />
-                     <span className="text-[12px] text-slate-500">Loading...</span>
-                   </div>
-                 ) : deptMembers.length === 0 ? (
-                   <span className="text-[12px] text-slate-500 italic">No team members found</span>
-                 ) : (
-                   <>
-                     {deptMembers.slice(0, 3).map((member, idx) => (
-                       <div key={member._id} onClick={() => navigate(`/employees/${member._id}`)}
-                         className="flex items-start gap-3 py-2.5 border-b border-slate-100 last:border-0 cursor-pointer hover:bg-slate-50 -mx-1 px-1 rounded transition-colors">
-                         <div className="relative flex-shrink-0">
-                           <div className="w-10 h-10 bg-slate-100 rounded-lg flex items-center justify-center text-slate-300 overflow-hidden">
-                             <ImgWithFallback src={member.photoUrl} alt="avatar" className="w-full h-full object-cover"
-                               fallback={<User size={24} />} />
-                           </div>
-                         </div>
-                         <div className="min-w-0 flex-1 pt-0.5">
-                           <p className="text-[14px] font-bold text-slate-700 truncate">{member.employeeId} - {member.firstName}</p>
-                           <PresenceLabel person={member} />
-                         </div>
-                       </div>
-                     ))}
-                     {deptMembers.length > 3 && (
-                       <button
-                         onClick={() => setMembersModalOpen(true)}
-                         className="text-[14px] font-bold text-blue-600 hover:text-blue-700 mt-2 text-left transition-colors"
-                       >
-                         +{deptMembers.length - 3} More
-                       </button>
-                     )}
-                   </>
-                 )}
-               </div>
-             </div>
-          </div>
-
-          {/* ══ RIGHT COLUMN ══════════════════════════════════════════ */}
-          <div className="flex-1 min-w-0 bg-white rounded-xl shadow-[0_4px_25px_rgba(0,0,0,0.05)] border border-slate-200 flex flex-col overflow-hidden min-h-[600px]">
-
-            {/* Tabs row */}
-            <div className="flex items-center border-b border-slate-100 bg-white sticky top-0 z-20">
-              <div className="flex items-center gap-6 px-6 overflow-x-auto scrollbar-none flex-1">
-                {TABS.map(tab => (
-                  <Tab
-                    key={tab}
-                    active={activeTab === tabKey(tab)}
-                    onClick={() => setActiveTab(tabKey(tab))}
-                  >
-                    {tab}
-                  </Tab>
-                ))}
-              </div>
-            </div>
-
-            {/* Tab body */}
-            <div className="flex-1 bg-[#f8f9fc] overflow-y-auto p-6 space-y-4">
-
-              {/* ─ Activities tab ─ */}
-              {/* ─ Activities tab ─ */}
-              {activeTab === 'activities' && (
-                <div className="flex flex-col gap-4">
-                  {/* Good Morning Banner */}
-                  {/* Card itself is the sky — gradient changes through the day
-                      (dawn / morning / afternoon / dusk / night). The sun
-                      stays fixed in the right slot, only its tint + dots
-                      adapt. Card stays light enough to keep dark text legible
-                      around the clock. */}
-                  <div className={`greeting-banner bg-gradient-to-r ${getTimeOfDaySky()} rounded-xl border border-slate-200 p-5 flex items-center gap-5 shadow-sm transition-colors duration-500`}>
-                    {/* The organization's own logo, set under Organization
-                        Details. This was a hardcoded AltiusNxt file, so every
-                        company using this saw somebody else's brand on their
-                        home page. With none set the block is dropped entirely
-                        rather than leaving a gap and a divider around nothing. */}
-                    {orgLogo && (
-                      <>
-                        <div className="flex items-center">
-                          <img src={orgLogo} alt="" className="h-10 w-auto object-contain" />
-                        </div>
-                        <div className="h-10 w-[1px] bg-slate-200"></div>
-                      </>
-                    )}
-                    <div className="flex-1">
-                      {/* Heading scaled up + heavier weight to match Zoho's
-                          prominence — was 15px font-bold slate-800, now
-                          18px extrabold slate-900 so it carries the same
-                          visual weight as the AltiusNxt logo beside it. */}
-                      <h4 className="text-[18px] font-extrabold text-slate-900 tracking-tight">
-                        {getGreeting()} {user?.firstName || 'User'}
-                      </h4>
-                      <p className="text-[13.5px] text-slate-500 mt-1">Have a productive day!</p>
-                    </div>
-                    {/* Animated time-of-day icon — rotating rays + pulsing
-                        core + soft glow, swapped for a moon overnight. */}
-                    <AnimatedTimeOfDayIcon size={96} />
-                  </div>
-
-                  {/* Pending Exit Interview task card — rendered here, as a
-                      sibling of the greeting banner, so it always shows on
-                      the Activities tab. */}
+  /* Exit Interview cards — the employee's own pending task, tasks waiting on
+   * them as an approver, and the HR progress tracker. HomeOverview shows them
+   * at the top of the page; `/?section=exit` scrolls here. */
+  const exitNode = (myExitTask || approverExitTasks.length > 0 || activeExitSummary.length > 0) ? (
+    <div className="flex flex-col gap-3">
                   {myExitTask && (() => {
                     const empStageKey = myExitTask.workflowVersion === 2 ? 'employee_exit_interview_v2' : 'employee_interview';
                     const stage = myExitTask.stages?.find(s => s.stageKey === empStageKey);
@@ -1518,10 +1258,61 @@ export default function Dashboard() {
                       </div>
                     </div>
                   )}
+    </div>
+  ) : null;
+  const tabKey = (tab) => (tab === 'Marking Present/Absent' ? 'marking' : tab.toLowerCase().replace(' ', ''));
+
+  return (
+    <div className="flex flex-col relative w-full min-h-full font-sans">
+
+      {(() => {
+              /* Every section is rendered at once. Each block below still reads
+                 `activeTab`, which here is just the section being drawn. */
+              const renderSection = (activeTab) => (
+                <>
+
+              {/* ─ Activities tab ─ */}
+              {/* ─ Activities tab ─ */}
+              {activeTab === 'activities' && (
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                  {/* Good Morning Banner */}
+                  {/* Card itself is the sky — gradient changes through the day
+                      (dawn / morning / afternoon / dusk / night). The sun
+                      stays fixed in the right slot, only its tint + dots
+                      adapt. Card stays light enough to keep dark text legible
+                      around the clock. */}
+                  <div className={`greeting-banner xl:col-span-2 nx-in nx-gradient bg-gradient-to-r ${getTimeOfDaySky()} rounded-2xl border border-slate-200 p-5 flex items-center gap-5 shadow-sm transition-colors duration-500`} style={{ '--d': '200ms' }}>
+                    {/* The organization's own logo, set under Organization
+                        Details. This was a hardcoded AltiusNxt file, so every
+                        company using this saw somebody else's brand on their
+                        home page. With none set the block is dropped entirely
+                        rather than leaving a gap and a divider around nothing. */}
+                    {orgLogo && (
+                      <>
+                        <div className="flex items-center">
+                          <img src={orgLogo} alt="" className="h-10 w-auto object-contain" />
+                        </div>
+                        <div className="h-10 w-[1px] bg-slate-200"></div>
+                      </>
+                    )}
+                    <div className="flex-1">
+                      {/* Heading scaled up + heavier weight to match Zoho's
+                          prominence — was 15px font-bold slate-800, now
+                          18px extrabold slate-900 so it carries the same
+                          visual weight as the AltiusNxt logo beside it. */}
+                      <h4 className="text-[18px] font-extrabold text-slate-900 tracking-tight">
+                        {getGreeting()}, {user?.firstName || 'User'} <span className="nx-wave">👋</span>
+                      </h4>
+                      <p className="text-[13.5px] text-slate-500 mt-1">Have a productive day!</p>
+                    </div>
+                    {/* Animated time-of-day icon — rotating rays + pulsing
+                        core + soft glow, swapped for a moon overnight. */}
+                    <AnimatedTimeOfDayIcon size={96} />
+                  </div>
 
                   {/* ─ Announcements card — surfaces unread + urgent + recent ─ */}
                   {announcements.length > 0 && (
-                    <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
+                    <div className="nx-in flex flex-col bg-white rounded-2xl border border-slate-200 p-6 shadow-sm" style={{ '--d': '280ms' }}>
                       <div className="flex items-center justify-between mb-5">
                         <div className="flex items-center gap-3">
                           <div className="w-8 h-8 rounded-full bg-amber-50 flex items-center justify-center text-amber-500">
@@ -1538,7 +1329,7 @@ export default function Dashboard() {
                         </div>
                         <button
                           onClick={() => navigate('/announcements')}
-                          className="text-[14px] font-bold text-[#1a73e8] hover:text-[#1557B0] transition-colors"
+                          className="text-[14px] font-bold text-[#2a2260] hover:text-[#1f184d] transition-colors"
                         >
                           View all
                         </button>
@@ -1579,7 +1370,7 @@ export default function Dashboard() {
                               }`}
                             >
                               <div className={`w-2 h-2 rounded-full mt-2 shrink-0 ${
-                                isUrgent ? 'bg-red-500' : a.isRead ? 'bg-slate-300' : 'bg-[#1a73e8]'
+                                isUrgent ? 'bg-red-500' : a.isRead ? 'bg-slate-300' : 'bg-[#2a2260]'
                               }`} />
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-2">
@@ -1590,7 +1381,7 @@ export default function Dashboard() {
                                     <span className="text-[12px] font-bold text-red-600 bg-red-50 px-1.5 py-0.5 rounded">URGENT</span>
                                   )}
                                   {!a.isRead && !isUrgent && (
-                                    <span className="text-[12px] font-bold text-[#1a73e8] bg-blue-100 px-1.5 py-0.5 rounded">NEW</span>
+                                    <span className="text-[12px] font-bold text-[#2a2260] bg-blue-100 px-1.5 py-0.5 rounded">NEW</span>
                                   )}
                                 </div>
                                 <p className="text-[14px] text-slate-500 mt-0.5 line-clamp-1">{richTextToPlain(a.body)}</p>
@@ -1606,9 +1397,9 @@ export default function Dashboard() {
                   )}
 
                    {/* Work Schedule 7-day widget */}
-                   <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
+                   <div className="nx-in xl:col-span-2 xl:order-last bg-white rounded-2xl border border-slate-200 p-6 shadow-sm" style={{ '--d': '360ms' }}>
                      <div className="flex items-center gap-3 mb-6">
-                       <div className="w-8 h-8 rounded-full bg-[#D6E8FF] flex items-center justify-center text-[#1a73e8]">
+                       <div className="w-8 h-8 rounded-full bg-[#e8e7f0] flex items-center justify-center text-[#2a2260]">
                          <Clock size={16} />
                        </div>
                         <div>
@@ -1624,9 +1415,9 @@ export default function Dashboard() {
                      
                      <div className="relative">
                        {/* Shift Bar */}
-                       <div className="h-14 bg-[#D6E8FF] border-l-[3px] border-[#1a73e8] flex flex-col justify-center px-4 rounded-r-md">
-                         <p className="text-[15px] font-bold text-[#1a73e8]">{shiftName}</p>
-                         <p className="text-[13px] font-semibold text-[#1a73e8]/80">{shiftTime}</p>
+                       <div className="h-14 bg-gradient-to-r from-[#e8e7f0] to-[#f4f4f8] border-l-[3px] border-[#2a2260] flex flex-col justify-center px-4 rounded-r-xl">
+                         <p className="text-[15px] font-bold text-[#2a2260]">{shiftName}</p>
+                         <p className="text-[13px] font-semibold text-[#2a2260]/80">{shiftTime}</p>
                        </div>
 
                         <div className="grid grid-cols-7 mt-8 relative">
@@ -1697,9 +1488,9 @@ export default function Dashboard() {
                                 key={i}
                                 className="flex flex-col items-center relative z-10"
                               >
-                                <div className={`w-[7px] h-[7px] rounded-full mb-3 ${isToday ? 'bg-[#1a73e8] ring-4 ring-[#D6E8FF]' : 'bg-slate-300'}`}></div>
+                                <div className={`w-[7px] h-[7px] rounded-full mb-3 ${isToday ? 'bg-[#2a2260] nx-pulse' : 'bg-slate-300'}`}></div>
                                 <p className="text-[14px] font-medium text-slate-500">
-                                  {day.day} <span className={`font-bold ml-0.5 ${isToday ? 'bg-[#1a73e8] text-white px-1.5 py-0.5 rounded' : 'text-slate-800'}`}>{day.dateNum}</span>
+                                  {day.day} <span className={`font-bold ml-0.5 ${isToday ? 'bg-[#2a2260] text-white px-1.5 py-0.5 rounded' : 'text-slate-800'}`}>{day.dateNum}</span>
                                 </p>
                                 {label && (
                                   <p className={`text-[13px] font-bold mt-1 ${labelColor}`}>{label}</p>
@@ -1726,8 +1517,8 @@ export default function Dashboard() {
                       </div>
                     </div>
 
-                  {/* Upcoming Holidays */}
-                  <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
+                  {/* Upcoming Holidays — beside Announcements, full width when there are none */}
+                  <div className={`nx-in nx-lift bg-white rounded-2xl border border-slate-200 p-6 shadow-sm ${announcements.length > 0 ? '' : 'xl:col-span-2'}`} style={{ '--d': '320ms' }}>
                     <div className="flex items-center gap-3 mb-5">
                       <div className="w-8 h-8 rounded-full bg-cyan-50 flex items-center justify-center text-cyan-500">
                         <Calendar size={16} />
@@ -1762,7 +1553,7 @@ export default function Dashboard() {
                                 </div>
                               );
                             })}
-                            <button onClick={() => navigate('/leave-tracker/holidays')} className="text-[14px] font-bold text-[#1a73e8] hover:text-[#1557B0] flex items-center px-2 shrink-0 transition-colors">
+                            <button onClick={() => navigate('/leave-tracker/holidays')} className="text-[14px] font-bold text-[#2a2260] hover:text-[#1f184d] flex items-center px-2 shrink-0 transition-colors">
                               View all
                             </button>
                           </>
@@ -1784,14 +1575,14 @@ export default function Dashboard() {
                       <div className="flex-1">
                         <textarea
                           placeholder="Share something with your colleagues..."
-                          className="w-full bg-slate-50 border-none rounded-xl p-3 text-[13.5px] text-slate-800 outline-none focus:ring-2 focus:ring-indigo-100 resize-none min-h-[80px] transition-all"
+                          className="w-full bg-slate-50 border-none rounded-xl p-3 text-[13.5px] text-slate-800 outline-none focus:ring-2 focus:ring-blue-100 resize-none min-h-[80px] transition-all"
                         />
                         <div className="flex justify-between items-center mt-3 pt-3 border-t border-slate-50">
                           <div className="flex items-center gap-3 text-slate-400">
-                            <button className="hover:text-indigo-600 transition-colors"><Star size={18}/></button>
-                            <button className="hover:text-indigo-600 transition-colors"><MessageSquare size={18}/></button>
+                            <button className="hover:text-blue-600 transition-colors"><Star size={18}/></button>
+                            <button className="hover:text-blue-600 transition-colors"><MessageSquare size={18}/></button>
                           </div>
-                          <button className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-1.5 rounded-lg text-[15px] font-bold shadow-lg shadow-indigo-900/10 transition-all">
+                          <button className="nx-press bg-blue-600 hover:bg-blue-700 text-white px-5 py-1.5 rounded-lg text-[15px] font-bold shadow-lg shadow-bluigo-900/10 transition-all">
                             Post
                           </button>
                         </div>
@@ -1806,7 +1597,7 @@ export default function Dashboard() {
                         key={key}
                         onClick={() => setFeedTab(key)}
                         className={`px-4 py-1.5 rounded-full text-[14px] font-bold whitespace-nowrap transition-all ${
-                          feedTab === key ? 'bg-indigo-600 text-white shadow-md' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'
+                          feedTab === key ? 'bg-blue-600 text-white shadow-md' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'
                         }`}
                       >
                         {label}
@@ -1864,12 +1655,12 @@ export default function Dashboard() {
                         <h3 className="text-[14px] font-bold text-slate-700 uppercase tracking-wider">Basic Information</h3>
                         <button className="text-[13px] text-blue-600 font-bold hover:underline" onClick={() => navigate('/profile')}>Edit Full Profile</button>
                       </div>
-                      <div className="grid grid-cols-2 divide-x divide-slate-50">
+                      <div className={`grid divide-x divide-slate-50 ${isApprover(user) ? 'grid-cols-2' : 'grid-cols-2 xl:grid-cols-3'}`}>
                         {[
                           { label: 'Employee ID',   val: profileData?.employeeId },
                           { label: 'Email',         val: profileData?.email },
                           { label: 'Phone',         val: profileData?.phone },
-                          { label: 'Date of Birth', val: profileData?.dateOfBirth ? new Date(profileData.dateOfBirth + 'T00:00:00').toLocaleDateString('en-IN', { day:'2-digit', month:'short', year:'numeric' }) : null },
+                          { label: 'Date of Birth', val: profileData?.dateOfBirth ? new Date(String(profileData.dateOfBirth).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-IN', { day:'2-digit', month:'short', year:'numeric' }) : null },
                           { label: 'Joining Date',  val: profileData?.joiningDate  ? new Date(profileData.joiningDate).toLocaleDateString('en-IN', { day:'2-digit', month:'short', year:'numeric' }) : null },
                           { label: 'Company',       val: profileData?.company },
                         ].map(({ label, val }) => (
@@ -1910,7 +1701,7 @@ export default function Dashboard() {
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 bg-slate-100 rounded-full flex items-center justify-center text-slate-400 overflow-hidden flex-shrink-0">
                             <ImgWithFallback src={approval.employee?.photoUrl} alt="avatar" className="w-full h-full object-cover"
-                              fallback={<User size={20} />} />
+                              fallback={<Initials first={approval.employee?.firstName} last={approval.employee?.lastName} className="text-[14px]" />} />
                           </div>
                           <div>
                             <p className="text-[15px] font-bold text-slate-800">
@@ -1956,7 +1747,7 @@ export default function Dashboard() {
                               {['admin', 'director', 'hr_admin', 'manager'].includes(user?.role)
                                 && ['leaves', 'comp-off', 'wfh'].includes(approval._endpoint) && (
                                 <button
-                                  onClick={() => { if (window.confirm('Approve all remaining levels for this request? This skips any other pending approvers.')) actOnApproval(approval, 'approved', true); }}
+                                  onClick={async () => { if (await askConfirm('Approve all remaining levels for this request? This skips any other pending approvers.')) actOnApproval(approval, 'approved', true); }}
                                   disabled={actingApproval === approval._id}
                                   className="text-[14px] font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 px-4 py-2 rounded-lg transition-colors whitespace-nowrap"
                                 >
@@ -2000,11 +1791,11 @@ export default function Dashboard() {
                 const L_ICON = { casual: '☀️', comp_off: '⭐', unpaid: '📋', permission: '🔑', sick: '🏥', earned: '💼' };
                 const L_BG   = { casual: 'bg-amber-50', comp_off: 'bg-green-50', unpaid: 'bg-gray-50', permission: 'bg-purple-50', sick: 'bg-red-50', earned: 'bg-blue-50' };
                 return (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
                     {leaveCards.length === 0 ? (
                       <p className="text-[15px] text-slate-400 italic col-span-full">No leave types configured.</p>
-                    ) : leaveCards.map(l => (
-                      <div key={l.code} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm hover:shadow-md transition-all group relative overflow-hidden">
+                    ) : leaveCards.filter(l => l.available !== null && l.available !== undefined).map(l => (
+                      <div key={l.code} className="nx-lift bg-white rounded-2xl border border-slate-200 p-5 shadow-sm group relative overflow-hidden">
                         <div className={`absolute top-0 right-0 w-16 h-16 ${L_BG[l.code] || 'bg-slate-50'} rounded-bl-full flex items-center justify-center pl-4 pb-4 opacity-50`}>
                           <span className="text-3xl">{L_ICON[l.code] || '📋'}</span>
                         </div>
@@ -2019,7 +1810,7 @@ export default function Dashboard() {
                             if (l.code === 'comp_off') { navigate('/leave-tracker/comp-off'); return; }
                             setApplyLeaveType(l.code);
                           }}
-                          className="mt-4 w-full bg-slate-50 hover:bg-slate-100 text-slate-600 text-[14px] font-bold py-1.5 rounded-lg border border-slate-200 transition-all"
+                          className="nx-press mt-4 w-full bg-slate-50 hover:bg-[#f4f4f8] text-slate-600 hover:text-[#1f184d] text-[14px] font-bold py-1.5 rounded-lg border border-slate-200 hover:border-[#cfcde0] transition-colors"
                         >
                           Apply
                         </button>
@@ -2044,13 +1835,13 @@ export default function Dashboard() {
                         className="w-7 h-7 flex items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700">
                         <ChevronLeft size={15} />
                       </button>
-                      <span className="text-[13px] font-bold text-[#1a73e8] bg-blue-50 px-3 py-1 rounded-full whitespace-nowrap">{weekRange}</span>
+                      <span className="text-[13px] font-bold text-[#2a2260] bg-blue-50 px-3 py-1 rounded-full whitespace-nowrap">{weekRange}</span>
                       <button onClick={() => setAttWeekOffset(o => Math.min(0, o + 1))} disabled={attWeekOffset >= 0} title="Next week"
                         className="w-7 h-7 flex items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed">
                         <ChevronRight size={15} />
                       </button>
                       {attWeekOffset !== 0 && (
-                        <button onClick={() => setAttWeekOffset(0)} className="text-[13px] text-[#1a73e8] hover:underline font-medium ml-0.5">Today</button>
+                        <button onClick={() => setAttWeekOffset(0)} className="text-[13px] text-[#2a2260] hover:underline font-medium ml-0.5">Today</button>
                       )}
                     </div>
                   </div>
@@ -2114,7 +1905,7 @@ export default function Dashboard() {
                       return (
                         <div
                           key={i}
-                          className={`group flex items-stretch gap-4 px-6 py-4 border-b border-slate-100 last:border-b-0 transition-colors ${
+                          className={`group flex items-stretch gap-4 px-6 py-2.5 border-b border-slate-100 last:border-b-0 transition-colors ${
                             isWeekend ? 'bg-amber-50/40' : isToday ? 'bg-blue-50/30' : 'hover:bg-slate-50/60'
                           }`}
                         >
@@ -2124,7 +1915,7 @@ export default function Dashboard() {
                               {row.day}
                             </p>
                             {isToday ? (
-                              <span className="text-[16px] font-bold text-white bg-[#1a73e8] px-1.5 py-0.5 rounded mt-1 inline-block w-fit">
+                              <span className="text-[16px] font-bold text-white bg-[#2a2260] px-1.5 py-0.5 rounded mt-1 inline-block w-fit">
                                 {row.dateNum}
                               </span>
                             ) : (
@@ -2135,7 +1926,7 @@ export default function Dashboard() {
                           </div>
 
                           {/* Wide shift bar */}
-                          <div className="flex-1 bg-[#E8F0FE] border-l-[3px] border-[#1a73e8] rounded-r px-4 py-3 flex flex-col justify-center min-w-0">
+                          <div className="flex-1 bg-gradient-to-r from-[#f4f4f8] to-[#f4f4f8] border-l-[3px] border-[#2a2260] rounded-r-lg px-4 py-2 flex flex-col justify-center min-w-0">
                             <p className="text-[13.5px] font-semibold text-slate-800 truncate">{shiftName}</p>
                             <p className="text-[13px] text-slate-500 truncate">{shiftTime}</p>
                           </div>
@@ -2264,7 +2055,7 @@ export default function Dashboard() {
                                 // stayed invisible. opacity-100 by default + lg:opacity-0 with
                                 // lg:group-hover:opacity-100 restores the hover-reveal aesthetic on
                                 // desktop while keeping the button reachable on mobile/tablet.
-                                className="request-menu-trigger opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 text-[14px] font-semibold text-[#1a73e8] hover:text-[#1557B0] border border-[#1a73e8]/40 hover:border-[#1a73e8] hover:bg-blue-50 rounded px-3 py-1.5 transition-opacity"
+                                className="request-menu-trigger opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 text-[14px] font-semibold text-[#2a2260] hover:text-[#1f184d] border border-[#2a2260]/40 hover:border-[#2a2260] hover:bg-blue-50 rounded px-3 py-1.5 transition-opacity"
                               >
                                 + Add Request
                               </button>
@@ -2291,7 +2082,7 @@ export default function Dashboard() {
                         <select 
                           value={timeLogForm.projectId}
                           onChange={e => setTimeLogForm({...timeLogForm, projectId: e.target.value})}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-[16px] text-slate-700 font-medium outline-none focus:ring-2 focus:ring-indigo-100 transition-all appearance-none"
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-[16px] text-slate-700 font-medium outline-none focus:ring-2 focus:ring-blue-100 transition-all appearance-none"
                         >
                           <option value="">Select Project</option>
                           {projects.map(p => <option key={p._id} value={p._id}>{p.name}</option>)}
@@ -2302,7 +2093,7 @@ export default function Dashboard() {
                         <select 
                           value={timeLogForm.jobId}
                           onChange={e => setTimeLogForm({...timeLogForm, jobId: e.target.value})}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-[16px] text-slate-700 font-medium outline-none focus:ring-2 focus:ring-indigo-100 transition-all appearance-none"
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-[16px] text-slate-700 font-medium outline-none focus:ring-2 focus:ring-blue-100 transition-all appearance-none"
                         >
                           <option value="">Select Job</option>
                           {jobs.map(j => <option key={j._id} value={j._id}>{j.name}</option>)}
@@ -2340,12 +2131,12 @@ export default function Dashboard() {
                 return (
                   <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                     <div className="px-5 py-3.5 border-b border-slate-100 flex items-center gap-3">
-                      <Filter size={14} className="text-[#1a73e8]" />
+                      <Filter size={14} className="text-[#2a2260]" />
                       <span className="text-[15px] font-semibold text-slate-700">Financial Year :</span>
                       <select
                         value={payslipFY}
                         onChange={e => setPayslipFY(e.target.value)}
-                        className="border border-slate-200 rounded px-2 py-1 text-[14px] font-bold text-[#1a73e8] outline-none focus:border-blue-300 bg-white"
+                        className="border border-slate-200 rounded px-2 py-1 text-[14px] font-bold text-[#2a2260] outline-none focus:border-blue-300 bg-white"
                       >
                         {(fyList.length > 0 ? fyList : [payslipFY]).map(fy => (
                           <option key={fy} value={fy}>Financial Year : {fy.replace('-', '–')} ▾</option>
@@ -2354,7 +2145,7 @@ export default function Dashboard() {
                     </div>
                     {payslipsLoading ? (
                       <div className="flex justify-center py-12">
-                        <div className="w-6 h-6 border-[3px] border-[#1a73e8] border-t-transparent rounded-full animate-spin" />
+                        <div className="w-6 h-6 border-[3px] border-[#2a2260] border-t-transparent rounded-full animate-spin" />
                       </div>
                     ) : payslips.length === 0 ? (
                       <div className="p-14 text-center">
@@ -2376,7 +2167,7 @@ export default function Dashboard() {
                             {payslipSort.sorted.map(p => (
                               <tr key={p._id} className="hover:bg-slate-50 transition-colors">
                                 <td className="px-5 py-3.5">
-                                  <button className="text-[15px] font-semibold text-[#1a73e8] hover:underline">
+                                  <button className="text-[15px] font-semibold text-[#2a2260] hover:underline">
                                     {MONTHS[(p.month || 1) - 1]} {p.year}
                                   </button>
                                 </td>
@@ -2388,14 +2179,14 @@ export default function Dashboard() {
                                   <button
                                     onClick={() => downloadPayslip(p._id)}
                                     disabled={payslipDownloading === p._id}
-                                    className="text-[15px] font-semibold text-[#1a73e8] hover:underline disabled:opacity-40"
+                                    className="text-[15px] font-semibold text-[#2a2260] hover:underline disabled:opacity-40"
                                   >
                                     {payslipDownloading === p._id ? 'Downloading…' : 'View'}
                                   </button>
                                 </td>
                                 <td className="px-5 py-3.5">
                                   {p.taxWorksheetUrl
-                                    ? <a href={p.taxWorksheetUrl} target="_blank" rel="noreferrer" className="text-[15px] font-semibold text-[#1a73e8] hover:underline">View</a>
+                                    ? <a href={p.taxWorksheetUrl} target="_blank" rel="noreferrer" className="text-[15px] font-semibold text-[#2a2260] hover:underline">View</a>
                                     : <span className="text-[14px] text-slate-400">—</span>}
                                 </td>
                               </tr>
@@ -2408,10 +2199,126 @@ export default function Dashboard() {
                 );
               })()}
               {/* ─ end of payslips tab */}
-            </div>
-          </div>
-        </div>
-      </div>
+                </>
+              );
+              // Only what the person needs, each thing once. Attendance (the week is
+              // already in Work Schedule), Profile (left card + Profile tab) and
+              // Feeds (Announcements card) live on their own pages.
+              /* ── Home cockpit data ── */
+              const toDateStr = (v) => { const d = new Date(v); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+              const todayKey = toDateStr(new Date());
+              const liveHours = (+hrs || 0) + (+mins || 0) / 60;
+              const fmtH = (h) => `${Math.floor(h)}h ${String(Math.round((h % 1) * 60)).padStart(2, '0')}m`;
+              const weekDays = getCurrentWeek(user?.shift?.workingDays, holidays, isWeekendByRule).map(day => {
+                const rec = weeklyAttendance.find(r => toDateStr(r.date) === day.dateStr);
+                const leave = !rec && weeklyLeaves.find(l => l.leaveType !== 'permission'
+                  && day.dateStr >= (l.startDate || '').slice(0, 10) && day.dateStr <= (l.endDate || '').slice(0, 10));
+                const isToday = day.dateStr === todayKey;
+                const isFuture = day.dateStr > todayKey;
+                let tone = 'future', label = null, hours = null, reason = null;
+                if (day.isHoliday)       { tone = 'off';   label = day.holidayName || 'Holiday'; }
+                else if (day.isWeekend)  { tone = 'off';   label = 'Weekend'; }
+                else if (leave)          { tone = 'leave'; label = LEAVE_TYPE_LABELS[leave.leaveType] || leave.leaveType; }
+                else if (isToday && isCheckedIn) { tone = 'today'; label = 'In progress'; hours = liveHours; }
+                else if (isFuture || (isToday && !isCheckedOut)) { tone = 'future'; label = isToday ? 'Today' : null; }
+                else if (isDatePending(day.dateStr)) { tone = 'pending'; label = 'Pending'; hours = +rec?.workingHours || null; }
+                else {
+                  hours = isToday ? liveHours : (+rec?.workingHours || 0);
+                  if (!rec || (hours < 4 && rec?.status !== 'half-day')) {
+                    tone = 'absent'; label = 'Absent';
+                    // Say why, so the day is fixable rather than just red.
+                    reason = !rec || !rec.checkIn ? 'No check-in recorded' : !rec.checkOut ? 'No check-out recorded' : `Only ${fmtH(hours)} worked`;
+                  }
+                  else if (rec?.status === 'half-day' || hours < 7.5)   { tone = 'half';   label = 'Half day'; }
+                  else                                                   { tone = 'present'; label = 'Present'; }
+                }
+                return { ...day, isToday, tone, label, hours, hoursText: hours ? fmtH(hours) : null, reason };
+              });
+              const toMin = (t) => { const [h, m] = String(t || '').split(':').map(Number); return Number.isFinite(h) ? h * 60 + (m || 0) : null; };
+              const sMin = toMin(shift?.start_time), eMin = toMin(shift?.end_time);
+              const shiftMinutes = sMin !== null && eMin !== null ? ((eMin - sMin + 1440) % 1440) || 540 : 540;
+              const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+              const upcomingHolidays = holidays
+                .filter(h => h.type !== 'working_day' && new Date(h.date) >= midnight)
+                .sort((a, b) => new Date(a.date) - new Date(b.date));
+              const approver = isApprover(user);
+              const shownCover = coverPreview !== undefined ? coverPreview : coverUrl(cover?.cover, covers, smartCtx);
+              return (
+                <HomeOverview
+                  user={user}
+                  joinedOn={profileData?.joiningDate || null}
+                  cover={shownCover}
+                  coverBadge={coverPreview === undefined ? coverBadge(cover?.cover, smartCtx) : null}
+                  location={(typeof profileData?.workLocation === 'string' && profileData.workLocation) || profileData?.workLocation?.name || profileData?.addressCity || null}
+                  workMode={record?.workMode || null}
+                  att={{
+                    isCheckedIn, isCheckedOut, hrs, mins, secs,
+                    loading: attActionLoading,
+                    onCheckIn: handleCheckIn, onCheckOut: handleCheckOut,
+                    checkInText: record?.checkIn ? fmt.instant(record.checkIn) : null,
+                    checkOutText: record?.checkOut ? fmt.instant(record.checkOut) : null,
+                  }}
+                  shift={{ name: shiftName, time: shiftTime, minutes: shiftMinutes }}
+                  weekDays={weekDays}
+                  leaveCards={leaveCards}
+                  announcements={announcements}
+                  holidays={upcomingHolidays}
+                  manager={manager || profileData?.manager || null}
+                  deptMembers={deptMembers}
+                  loadingDeptMembers={loadingDeptMembers}
+                  approvalsCount={approver ? pendingApprovals.length : 0}
+                  approvalsNode={approver ? renderSection('approvals') : null}
+                  approvals={approver ? {
+                    items: pendingApprovals, loading: loadingApprovals, acting: actingApproval,
+                    act: actOnApproval, selfId: user?._id,
+                    view: (a) => navigate(`/more-services/operations/leave-approvals?openId=${a._id}`),
+                  } : null}
+                  markingNode={canMark ? renderSection('marking') : null}
+                  exitNode={exitNode}
+                  actions={{
+                    openAvatar: () => setAvatarOpen(true),
+                    changePhoto: () => homePhotoRef.current?.click(),
+                    profile: () => navigate('/profile'),
+                    changeCover: canChangeCover ? () => setShowCover(true) : null,
+                    requests: () => navigate('/requests'),
+                    directory: () => navigate('/directory'),
+                    policies: () => navigate('/policies'),
+                    documents: () => navigate('/more-services/files'),
+                    letters: () => navigate('/more-services/hr-letters'),
+                    orgChart: () => navigate('/org-chart'),
+                    calendar: () => navigate('/calendar'),
+                    message: (p) => navigate(`/chat?user=${p.id || p._id}`),
+                    /* Always opens. It used to do nothing at all when the balance
+                       cards had not loaded yet (or failed to) — a click with no
+                       form and no message. The dialog fetches the types itself
+                       when it is handed none, so 'casual' is a safe default. */
+                    applyLeave: () => { const c = leaveCards.find(l => l.code === 'casual') || leaveCards.find(l => l.code !== 'comp_off'); setApplyLeaveType(c ? c.code : 'casual'); },
+                    applyLeaveOf: (code) => (code === 'comp_off' ? navigate('/leave-tracker/comp-off') : setApplyLeaveType(code)),
+                    regularize: () => navigate('/attendance/regularization'),
+                    wfh: () => navigate('/wfh'),
+                    payroll: PAYROLL_ENABLED ? () => navigate('/payroll/my') : null,
+                    attendance: () => navigate('/attendance/my'),
+                    leave: () => navigate('/leave-tracker/summary'),
+                    announcements: () => navigate('/announcements'),
+                    holidays: () => navigate('/leave-tracker/holidays'),
+                    approvals: () => navigate('/team/approvals'),
+                    openAnnouncement: (a) => {
+                      if (!a.isRead) {
+                        setAnnouncements(prev => prev.map(x => x._id === a._id ? { ...x, isRead: true } : x));
+                        api.post(`/announcements/${a._id}/read`).catch(() => {});
+                      }
+                      setReadingAnnouncement(a);
+                    },
+                    openPerson: (p) => navigate(`/employees/${p.id || p._id}`),
+                    openMembers: () => setMembersModalOpen(true),
+                  }}
+                />
+              );
+      })()}
+
+      {/* Banner picker: the shipped banners in public/covers, or an upload. */}
+      <input ref={homePhotoRef} type="file" accept="image/jpeg,image/jpg,image/png,image/webp,image/gif" onChange={handleDashPhotoPicked} className="hidden" />
+      <CoverImageDialog open={showCover} onClose={() => setShowCover(false)} onChanged={loadCover} onPreview={setCoverPreview} smartCtx={smartCtx} />
 
       {applyLeaveType && (
         <LeaveRequestDialog
@@ -2516,61 +2423,17 @@ export default function Dashboard() {
          </div>
        )}
 
-       {/* ─ Avatar lightbox (Zoho-People style) ─
-        *  Triggered by clicking the profile photo above the check-in
-        *  timer. Shows a large preview + a "Change Image" button which
-        *  navigates to the Profile page where the cropper / upload UI
-        *  already lives. Click anywhere outside the card or press Esc
-        *  to close. */}
-       {avatarOpen && (
-         <div
-           className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4"
-           onClick={() => setAvatarOpen(false)}
-           role="dialog"
-           aria-modal="true"
-         >
-           <div
-             className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md p-6"
-             onClick={(e) => e.stopPropagation()}
-           >
-             <button
-               type="button"
-               onClick={() => setAvatarOpen(false)}
-               className="absolute top-3 right-3 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center"
-               aria-label="Close"
-             >
-               <X size={16} />
-             </button>
-             <div className="flex flex-col items-center">
-               <div className="w-64 h-64 rounded-2xl overflow-hidden bg-slate-100 flex items-center justify-center mb-4">
-                 <ImgWithFallback src={user?.photoUrl} alt={user?.firstName || 'avatar'} className="w-full h-full object-cover"
-                   fallback={<UserIcon size={120} strokeWidth={1} className="text-slate-300" />} />
-               </div>
-               <p className="text-[15px] font-semibold text-slate-700">
-                 {user?.employeeId} <span className="text-slate-400 font-normal">-</span> {user?.firstName} {user?.lastName}
-               </p>
-               {/* Open the OS file picker — the chosen file flows into
-                   PhotoCropperModal (rendered below) where the user
-                   can drag + zoom to position before upload. */}
-               <button
-                 type="button"
-                 onClick={() => photoFileRef.current?.click()}
-                 disabled={photoUploading}
-                 className="mt-5 w-full border border-blue-500 text-blue-600 hover:bg-blue-50 font-semibold py-2.5 rounded-lg text-[15px] transition-colors disabled:opacity-60"
-               >
-                 {photoUploading ? 'Uploading…' : '✎ Change Image'}
-               </button>
-               <input
-                 ref={photoFileRef}
-                 type="file"
-                 accept="image/jpeg,image/jpg,image/png,image/webp,image/gif"
-                 onChange={handleDashPhotoPicked}
-                 className="hidden"
-               />
-             </div>
-           </div>
-         </div>
-       )}
+       {/* Profile photo studio: view, upload / drag / paste / camera, remove. The picked
+           image goes to the crop step below; nothing uploads until Save there. */}
+       <ProfilePhotoDialog
+         open={avatarOpen}
+         user={user}
+         uploading={photoUploading}
+         onClose={() => setAvatarOpen(false)}
+         onPickFile={handlePhotoFile}
+         onPickDataUrl={setCropSrc}
+         onRemove={handleDashPhotoRemove}
+       />
 
        {/* Shared crop modal — sits on top of the avatar lightbox so the
            user can position/zoom their picked photo, then on Save we

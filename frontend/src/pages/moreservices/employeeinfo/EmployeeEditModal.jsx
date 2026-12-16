@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { X, Plus, Pencil, Trash2 } from 'lucide-react';
 import api from '../../../utils/api';
 import EmployeeDocuments from './EmployeeDocuments';
+import { askConfirm } from '../../../utils/confirm';
 
 /* Edit Employee, over the list.
  *
@@ -121,7 +122,7 @@ function ChildRows({ title, employeeId, path, fields, addLabel }) {
 
   const remove = async (row) => {
     const what = row[fields[0].key] || 'this row';
-    if (!window.confirm(`Remove ${what}? This deletes the row straight away.`)) return;
+    if (!await askConfirm(`Remove ${what}? This deletes the row straight away.`)) return;
     try {
       await api.delete(`/employee-records/${employeeId}/${path}/${row._id}`);
       toast.success('Removed');

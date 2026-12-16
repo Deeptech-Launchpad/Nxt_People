@@ -9,6 +9,7 @@ import { Plus, Pencil, Trash2, X, Layers } from 'lucide-react';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
 import { fmtINR } from './_shared';
+import { askConfirm } from '../../utils/confirm';
 
 function TemplateModal({ template, existingNames, onClose, onSaved }) {
   const [name, setName] = useState(template?.name || '');
@@ -35,7 +36,7 @@ function TemplateModal({ template, existingNames, onClose, onSaved }) {
       .filter(c => c.type === 'percent_of_ctc')
       .reduce((s, c) => s + (Number(c.value) || 0), 0);
     if (components.some(c => c.type === 'percent_of_ctc') && Math.abs(percentSum - 100) > 0.01) {
-      const proceed = window.confirm(
+      const proceed = await askConfirm(
         `The "% of CTC" components add up to ${percentSum}%, not 100%. Save anyway?`
       );
       if (!proceed) return;
@@ -126,7 +127,7 @@ export default function SalaryTemplates() {
   useEffect(load, []);
 
   const remove = async (id) => {
-    if (!confirm('Delete this template? Employees already using it keep their existing structure — only the "based on" link is lost.')) return;
+    if (!await askConfirm('Delete this template? Employees already using it keep their existing structure — only the "based on" link is lost.')) return;
     try {
       await api.delete(`/payroll/templates/${id}`);
       toast.success('Deleted');
@@ -135,10 +136,10 @@ export default function SalaryTemplates() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto p-6 space-y-5">
+    <div className="pay-page min-h-full bg-[#f6f7fa] px-6 py-5 space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-[20px] font-bold text-slate-800">Payroll · Salary Templates</h1>
+          <h1 className="text-[20px] font-bold text-slate-800">Salary Templates</h1>
           <p className="text-[15px] text-slate-500 mt-1">Reusable component sets for quickly setting up new hires or standardizing bands.</p>
         </div>
         <button onClick={() => setCreating(true)} className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-[15px] font-semibold">

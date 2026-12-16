@@ -1,14 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ChevronLeft, ChevronRight, Calendar, LayoutList, CalendarDays, MoreHorizontal, Download, Upload, Plus, Pencil, Trash2, X, RotateCw } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ChevronLeft, ChevronRight, Calendar, LayoutList, CalendarDays, MoreHorizontal, Download, Upload, Plus, Pencil, Trash2, X, RotateCw, Sparkles } from 'lucide-react';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import BackButton from '../components/BackButton';
+import { NextHolidayHero, HolidayTimeline } from './holidays/HolidayViews';
 import { isFullAccess } from '../utils/roles';
 import { parseLocalDate as parseLocalDateUtil, fmtDate } from '../utils/dateFormat';
 import useSortable from '../components/table/useSortable';
 import SortableTh from '../components/table/SortableTh';
 import ScopePicker, { useScopeOptions, scopeLabel } from './moreservices/leavetracker/ScopePicker';
+import { askConfirm } from '../utils/confirm';
 
 /* ── Holidays, and Exception Working Days ─────────────────────────────────
  *  Two tabs, one record — a row in `holidays` — and only which way it points
@@ -67,6 +70,7 @@ function actionsSummary(actions) {
 export default function Holidays({ mode = 'holiday' }) {
   const workingDay = mode === 'working_day';
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [allHolidays, setAllHolidays] = useState([]);   // unfiltered, so "Select Compensated Holiday" can see the other tab too
   const [loading, setLoading] = useState(true);
   const [year, setYear] = useState(new Date().getFullYear());
@@ -79,7 +83,7 @@ export default function Holidays({ mode = 'holiday' }) {
   const [showMailTemplate, setShowMailTemplate] = useState(false);
   const fileInputRef = useRef(null);
   const [importing, setImporting] = useState(false);
-  const [viewMode, setViewMode] = useState('list');
+  const [viewMode, setViewMode] = useState('cards');
   const [moreOpen, setMoreOpen] = useState(false);
   const { locations, shifts } = useScopeOptions();
 
@@ -235,7 +239,7 @@ export default function Holidays({ mode = 'holiday' }) {
   // the backend — admin can re-trigger if they edit the message later.
   const handleNotify = async () => {
     if (!lastSaved?._id) return;
-    if (!confirm('Send the announcement email to ALL active employees? This will reach every employee with an email on record.')) return;
+    if (!await askConfirm('Send the announcement email to ALL active employees? This will reach every employee with an email on record.')) return;
     setNotifying(true);
     try {
       const r = await api.post(`/holidays/${lastSaved._id}/notify`);
@@ -253,7 +257,7 @@ export default function Holidays({ mode = 'holiday' }) {
     const consequence = workingDay
       ? 'That date goes back to being a weekend — nobody will be judged on it, and working it can earn a comp-off again.'
       : 'Attendance on that day will be judged as a normal working day.';
-    if (!confirm(`Remove "${h.name}" on ${fmtDate(h.date, { day: '2-digit', month: '2-digit', year: 'numeric' })}?\n\n${consequence}`)) return;
+    if (!await askConfirm(`Remove "${h.name}" on ${fmtDate(h.date, { day: '2-digit', month: '2-digit', year: 'numeric' })}?\n\n${consequence}`)) return;
     try { await api.delete(`/holidays/${h._id}`); toast.success('Removed'); load(); }
     catch (err) { toast.error(err.response?.data?.message || 'Failed'); }
   };
@@ -262,120 +266,80 @@ export default function Holidays({ mode = 'holiday' }) {
   const colSpan = workingDay ? 5 : 6;
 
   return (
-    <div className="bg-white min-h-[calc(100vh-8rem)]">
-      {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-y-3 gap-x-4 px-6 py-4 border-b border-slate-200">
-        {/* Left: back nav + admin buttons */}
-        <div className="flex flex-wrap gap-2 items-center shrink-0">
-          <BackButton to="/leave-tracker" label="Leave Tracker" />
+    <div className="min-h-[calc(100vh-8rem)] bg-[#f6f7fa] px-6 py-5 space-y-5">
+      {/* Header */}
+      <div className="flex flex-wrap items-end gap-4">
+        <div className="mr-auto">
+          <h1 className="text-[22px] font-semibold text-[#17113d] tracking-[-0.01em]">{workingDay ? 'Exception working days' : 'Holidays'}</h1>
+          <p className="text-[13px] text-[#8a8a98] mt-0.5">{workingDay ? 'Days that are normally off but are working days this year.' : 'Every day the office is closed this year — plan your time off around them.'}</p>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="inline-flex items-center rounded-xl bg-white border border-[#ececf2] p-1">
+            <button onClick={() => setYear(y => y - 1)} aria-label="Previous year" className="w-8 h-8 rounded-lg flex items-center justify-center text-[#6b6b7b] hover:bg-[#f4f4f8]"><ChevronLeft size={15} /></button>
+            <span className="w-14 text-center text-[13px] font-semibold text-[#17113d]">{year}</span>
+            <button onClick={() => setYear(y => y + 1)} aria-label="Next year" className="w-8 h-8 rounded-lg flex items-center justify-center text-[#6b6b7b] hover:bg-[#f4f4f8]"><ChevronRight size={15} /></button>
+          </div>
+          <div className="inline-flex rounded-xl bg-white border border-[#ececf2] p-1">
+            {[['cards', Sparkles, 'Timeline'], ['list', LayoutList, 'Table'], ['calendar', CalendarDays, 'Calendar']].map(([k, I, l]) => (
+              <button key={k} type="button" onClick={() => setViewMode(k)} title={l}
+                className={`h-8 px-2.5 rounded-lg flex items-center gap-1.5 text-[12.5px] font-medium transition-all ${viewMode === k ? 'bg-[#2a2260] text-white' : 'text-[#6b6b7b] hover:text-[#17113d]'}`}>
+                <I size={14} /><span className="hidden sm:inline">{l}</span>
+              </button>
+            ))}
+          </div>
           {isFullAccess(user) && (
             <>
-              <button
-                onClick={openAdd}
-                className="flex items-center gap-2 bg-[#1a73e8] hover:bg-[#1557B0] text-white px-3 py-1.5 rounded text-sm font-semibold transition-colors"
-              >
-                <Plus size={14} /> Add {title}
-              </button>
               {!workingDay && (
                 <>
-                  <button
-                    onClick={handleDownloadTemplate}
-                    title="Download the xlsx template — fill it in, then click Import."
-                    className="flex items-center gap-2 border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 px-3 py-1.5 rounded text-sm font-semibold transition-colors"
-                  >
-                    <Download size={14} /> Template
-                  </button>
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={importing}
-                    title="Upload a filled-in template. Each row becomes one holiday."
-                    className="flex items-center gap-2 border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 px-3 py-1.5 rounded text-sm font-semibold transition-colors disabled:opacity-60"
-                  >
-                    <Upload size={14} /> {importing ? 'Importing…' : 'Import'}
-                  </button>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".xlsx,.xls"
-                    onChange={handleImport}
-                    className="hidden"
-                  />
+                  <button onClick={handleDownloadTemplate} title="Download the xlsx template — fill it in, then click Import."
+                    className="h-10 px-3 rounded-xl border border-[#e2e2ea] bg-white text-[12.5px] font-semibold text-[#4a4a5a] hover:bg-[#f4f4f8] flex items-center gap-1.5"><Download size={14} /> Template</button>
+                  <button onClick={() => fileInputRef.current?.click()} disabled={importing} title="Upload a filled-in template. Each row becomes one holiday."
+                    className="h-10 px-3 rounded-xl border border-[#e2e2ea] bg-white text-[12.5px] font-semibold text-[#4a4a5a] hover:bg-[#f4f4f8] flex items-center gap-1.5 disabled:opacity-60"><Upload size={14} /> {importing ? 'Importing…' : 'Import'}</button>
+                  <input ref={fileInputRef} type="file" accept=".xlsx,.xls" onChange={handleImport} className="hidden" />
                 </>
               )}
+              <button onClick={openAdd} className="h-10 px-4 rounded-xl text-[13px] font-semibold text-white bg-[#2a2260] hover:bg-[#1f184d] flex items-center gap-1.5 shadow-[0_10px_22px_-12px_rgba(42,34,96,.8)]"><Plus size={15} /> Add {title.toLowerCase()}</button>
             </>
           )}
-        </div>
-
-        {/* Center: Year Navigation */}
-        <div className="flex items-center gap-4 flex-1 justify-center min-w-max">
-          <button onClick={() => setYear(y => y - 1)} aria-label="Previous year" className="shrink-0 text-[#1a73e8] hover:text-[#1557B0]">
-            <ChevronLeft size={16} />
-          </button>
-          <div className="flex items-center gap-2 border border-[#1a73e8] rounded px-3 py-1 text-base text-slate-700 font-medium">
-             <Calendar size={14} className="text-slate-400" />
-             <span className="whitespace-nowrap">01/01/{year} - 31/12/{year}</span>
-          </div>
-          <button onClick={() => setYear(y => y + 1)} aria-label="Next year" className="shrink-0 text-[#1a73e8] hover:text-[#1557B0]">
-            <ChevronRight size={16} />
-          </button>
-        </div>
-
-        {/* Right: view toggle + kebab menu */}
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="flex border border-slate-200 rounded text-slate-400">
-            <button
-              type="button"
-              onClick={() => setViewMode('list')}
-              title="List view"
-              className={`px-2.5 py-1.5 border-r border-slate-200 transition-colors ${viewMode === 'list' ? 'text-[#1a73e8] bg-blue-50/50' : 'hover:bg-slate-50'}`}
-            >
-              <LayoutList size={16}/>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('calendar')}
-              title="Calendar view"
-              className={`px-2.5 py-1.5 transition-colors ${viewMode === 'calendar' ? 'text-[#1a73e8] bg-blue-50/50' : 'hover:bg-slate-50'}`}
-            >
-              <CalendarDays size={16}/>
-            </button>
-          </div>
           <div className="relative" ref={moreMenuRef}>
-            <button
-              type="button"
-              onClick={() => setMoreOpen(o => !o)}
-              title="More actions"
-              className="p-1.5 text-slate-500 hover:bg-slate-100 rounded"
-            >
-              <MoreHorizontal size={18} />
-            </button>
+            <button type="button" onClick={() => setMoreOpen(o => !o)} title="More actions" className="w-10 h-10 rounded-xl border border-[#e2e2ea] bg-white text-[#6b6b7b] hover:bg-[#f4f4f8] flex items-center justify-center"><MoreHorizontal size={17} /></button>
             {moreOpen && (
-              <div className="absolute right-0 mt-1 w-44 bg-white border border-slate-200 rounded-lg shadow-lg z-20 py-1">
-                <button
-                  type="button"
-                  onClick={() => { load(); setMoreOpen(false); }}
-                  className="w-full flex items-center gap-2 px-3 py-2 text-[15px] text-slate-700 hover:bg-slate-50"
-                >
-                  <RotateCw size={13} /> Refresh
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { handleExportCsv(); setMoreOpen(false); }}
-                  className="w-full flex items-center gap-2 px-3 py-2 text-[15px] text-slate-700 hover:bg-slate-50"
-                >
-                  <Download size={13} /> Export CSV
-                </button>
+              <div className="absolute right-0 mt-1 w-44 bg-white border border-[#ececf2] rounded-xl shadow-lg z-20 py-1">
+                <button type="button" onClick={() => { load(); setMoreOpen(false); }} className="w-full flex items-center gap-2 px-3 py-2 text-[13.5px] text-[#34324b] hover:bg-[#f6f6f9]"><RotateCw size={13} /> Refresh</button>
+                <button type="button" onClick={() => { handleExportCsv(); setMoreOpen(false); }} className="w-full flex items-center gap-2 px-3 py-2 text-[13.5px] text-[#34324b] hover:bg-[#f6f6f9]"><Download size={13} /> Export CSV</button>
               </div>
             )}
           </div>
         </div>
       </div>
 
+      {/* Year at a glance — the next festival, full-bleed photo + live countdown */}
+      {!workingDay && !loading && holidays.length > 0 && (
+        <NextHolidayHero holidays={holidays} year={year} parseLocalDate={parseLocalDate}
+          onJump={(m) => { setViewMode('cards'); setTimeout(() => document.getElementById(`hv-month-${m}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); }} />
+      )}
+
+      {/* Timeline view */}
+      {viewMode === 'cards' && (
+        loading ? <div className="flex justify-center py-16"><div className="w-6 h-6 border-[3px] border-[#2a2260] border-t-transparent rounded-full animate-spin" /></div>
+        : holidays.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-[#ececf2] text-center py-16">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-[#ecebf3] flex items-center justify-center text-[#2a2260]"><CalendarDays size={24} /></div>
+            <p className="text-[14.5px] font-semibold text-[#17113d] mt-4">{workingDay ? `No exception working days for ${year}` : `No holidays for ${year} yet`}</p>
+          </div>
+        ) : (
+          <HolidayTimeline holidays={holidays} parseLocalDate={parseLocalDate} workingDay={workingDay}
+            canEdit={isFullAccess(user)} onEdit={openEdit} onDelete={handleDelete}
+            onTake={(h) => navigate(`/leave-tracker/requests?apply=1&optional=1&date=${String(h.date).slice(0, 10)}`)}
+            scopeText={(ids) => scopeLabel(ids, locations)} />
+        )
+      )}
+
       {/* Body — list (table) OR calendar (12-month grid) depending on viewMode */}
-      {viewMode === 'calendar' ? (
-        <CalendarYearGrid year={year} holidays={holidays} parseLocalDate={parseLocalDate} />
+      {viewMode === 'cards' ? null : viewMode === 'calendar' ? (
+        <div className="bg-white rounded-2xl border border-[#ececf2] overflow-hidden"><CalendarYearGrid year={year} holidays={holidays} parseLocalDate={parseLocalDate} /></div>
       ) : (
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto bg-white rounded-2xl border border-[#ececf2]">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-slate-100/50">
@@ -419,6 +383,10 @@ export default function Holidays({ mode = 'holiday' }) {
                          <span className={`inline-block px-2.5 py-1 rounded text-[13px] ${h.type === 'restricted' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>
                            {CLASS_LABEL[h.type] || h.type}
                          </span>
+                         {h.type === 'restricted' && String(h.date).slice(0, 10) >= new Date().toISOString().slice(0, 10) && (
+                           <button onClick={() => navigate(`/leave-tracker/requests?apply=1&optional=1&date=${String(h.date).slice(0, 10)}`)}
+                             className="block mt-1.5 text-[13px] font-semibold text-[#5b3fd0] hover:underline">Take this day off →</button>
+                         )}
                        </td>
                      )}
                      <td className="px-6 py-4 text-[14px] text-slate-500 border-l border-slate-100 whitespace-normal leading-relaxed">
@@ -446,7 +414,7 @@ export default function Holidays({ mode = 'holiday' }) {
       )}
 
       {modal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-[#0e0a26]/45 backdrop-blur-[2px] z-[1000] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl w-full max-w-lg shadow-2xl max-h-[90vh] flex flex-col">
             <div className="flex items-center justify-between p-5 border-b border-slate-100">
               <h3 className="font-semibold text-slate-800">{editingId ? 'Edit' : 'Add'} {title}</h3>

@@ -6,11 +6,13 @@
  * as arrears, auto-consumed into the next payroll run's lock step.
  */
 import React, { useEffect, useState } from 'react';
-import { Plus, CheckCircle2, XCircle, X, TrendingUp } from 'lucide-react';
+import { Plus, CheckCircle2, XCircle, X, TrendingUp, FileText, ClipboardList } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
 import { fmtINR } from './_shared';
 import { useAuth } from '../../context/AuthContext';
+import { askConfirm } from '../../utils/confirm';
 
 function ProposeModal({ onClose, onSaved }) {
   const [employees, setEmployees] = useState([]);
@@ -34,7 +36,7 @@ function ProposeModal({ onClose, onSaved }) {
     if (!employeeId || !proposedGross || Number(proposedGross) <= 0) {
       return toast.error('Select an employee and enter a proposed gross greater than 0');
     }
-    if (isPayCut && !window.confirm(
+    if (isPayCut && !await askConfirm(
       `The proposed gross (${fmtINR(proposedGross)}) is LESS than this employee's current gross (${fmtINR(currentGross)}) — this is a pay cut, not an increment. Continue?`
     )) return;
     setSaving(true);
@@ -102,6 +104,17 @@ export default function Increments() {
   const [loading, setLoading] = useState(true);
   const [proposing, setProposing] = useState(false);
   const [actingId, setActingId] = useState(null);
+  const [ls, setLs] = useState(null); // revision-letter setting
+  useEffect(() => { api.get('/payroll/increments/letter-settings').then(r => setLs(r.data.data)).catch(() => {}); }, []);
+  const toggleLetters = async () => {
+    const next = !ls.auto;
+    try { await api.put('/payroll/increments/letter-settings', { auto: next, templateId: ls.templateId }); setLs({ ...ls, auto: next }); toast.success(next ? 'Revision letters will be issued automatically' : 'Automatic revision letters are off'); }
+    catch (err) { toast.error(err.response?.data?.message || 'Could not save'); }
+  };
+  const issueLetter = async (id) => {
+    try { const r = await api.post(`/payroll/increments/${id}/letter`); toast.success(r.data.message || 'Letter issued'); load(); }
+    catch (err) { toast.error(err.response?.data?.message || 'Could not issue the letter'); }
+  };
 
   const load = () => {
     setLoading(true);
@@ -120,29 +133,46 @@ export default function Increments() {
       if (reason === null) return;
       if (!reason.trim()) return toast.error('A rejection reason is required');
     } else if (action === 'approve') {
-      if (!window.confirm("Approve this increment? It will proportionally rescale this employee's salary components and queue any applicable arrears immediately.")) return;
+      if (!await askConfirm("Approve this increment? It will proportionally rescale this employee's salary components and queue any applicable arrears immediately.")) return;
     }
     setActingId(id);
     try {
-      if (action === 'approve') await api.put(`/payroll/increments/${id}/approve`);
-      else await api.put(`/payroll/increments/${id}/reject`, { reason });
-      toast.success(action === 'approve' ? 'Approved' : 'Rejected');
+      if (action === 'approve') {
+        const r = await api.put(`/payroll/increments/${id}/approve`);
+        const L = r.data.letter;
+        if (L?.letterId && !L.skipped) toast.success(`Approved — revision letter ${L.refNo} sent${L.status === 'pending_signature' ? ' for signature' : ''}`, { duration: 5000 });
+        else if (L?.error) toast.success(`Approved. The revision letter was not sent: ${L.error}`, { duration: 8000 });
+        else toast.success('Approved');
+      } else { await api.put(`/payroll/increments/${id}/reject`, { reason }); toast.success('Rejected'); }
       load();
     } catch (err) { toast.error(err.response?.data?.message || 'Action failed'); }
     finally { setActingId(null); }
   };
 
   return (
-    <div className="max-w-4xl mx-auto p-6 space-y-5">
+    <div className="pay-page min-h-full bg-[#f6f7fa] px-6 py-5 space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-[20px] font-bold text-slate-800">Payroll · Increments & Arrears</h1>
+          <h1 className="text-[20px] font-bold text-slate-800">Increments & Arrears</h1>
           <p className="text-[15px] text-slate-500 mt-1">Propose and approve salary raises. Approval scales every salary component proportionally.</p>
         </div>
-        <button onClick={() => setProposing(true)} className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-[15px] font-semibold">
-          <Plus size={14} /> Propose Increment
-        </button>
+        <div className="flex items-center gap-2">
+          <Link to="/payroll/increment-planning" className="flex items-center gap-1.5 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg text-[15px] font-semibold">
+            <ClipboardList size={14} /> Plan increments
+          </Link>
+          <button onClick={() => setProposing(true)} className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-[15px] font-semibold">
+            <Plus size={14} /> Propose Increment
+          </button>
+        </div>
       </div>
+
+      {ls && (
+        <label className="flex items-center gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3 cursor-pointer w-fit">
+          <input type="checkbox" checked={ls.auto} onChange={toggleLetters} className="accent-[#2a2260] w-4 h-4" />
+          <span className="text-[14px] text-slate-700"><b>Send the salary revision letter automatically</b> when an increment is approved
+            <span className="block text-[12px] text-slate-400">Uses the “Salary revision letter” template from HR Letters. Goes to the employee for e-signature if the template asks for it.</span></span>
+        </label>
+      )}
 
       <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-lg p-0.5 w-fit">
         {['pending', 'approved', 'rejected'].map(s => (
@@ -173,6 +203,9 @@ export default function Increments() {
                 <p className="text-[13px] text-blue-700 mt-0.5">Arrears: {fmtINR(r.arrearsJson.totalArrears)} across {r.arrearsJson.affectedMonths.length} month(s){r.arrearsPaid ? ' — consumed' : ' — pending consumption at next lock'}</p>
               )}
               {r.rejectionReason && <p className="text-[13px] text-rose-600 mt-0.5">Reason: {r.rejectionReason}</p>}
+              {status === 'approved' && (r.letterId
+                ? <p className="text-[13px] text-emerald-700 mt-0.5 flex items-center gap-1"><FileText size={13} /> Revision letter issued</p>
+                : <button onClick={() => issueLetter(r.id)} className="mt-1 text-[13px] font-semibold text-blue-700 hover:underline flex items-center gap-1"><FileText size={13} /> Issue revision letter</button>)}
             </div>
             {status === 'pending' && (
               r.proposedBy?._id && String(r.proposedBy._id) === String(user?._id) ? (

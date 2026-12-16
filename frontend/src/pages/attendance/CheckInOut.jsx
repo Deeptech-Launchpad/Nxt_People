@@ -4,7 +4,6 @@ import { useAuth } from '../../context/AuthContext';
 import { useAttendance } from '../../context/AttendanceContext';
 import api from '../../utils/api';
 import { reverseGeocode } from '../../utils/reverseGeocode';
-import BackButton from '../../components/BackButton';
 import { useFormat } from '../../utils/datetime';
 
 function useGeolocation() {
@@ -65,6 +64,31 @@ export default function CheckInOut() {
 
   useEffect(() => { const t = setInterval(() => setTime(new Date()), 1000); return () => clearInterval(t); }, []);
 
+  /* The day's rules, as configured — the employee's own shift (start, end,
+   * grace) and the organisation's attendance policy (late mark, full and
+   * half day thresholds). Nothing on this page is a fixed number. */
+  const [rules, setRules] = useState(null);
+  useEffect(() => {
+    Promise.all([
+      api.get('/shifts').catch(() => null),
+      api.get('/attendance-config/policy').catch(() => null),
+    ]).then(([sh, pol]) => {
+      const list = sh?.data?.data || [];
+      const mine = list.find(x => String(x.id || x._id) === String(user?.shift?.id)) || list.find(x => x.isDefault) || null;
+      const toM = (t) => { const [h, m] = String(t || '').split(':').map(Number); return Number.isFinite(h) ? h * 60 + (m || 0) : null; };
+      const p = pol?.data?.data || {};
+      setRules({
+        name: mine?.name || user?.shift?.name || null,
+        start: toM(mine?.startTime || user?.shift?.start_time),
+        end: toM(mine?.endTime || user?.shift?.end_time),
+        grace: Number(mine?.graceMinutes ?? 0),
+        lateAfter: p.lateAfterMinutes != null ? Number(p.lateAfterMinutes) : null,
+        fullDay: p.presentAtLeastHours != null ? Number(p.presentAtLeastHours) : null,
+        halfDay: p.halfDayAtLeastHours != null ? Number(p.halfDayAtLeastHours) : null,
+      });
+    });
+  }, [user?.shift?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleCheckIn = async () => {
     setGpsWarning(null);
     try {
@@ -87,50 +111,38 @@ export default function CheckInOut() {
   const timeStr = time.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: fmt.timeFormat !== '24', timeZone: 'Asia/Kolkata' });
   const dateStr = time.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Kolkata' });
 
-  return (
-    <div className="p-5 max-w-2xl mx-auto space-y-5">
-      <div className="pt-5 pb-1">
-        <BackButton to="/attendance" label="Attendance" />
-      </div>
-      {/* Clock card */}
-      <div className="bg-white rounded-2xl p-8 border border-slate-100 shadow-sm text-center relative overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-br from-brand-50/50 to-transparent pointer-events-none" />
-        <div className="relative">
-          <div className="w-36 h-36 mx-auto rounded-full bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center mb-5 shadow-xl shadow-brand-500/30">
-            <div className="text-center">
-              <p className="font-display font-bold text-white text-xl leading-none">{timeStr.split(' ')[0]}</p>
-              <p className="text-brand-200 text-sm mt-0.5">{timeStr.split(' ')[1]}</p>
-            </div>
-          </div>
-          <p className="text-slate-700 font-semibold">{dateStr}</p>
+  /* ── Clock geometry: the ring is the employee's own shift ── */
+  const ist = new Date(time.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+  const mins = ist.getHours() * 60 + ist.getMinutes() + ist.getSeconds() / 60;
+  const DAY_START = rules?.start ?? 9 * 60;
+  const DAY_END = rules?.end != null ? (rules.end > DAY_START ? rules.end : rules.end + 1440) : 18 * 60;
+  const hm = (m) => { const d = new Date(2000, 0, 1, Math.floor((m % 1440) / 60), m % 60); return fmt.time(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`); };
+  const hrs = (h) => (h % 1 ? `${Math.floor(h)}h ${Math.round((h % 1) * 60)}m` : `${h} hours`);
+  const dayPct = Math.max(0, Math.min(1, (mins - DAY_START) / (DAY_END - DAY_START)));
+  const secAngle = (ist.getSeconds() / 60) * 360;
+  const R = 108, C = 2 * Math.PI * R;
+  const [hhmm, ampm] = timeStr.split(' ');
+  const [hh, mm, ss] = hhmm.split(':');
+  const firstIn = record?.sessions?.[0]?.checkIn || record?.checkIn;
+  const state = isCheckedOut ? 'done' : isCheckedIn ? 'in' : 'out';
+  const workedLabel = `${Math.floor(elapsed / 3600)}h ${String(Math.floor((elapsed % 3600) / 60)).padStart(2, '0')}m`;
+  const greet = ist.getHours() < 12 ? 'Good morning' : ist.getHours() < 17 ? 'Good afternoon' : 'Good evening';
+  const modeLabel = workMode === 'office' ? 'Office' : workMode === 'wfh' ? 'Work from home' : workMode === 'unknown' ? 'Not recorded' : !record?.checkIn ? 'Set when you check in' : 'Not classified';
 
-          {/* Work Mode Status — derived from the live GPS fix, mirrors AttendanceLocation.jsx */}
-          <div className={`flex items-center justify-center gap-2 mt-3 text-sm px-3 py-1.5 rounded-full w-fit mx-auto border ${
-            workMode === 'office' ? 'bg-emerald-50 border-emerald-200 text-emerald-700' :
-            workMode === 'wfh'    ? 'bg-amber-50 border-amber-200 text-amber-700' :
-                                     'bg-slate-50 border-slate-200 text-slate-500'
-          }`}>
-            {workMode === 'office' ? <Building2 size={11} /> : workMode === 'wfh' ? <Home size={11} /> : <MapPin size={11} />}
-            Work Mode: {
-              workMode === 'office'  ? 'Office' :
-              workMode === 'wfh'     ? 'Work From Home' :
-              workMode === 'unknown' ? 'Not recorded' :
-              !record?.checkIn       ? 'Set on check-in' : 'Not classified'
-            }
-            {workModeDetail && workMode && workMode !== 'unknown' && (
-              <span className="opacity-70">· {workModeDetail}</span>
-            )}
-          </div>
+
+  return (
+    <div className="min-h-full bg-[#f6f7fa] px-6 py-5 space-y-5">
+      <div className="flex flex-wrap items-end gap-4">
+        <div className="mr-auto">
+          <h1 className="text-[22px] font-semibold text-[#17113d] tracking-[-0.01em]">{greet}, {user?.firstName || 'there'}</h1>
+          <p className="text-[13px] text-[#8a8a98] mt-0.5">{dateStr}</p>
         </div>
       </div>
 
-      {/* Why a punch could not be placed, to the person it happened to.
-          They see "Not recorded" otherwise and have no idea whether that is
-          their doing, their phone's, or a fault. Each cause has a different
-          thing to try. */}
+      {/* Alerts */}
       {workMode === 'unknown' && (
-        <div className="bg-slate-50 border border-slate-200 text-slate-600 rounded-2xl px-4 py-3 flex items-start gap-3 text-sm">
-          <MapPin size={16} className="flex-shrink-0 mt-0.5 text-slate-400" />
+        <div className="bg-white border border-[#ececf2] text-[#4a4a5a] rounded-2xl px-4 py-3 flex items-start gap-3 text-[13px]">
+          <MapPin size={16} className="flex-shrink-0 mt-0.5 text-[#9a9aa8]" />
           <span>
             {!record?.hasCoords
               ? 'Your check-in was recorded, but your location was not shared — so it could not be marked as office or work from home. Allow location for this site and check in from your phone next time.'
@@ -140,133 +152,168 @@ export default function CheckInOut() {
           </span>
         </div>
       )}
-
-      {/* GPS status banner — surfaces denial/timeout instead of failing silently */}
       {gpsError && (
-        <div className="bg-amber-50 border border-amber-200 text-amber-800 rounded-2xl px-4 py-3 flex items-center gap-3 text-sm">
+        <div className="bg-[#fdf4e3] border border-[#f3dfb4] text-[#7a5208] rounded-2xl px-4 py-3 flex items-center gap-3 text-[13px]">
           <WifiOff size={16} className="flex-shrink-0" />
-          <span className="flex-1">Location unavailable: {gpsError}. Check-in will still work, but Work Mode can't be detected.</span>
-          <button onClick={refreshGps} className="flex items-center gap-1 font-semibold text-amber-700 hover:text-amber-900 flex-shrink-0">
-            <RefreshCw size={13} /> Retry
-          </button>
+          <span className="flex-1">Location unavailable: {gpsError}. Check-in still works, but work mode can't be detected.</span>
+          <button onClick={refreshGps} className="flex items-center gap-1 font-semibold flex-shrink-0"><RefreshCw size={13} /> Retry</button>
         </div>
       )}
       {gpsWarning && (
-        <div className="bg-red-50 border border-red-200 text-red-700 rounded-2xl px-4 py-3 flex items-center gap-3 text-sm">
-          <AlertTriangle size={16} className="flex-shrink-0" />
-          <span>{gpsWarning}</span>
+        <div className="bg-[#fdecec] border border-[#f6c6c6] text-[#a32f2f] rounded-2xl px-4 py-3 flex items-center gap-3 text-[13px]">
+          <AlertTriangle size={16} className="flex-shrink-0" /><span>{gpsWarning}</span>
         </div>
       )}
 
+      <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_1fr] gap-5 items-stretch">
+        {/* ── The clock ── */}
+        <section className="att-today !p-8 flex flex-col items-center text-center">
+          <span className={`ci-state ci-state-${state}`}>
+            <i />{state === 'in' ? 'You are checked in' : state === 'done' ? 'Day complete' : 'Not checked in yet'}
+          </span>
 
-      {/* Attendance card */}
-      <div className="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm">
-        <h3 className="font-display font-semibold text-slate-800 mb-5">Today's Attendance</h3>
-        {loading ? (
-          <div className="flex justify-center py-8"><div className="w-6 h-6 border-4 border-brand-500 border-t-transparent rounded-full animate-spin" /></div>
-        ) : (
-          <>
-            {/* Times grid */}
-            <div className="grid grid-cols-3 gap-3 mb-5">
+          <div className="relative w-[260px] h-[260px] mt-6">
+            {state === 'in' && <><span className="ci-halo" /><span className="ci-halo ci-halo-2" /></>}
+            <svg viewBox="0 0 260 260" className="absolute inset-0 w-full h-full -rotate-90">
+              <circle cx="130" cy="130" r={R} fill="none" stroke="rgba(255,255,255,.08)" strokeWidth="10" />
+              {/* hour ticks */}
+              {Array.from({ length: 60 }).map((_, i) => (
+                <line key={i} x1="130" y1={i % 5 === 0 ? 8 : 12} x2="130" y2="16" stroke={`rgba(255,255,255,${i % 5 === 0 ? .35 : .12})`} strokeWidth={i % 5 === 0 ? 2 : 1}
+                  transform={`rotate(${i * 6} 130 130)`} />
+              ))}
+              <circle cx="130" cy="130" r={R} fill="none" stroke="url(#ciGrad)" strokeWidth="10" strokeLinecap="round"
+                strokeDasharray={C} strokeDashoffset={C * (1 - dayPct)} style={{ transition: 'stroke-dashoffset 1s linear' }} />
+              <defs>
+                <linearGradient id="ciGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#7fd49b" /><stop offset="100%" stopColor="#33c2ea" />
+                </linearGradient>
+              </defs>
+            </svg>
+            {/* seconds orbit */}
+            <div className="absolute inset-0" style={{ transform: `rotate(${secAngle}deg)`, transition: ist.getSeconds() === 0 ? 'none' : 'transform .35s cubic-bezier(.4,2.2,.6,1)' }}>
+              <span className="absolute left-1/2 top-[2px] -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-white shadow-[0_0_12px_rgba(255,255,255,.9)]" />
+            </div>
+            <div className="absolute inset-0 flex flex-col items-center justify-center">
+              <p className="text-[54px] font-semibold leading-none tabular-nums tracking-tight">
+                {hh}<span className="ci-colon">:</span>{mm}
+              </p>
+              <p className="text-[14px] text-white/60 mt-2 tabular-nums">
+                <span key={ss} className="nx-tick inline-block">{ss}</span>s <span className="uppercase ml-1">{ampm}</span>
+              </p>
+              <p className="text-[11.5px] text-white/45 mt-3">{Math.round(dayPct * 100)}% of your shift</p>
+            </div>
+          </div>
+
+          <span className="mt-5 inline-flex items-center gap-2 text-[12.5px] font-medium px-3 py-1.5 rounded-full bg-white/10">
+            {workMode === 'office' ? <Building2 size={13} /> : workMode === 'wfh' ? <Home size={13} /> : <MapPin size={13} />}
+            {modeLabel}{workModeDetail && workMode && workMode !== 'unknown' ? <span className="text-white/55">· {workModeDetail}</span> : null}
+          </span>
+
+          {/* The one action */}
+          <div className="w-full max-w-[320px] mt-6">
+            {loading ? (
+              <div className="h-14 flex items-center justify-center"><div className="w-6 h-6 border-[3px] border-white/30 border-t-white rounded-full animate-spin" /></div>
+            ) : !record?.checkIn ? (
+              <button onClick={handleCheckIn} disabled={actionLoading} className="ci-btn ci-btn-in">
+                {actionLoading ? <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <><LogIn size={20} /> Check in</>}
+              </button>
+            ) : isCheckedIn ? (
+              <button onClick={handleCheckOut} disabled={actionLoading} className="ci-btn ci-btn-out">
+                {actionLoading ? <span className="w-5 h-5 border-2 border-[#17113d]/30 border-t-[#17113d] rounded-full animate-spin" /> : <><LogOut size={20} /> Check out</>}
+              </button>
+            ) : (
+              <div className="h-14 rounded-2xl bg-white/10 flex items-center justify-center gap-2 text-[15px] font-semibold"><CheckCircle size={18} className="text-[#7fd49b]" /> Day complete · {workingHours}</div>
+            )}
+            {isCheckedIn && !forgotCheckout && <p className="text-[12.5px] text-white/60 mt-3">In since {fmt.instant(firstIn)} · <span className="text-white font-semibold tabular-nums">{workedLabel}</span> worked</p>}
+            {isCheckedIn && forgotCheckout && <p className="text-[12.5px] text-[#f2c26b] mt-3">Still open from {fmt.instant(firstIn)} — looks like a missed check-out. Check out now, or raise a regularization.</p>}
+          </div>
+        </section>
+
+        {/* ── Today ── */}
+        <div className="flex flex-col gap-5">
+          <section className="att-kpi !p-6">
+            <div className="flex items-center justify-between">
+              <p className="text-[15px] font-semibold text-[#17113d]">Today</p>
+              {record?.status && <span className={`text-[11.5px] font-semibold px-2.5 py-1 rounded-full capitalize ${record.status === 'present' ? 'bg-[#e8f5ec] text-[#2f8f4e]' : record.status === 'late' ? 'bg-[#fdf4e3] text-[#a06a0a]' : record.status === 'absent' ? 'bg-[#fdecec] text-[#c43b3b]' : 'bg-[#ecebf6] text-[#2a2260]'}`}>{record.status}</span>}
+            </div>
+            <div className="grid grid-cols-3 gap-2.5 mt-4">
               {[
-                ['Check In', fmt.instant(record?.sessions?.[0]?.checkIn || record?.checkIn) || '—'],
-                ['Check Out', fmt.instant(record?.checkOut) || '—'],
-                ['Work Hours', workingHours || (isCheckedIn ? 'In Progress' : '—')],
-              ].map(([label, val]) => (
-                <div key={label} className="text-center p-4 bg-slate-50 rounded-xl border border-slate-100">
-                  <p className="text-sm text-slate-400 mb-1.5">{label}</p>
-                  <p className="font-semibold text-slate-700 text-base">{val}</p>
+                [LogIn, 'Check in', fmt.instant(firstIn) || '—', '#2f8f4e', '#e8f5ec'],
+                [LogOut, 'Check out', fmt.instant(record?.checkOut) || '—', '#2a2260', '#ecebf6'],
+                [Clock, 'Worked', workingHours || (isCheckedIn ? workedLabel : '—'), '#a06a0a', '#fdf4e3'],
+              ].map(([I, l, v, fg, bg]) => (
+                <div key={l} className="rounded-xl bg-[#f8f8fb] p-3.5">
+                  <span className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: bg, color: fg }}><I size={14} /></span>
+                  <p className="text-[11.5px] text-[#8a8a98] mt-2.5">{l}</p>
+                  <p className="text-[15px] font-semibold text-[#17113d] tabular-nums mt-0.5">{v}</p>
                 </div>
               ))}
             </div>
 
-            {/* Status badge */}
-            {record?.status && (
-              <div className={`flex items-center gap-2 justify-center mb-5 px-4 py-2 rounded-full text-base font-semibold w-fit mx-auto border ${STATUS_COLORS[record.status] || 'bg-slate-100 text-slate-600 border-slate-200'}`}>
-                <CheckCircle size={14} /><span className="capitalize">{record.status}</span>
-              </div>
-            )}
-
-            {/* Check-in button */}
-            {!record?.checkIn && (
-              <button onClick={handleCheckIn} disabled={actionLoading}
-                className="w-full bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-500 hover:to-brand-400 text-white font-bold py-4 rounded-xl flex items-center justify-center gap-3 text-xl transition-all shadow-lg shadow-brand-500/30 disabled:opacity-60 mb-3 active:scale-[0.99]">
-                {actionLoading ? (
-                  <div className="w-6 h-6 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                ) : (
-                  <><LogIn size={22} /><span>Check In</span></>
-                )}
-              </button>
-            )}
-
-            {/* Check-out button */}
-            {isCheckedIn && (
-              <button onClick={handleCheckOut} disabled={actionLoading}
-                className="w-full bg-gradient-to-r from-rose-500 to-rose-400 hover:from-rose-400 hover:to-rose-300 text-white font-bold py-4 rounded-xl flex items-center justify-center gap-3 text-xl transition-all shadow-lg shadow-rose-500/25 disabled:opacity-60 active:scale-[0.99]">
-                {actionLoading ? (
-                  <div className="w-6 h-6 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                ) : (
-                  <><LogOut size={22} /><span>Check Out</span></>
-                )}
-              </button>
-            )}
-
-            {/* Day complete */}
-            {isCheckedOut && (
-              <div className="w-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold py-4 rounded-xl flex items-center justify-center gap-3 text-lg">
-                <CheckCircle size={20} /><span>Day Complete · {workingHours}</span>
-              </div>
-            )}
-
-            {/* Live elapsed timer */}
-            {isCheckedIn && !forgotCheckout && (
-              <p className="text-center text-sm text-slate-400 mt-3">
-                Clocked in at {fmt.instant(record?.sessions?.[0]?.checkIn || record.checkIn)} · {Math.floor(elapsed / 3600)}h {Math.floor((elapsed % 3600) / 60)}m worked today
-              </p>
-            )}
-
-            {/* The session stopped being credible hours ago. The clock is
-                frozen rather than running on, so say why — a stuck timer with
-                no explanation is what sent people looking for a refresh. */}
-            {isCheckedIn && forgotCheckout && (
-              <p className="text-center text-sm text-amber-600 mt-3">
-                Still open from {fmt.instant(record?.sessions?.[0]?.checkIn || record.checkIn)} — it looks like the check-out was missed.
-                Check out now to close the day, or raise a regularization to correct the time.
-              </p>
-            )}
-
-            {/* Sessions list */}
-            {record?.sessions && record.sessions.length > 0 && (
-              <div className="mt-3 space-y-1.5">
+            {/* Sessions as a timeline */}
+            {record?.sessions?.length > 0 && (
+              <div className="mt-5 relative pl-5">
+                <span className="absolute left-[5px] top-1.5 bottom-1.5 w-[2px] rounded-full bg-[#ececf2]" />
                 {record.sessions.map((s, i) => (
-                  <div key={i} className="flex items-center justify-between text-sm bg-slate-50 rounded-lg px-3 py-2 border border-slate-100">
-                    <span className="text-slate-500 font-medium">Session {i + 1}</span>
-                    <span className="text-slate-700">
-                      {fmt.instant(s.checkIn)}
-                      {' → '}
-                      {s.checkOut ? fmt.instant(s.checkOut) : <span className="text-emerald-600">Active</span>}
-                    </span>
-                    {parseFloat(s.sessionHours) > 0 && (
-                      <span className="text-slate-400 text-xs">{Math.floor(s.sessionHours)}h {Math.round((s.sessionHours % 1) * 60)}m</span>
-                    )}
+                  <div key={i} className="relative flex items-center gap-3 py-1.5 nx-node" style={{ animationDelay: `${i * 90}ms` }}>
+                    <span className={`absolute -left-5 w-3 h-3 rounded-full border-2 border-white ${s.checkOut ? 'bg-[#2a2260]' : 'bg-[#2f8f4e] nx-pulse'}`} style={{ '--nx-ring': 'rgba(47,143,78,.5)' }} />
+                    <span className="text-[12.5px] font-semibold text-[#17113d] w-20">Session {i + 1}</span>
+                    <span className="text-[12.5px] text-[#4a4a5a] flex-1">{fmt.instant(s.checkIn)} → {s.checkOut ? fmt.instant(s.checkOut) : <span className="text-[#2f8f4e] font-semibold">now</span>}</span>
+                    {parseFloat(s.sessionHours) > 0 && <span className="text-[11.5px] text-[#9a9aa8] tabular-nums">{Math.floor(s.sessionHours)}h {Math.round((s.sessionHours % 1) * 60)}m</span>}
                   </div>
                 ))}
               </div>
             )}
-          </>
-        )}
-      </div>
+          </section>
 
-      {/* Policy info */}
-      <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm">
-        <h3 className="font-display font-semibold text-slate-800 mb-3 text-base">Attendance Policy</h3>
-        <div className="space-y-2">
-          {[['Standard Hours', '9:00 AM – 6:00 PM'], ['Grace Period', '15 minutes'], ['Late Mark', 'After 9:30 AM'], ['Half Day', 'Less than 4 hours'], ['Work Mode', 'Office / Work From Home']].map(([k, v]) => (
-            <div key={k} className="flex justify-between items-center py-1.5 border-b border-slate-50 last:border-0">
-              <span className="text-slate-500 text-sm">{k}</span>
-              <span className="text-slate-700 text-sm font-medium">{v}</span>
+          {/* Policy, as a picture of the day */}
+          <section className="att-kpi !p-6 flex-1">
+            <p className="text-[15px] font-semibold text-[#17113d]">How your day is counted</p>
+            <p className="text-[12.5px] text-[#8a8a98] mt-0.5">
+              {rules ? <>Your {rules.name || 'shift'} starts at {hm(DAY_START)}{rules.grace ? `, with ${rules.grace} minutes' grace` : ''}.
+                {rules.lateAfter != null && <> After {hm(rules.lateAfter)} you're marked late.</>}
+                {rules.halfDay != null && <> Under {hrs(rules.halfDay)} counts as a half day.</>}</> : 'Loading your shift…'}
+            </p>
+            {(() => {
+              const PH = [
+                { at: DAY_START, n: 'Shift starts', c: '#2f8f4e', bg: '#e8f5ec' },
+                rules?.grace ? { at: DAY_START + rules.grace, n: 'Grace ends', c: '#a06a0a', bg: '#fdf4e3' } : null,
+                rules?.lateAfter != null && rules.lateAfter > DAY_START ? { at: rules.lateAfter, n: 'Late mark', c: '#c43b3b', bg: '#fdecec' } : null,
+                { at: DAY_END, n: 'Shift ends', c: '#2a2260', bg: '#ecebf6' },
+              ].filter(Boolean)
+                .filter((p, i, a) => a.findIndex(q => q.at === p.at) === i)
+                .sort((a, b) => a.at - b.at)
+                .map(p => ({ ...p, t: hm(p.at) }));
+              const n = PH.length, seg = 100 / n;
+              const cur = PH.reduce((k, p, i) => (mins >= p.at ? i : k), -1);
+              return (
+                <div className="relative mt-5 grid gap-2" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
+                  <span className="absolute top-[19px] h-[2px] bg-[#ececf2]" style={{ left: `${seg / 2}%`, right: `${seg / 2}%` }} />
+                  <span className="absolute top-[19px] h-[2px] bg-gradient-to-r from-[#2f8f4e] via-[#e3a21a] to-[#2a2260] transition-[width] duration-1000"
+                    style={{ left: `${seg / 2}%`, width: `${Math.max(0, Math.min(n - 1, cur + (cur < n - 1 && cur >= 0 ? (mins - PH[cur].at) / (PH[cur + 1].at - PH[cur].at) : 0))) * seg}%` }} />
+                  {PH.map((p, i) => {
+                    const reached = i <= cur;
+                    const now = i === cur;
+                    return (
+                      <div key={p.t} className="relative flex flex-col items-center text-center">
+                        <span className={`relative z-10 w-10 h-10 rounded-full flex items-center justify-center text-[11px] font-bold ring-4 ring-white transition-all ${now ? 'scale-110 nx-pulse' : ''}`}
+                          style={{ background: reached ? p.c : '#f1f1f5', color: reached ? '#fff' : '#9a9aa8', '--nx-ring': `${p.c}66` }}>
+                          {i + 1}
+                        </span>
+                        <span className="text-[12.5px] font-semibold text-[#17113d] mt-2">{p.t}</span>
+                        <span className="text-[11px] px-2 py-0.5 rounded-full mt-1 font-medium" style={{ background: p.bg, color: p.c }}>{p.n}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+            <div className="h-5" />
+            <div className="grid grid-cols-2 gap-2 text-[12px]">
+              <div className="rounded-xl bg-[#f8f8fb] px-3 py-2"><span className="text-[#8a8a98]">{rules?.name || 'Your shift'}</span><p className="font-semibold text-[#17113d]">{hm(DAY_START)} – {hm(DAY_END)}</p></div>
+              <div className="rounded-xl bg-[#f8f8fb] px-3 py-2"><span className="text-[#8a8a98]">Full day needs</span><p className="font-semibold text-[#17113d]">{rules?.fullDay != null ? `${hrs(rules.fullDay)} worked` : '—'}</p></div>
             </div>
-          ))}
+          </section>
         </div>
       </div>
     </div>

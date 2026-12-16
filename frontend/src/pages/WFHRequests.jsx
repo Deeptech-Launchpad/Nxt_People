@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, CheckCircle, CheckCheck, XCircle, Home, Eye } from 'lucide-react';
+import { Plus, Check, CheckCheck, X, Home, Eye, Clock, Send, UserCheck, Laptop, CalendarCheck } from 'lucide-react';
+import FlowGuide from '../components/FlowGuide';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
@@ -66,78 +67,121 @@ export default function WFHRequests() {
   const pendingCount = pending.filter(r => r.status === 'pending').length;
   const displayList = tab === 'my' ? myRequests : pending;
 
+  /* Numbers that answer "where do I stand?" */
+  const now = new Date();
+  const D0 = (d) => new Date(String(d).slice(0, 10) + 'T00:00:00');
+  const thisMonth = myRequests.filter(r => { const d = D0(r.date); return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear(); });
+  const approvedMonth = thisMonth.filter(r => r.status === 'approved').length;
+  const waiting = myRequests.filter(r => r.status === 'pending').length;
+  const todayKey = now.toLocaleDateString('en-CA');
+  const upcoming = myRequests
+    .filter(r => r.status !== 'rejected' && String(r.date).slice(0, 10) >= todayKey)
+    .sort((a, b) => D0(a.date) - D0(b.date))[0];
+  const stage = waiting > 0 ? 1 : upcoming ? 2 : -1;
+  const PILL = { pending: 'bg-[#fdf4e3] text-[#a06a0a]', approved: 'bg-[#e8f5ec] text-[#2f8f4e]', rejected: 'bg-[#fdecec] text-[#c43b3b]' };
+
   return (
-    <div className="p-5 space-y-5">
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-        <div className="flex items-center justify-between p-5 border-b border-slate-100">
-          <div>
-            <h3 className="font-display font-semibold text-slate-800">Work From Home Requests</h3>
-            <p className="text-slate-400 text-base mt-0.5">Apply to work remotely on specific dates</p>
+    <div className="min-h-full bg-[#f6f7fa] px-6 py-5 space-y-5">
+      {/* ── Header ── */}
+      <div className="flex flex-wrap items-end gap-4">
+        <div className="mr-auto">
+          <h1 className="text-[22px] font-semibold text-[#17113d] tracking-[-0.01em]">Work from home</h1>
+          <p className="text-[13px] text-[#8a8a98] mt-0.5">Ask a day ahead, work from anywhere, and your attendance stays right.</p>
+        </div>
+        <button onClick={() => setModal(true)} className="h-10 px-4 rounded-xl text-[13.5px] font-semibold text-white bg-[#2a2260] hover:bg-[#1f184d] flex items-center gap-1.5 shadow-[0_10px_22px_-12px_rgba(42,34,96,.8)]">
+          <Plus size={15} /> Request WFH
+        </button>
+      </div>
+
+      {/* ── How it works + where you are ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1.6fr_1fr] gap-5">
+        <section className="att-kpi !p-6">
+          <div className="flex items-center justify-between mb-5">
+            <p className="text-[15px] font-semibold text-[#17113d]">How it works</p>
+            {stage >= 0 && <span className="text-[11.5px] font-semibold px-2.5 py-1 rounded-full bg-[#ecebf3] text-[#2a2260]">You're at step {stage + 1}</span>}
           </div>
-          <button onClick={() => setModal(true)} className="flex items-center gap-2 bg-brand-600 hover:bg-brand-500 text-white px-4 py-2.5 rounded-xl text-base font-medium transition-colors shadow-sm shadow-brand-500/25">
-            <Plus size={16} /> Apply WFH
-          </button>
+          <FlowGuide active={stage} steps={[
+            { icon: Send, title: 'Request', text: 'Pick the day and add a short reason' },
+            { icon: UserCheck, title: 'Manager review', text: 'Your manager gets it instantly' },
+            { icon: Laptop, title: 'Work remotely', text: 'Check in from home as usual' },
+            { icon: CalendarCheck, title: 'Counted present', text: 'Attendance marks it as WFH' },
+          ]} />
+        </section>
+        <section className="grid grid-cols-2 gap-4">
+          <div className="att-kpi !p-5 flex flex-col">
+            <span className="w-9 h-9 rounded-xl bg-[#e8f5ec] text-[#2f8f4e] flex items-center justify-center"><Home size={17} /></span>
+            <p className="text-[28px] font-semibold text-[#17113d] mt-3 leading-none tabular-nums">{approvedMonth}</p>
+            <p className="text-[12px] text-[#8a8a98] mt-1.5">WFH days approved this month</p>
+          </div>
+          <div className="att-kpi !p-5 flex flex-col">
+            <span className="w-9 h-9 rounded-xl bg-[#fdf4e3] text-[#a06a0a] flex items-center justify-center"><Clock size={17} /></span>
+            <p className="text-[28px] font-semibold text-[#17113d] mt-3 leading-none tabular-nums">{waiting}</p>
+            <p className="text-[12px] text-[#8a8a98] mt-1.5">Waiting for approval</p>
+          </div>
+          <div className="col-span-2 rounded-2xl px-4 py-3 bg-[#f2f1f9] text-[#2a2260] text-[12.5px] flex items-center gap-2.5">
+            <CalendarCheck size={16} className="flex-shrink-0" />
+            {upcoming
+              ? <span>Next WFH day: <b className="font-semibold">{D0(upcoming.date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' })}</b>{upcoming.status === 'pending' ? ' · awaiting approval' : ''}</span>
+              : <span>No WFH days planned. Need one? Request it in a few seconds.</span>}
+          </div>
+        </section>
+      </div>
+
+      {/* ── Requests ── */}
+      <section className="bg-white rounded-2xl border border-[#ececf2] shadow-[0_10px_26px_-22px_rgba(23,17,61,.25)] overflow-hidden">
+        <div className="flex items-center gap-5 px-5 py-3.5 border-b border-[#efeff4]">
+          {isApprover(user) ? [['my', 'My requests', 0], ['pending', 'Team to review', pendingCount]].map(([id, label, n]) => (
+            <button key={id} onClick={() => setTab(id)}
+              className={`relative h-9 text-[14px] transition-colors ${tab === id ? 'font-semibold text-[#17113d]' : 'font-medium text-[#8a8a98] hover:text-[#17113d]'}`}>
+              {label}
+              {n > 0 && <span className="ml-1.5 text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-[#fdf4e3] text-[#a06a0a]">{n}</span>}
+              {tab === id && <span className="nx-ul absolute left-0 right-0 -bottom-[15px] h-[2.5px] rounded-full bg-[#2a2260]" />}
+            </button>
+          )) : <h2 className="text-[15px] font-semibold text-[#17113d]">My requests</h2>}
         </div>
 
-        {isApprover(user) && (
-          <div className="flex border-b border-slate-100">
-            {[['my', 'My Requests'], ['pending', `Team Requests (${pendingCount} pending)`]].map(([id, label]) => (
-              <button key={id} onClick={() => setTab(id)}
-                className={`px-6 py-3.5 text-base font-medium border-b-2 transition-colors ${tab === id ? 'border-brand-600 text-brand-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-
         {loading ? (
-          <div className="flex justify-center py-12"><div className="w-6 h-6 border-4 border-brand-500 border-t-transparent rounded-full animate-spin" /></div>
+          <div className="flex justify-center py-16"><div className="w-6 h-6 border-[3px] border-[#2a2260] border-t-transparent rounded-full animate-spin" /></div>
+        ) : displayList.length === 0 ? (
+          <div className="text-center py-14 px-6">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-[#ecebf3] flex items-center justify-center text-[#2a2260]"><Home size={24} /></div>
+            <p className="text-[14.5px] font-semibold text-[#17113d] mt-4">{tab === 'pending' ? 'Nothing to review' : 'No WFH requests yet'}</p>
+            <p className="text-[12.5px] text-[#8a8a98] mt-1">{tab === 'pending' ? "You're all caught up." : 'Your requests and their approval status will show up here.'}</p>
+          </div>
         ) : (
-          <div className="divide-y divide-slate-50">
-            {displayList.length === 0 ? (
-              <div className="text-center py-16"><Home size={32} className="text-slate-200 mx-auto mb-3" /><p className="text-slate-400">No WFH requests found</p></div>
-            ) : displayList.map(r => (
-              <div key={r._id} className="p-5 flex items-center justify-between gap-4">
-                <div className="flex items-start gap-4">
-                  <div className="w-10 h-10 bg-indigo-50 rounded-xl flex items-center justify-center text-indigo-600 flex-shrink-0">
-                    <Home size={18} />
+          <div className="divide-y divide-[#f1f1f5]">
+            {displayList.map(r => {
+              const d = D0(r.date);
+              const canAct = tab === 'pending' && r.status === 'pending' && r.canAct && r.employee?._id !== user?._id;
+              return (
+                <div key={r._id} className="px-5 py-4 flex items-center gap-4 hover:bg-[#fafafc] transition-colors">
+                  <span className="w-[46px] h-[50px] rounded-xl bg-[#f6f6f9] flex flex-col items-center justify-center flex-shrink-0">
+                    <span className="text-[10px] font-semibold uppercase text-[#9a9aa8]">{d.toLocaleDateString('en-US', { month: 'short' })}</span>
+                    <span className="text-[17px] font-semibold text-[#17113d] leading-none mt-0.5">{d.getDate()}</span>
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    {tab === 'pending' && <p className="text-[12px] text-[#8a8a98] mb-0.5"><span className="font-semibold text-[#17113d]">{r.employee?.firstName} {r.employee?.lastName}</span> · {r.employee?.department}</p>}
+                    <p className="text-[14px] font-semibold text-[#17113d]">{d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+                    <p className="text-[12.5px] text-[#8a8a98] mt-0.5 truncate">{r.reason}</p>
+                    {r.rejectionReason && <p className="text-[12px] text-[#c43b3b] mt-0.5 truncate">Not approved: {r.rejectionReason}</p>}
                   </div>
-                  <div>
-                    {tab === 'pending' && <p className="font-semibold text-slate-700 text-base">{r.employee?.firstName} {r.employee?.lastName} <span className="text-sm text-slate-400">· {r.employee?.department}</span></p>}
-                    <p className="font-medium text-slate-700 text-base">{new Date(String(r.date).slice(0,10) + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
-                    <p className="text-sm text-slate-400 mt-0.5">{r.reason}</p>
-                    {r.rejectionReason && <p className="text-sm text-red-500 mt-0.5">Rejected: {r.rejectionReason}</p>}
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <span className={`min-w-[78px] text-center text-[11.5px] px-2.5 py-1 rounded-full font-semibold capitalize ${PILL[r.status] || 'bg-[#f1f1f5] text-[#6b6b7b]'}`}>{r.status}</span>
+                    {canAct && (
+                      <>
+                        <button onClick={() => handleAction(r._id, 'approved')} disabled={!!actionLoading} className="hm-act hm-act-ok"><Check size={14} /> Approve</button>
+                        <button onClick={() => handleAction(r._id, 'approved', undefined, true)} disabled={!!actionLoading} className="hm-act hm-act-view" title="Approve all levels"><CheckCheck size={14} /></button>
+                        <button onClick={() => { setRejectModal(r._id); setRejectReason(''); }} className="hm-act hm-act-no" title="Reject"><X size={14} /></button>
+                      </>
+                    )}
+                    <button onClick={() => setDetailWfh(r)} className="att-icon-btn" title="View details"><Eye size={15} /></button>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  <button onClick={() => setDetailWfh(r)} className="flex items-center gap-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors">
-                    <Eye size={13} /> View
-                  </button>
-                  {tab === 'pending' && r.status === 'pending' && r.canAct && r.employee?._id !== user?._id && (
-                    <>
-                      <button onClick={() => handleAction(r._id, 'approved')} disabled={!!actionLoading}
-                        className="flex items-center gap-1.5 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors disabled:opacity-50">
-                        <CheckCircle size={13} /> Approve
-                      </button>
-                      <button onClick={() => handleAction(r._id, 'approved', undefined, true)} disabled={!!actionLoading}
-                        className="flex items-center gap-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors disabled:opacity-50">
-                        <CheckCheck size={13} /> Approve All
-                      </button>
-                      <button onClick={() => { setRejectModal(r._id); setRejectReason(''); }}
-                        className="flex items-center gap-1.5 bg-red-50 text-red-500 hover:bg-red-100 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors">
-                        <XCircle size={13} /> Reject
-                      </button>
-                    </>
-                  )}
-                  {!(tab === 'pending' && r.status === 'pending' && r.canAct) && (
-                    <span className={`text-sm px-2.5 py-1 rounded-full font-medium capitalize ${STATUS_STYLE[r.status] || 'bg-slate-100 text-slate-500'}`}>{r.status}</span>
-                  )}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
-      </div>
+      </section>
 
       {detailWfh && (
         <LeaveDetailModal
@@ -171,7 +215,7 @@ export default function WFHRequests() {
       )}
 
       {rejectModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-[#0e0a26]/45 backdrop-blur-[2px] z-[1000] flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl p-6">
             <h3 className="font-display font-semibold text-slate-800 mb-4">Reject WFH Request</h3>
             <textarea value={rejectReason} onChange={e => setRejectReason(e.target.value)} rows={3} placeholder="Reason (optional)..."

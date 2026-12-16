@@ -384,7 +384,12 @@ async function resolveRequestTheme(requestType) {
   if (requestType === 'regularization') return { ...DEFAULT_REQUEST_THEME, heading }; // see comment above
   const r = await pool.query(`SELECT color FROM leave_types WHERE code = $1 LIMIT 1`, [requestType]).catch(() => ({ rows: [] }));
   const color = r.rows[0]?.color;
-  return color ? themeFromColor(color, heading) : { ...DEFAULT_REQUEST_THEME, heading };
+  // Only a plain #rgb / #rrggbb is trusted. The colour goes straight into the
+  // email's <style> block, so anything else (a colour name, rgb(), or text with
+  // ; or }) would give broken tints at best and injected CSS at worst.
+  return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(color || '').trim())
+    ? themeFromColor(String(color).trim(), heading)
+    : { ...DEFAULT_REQUEST_THEME, heading };
 }
 
 /**

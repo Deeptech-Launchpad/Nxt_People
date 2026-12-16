@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Upload, X, Check } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Upload, X, Check, Sparkles, Eye } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { isFullAccess } from '../utils/roles';
+import { SMART_MODES, isSmart, resolveSmart } from '../utils/smartCover';
 
 // Choosing the banner on My Space.
 //
@@ -31,14 +33,25 @@ export const loadCovers = () => {
 
 // A cover is either one of those banners (preset:name) or a file somebody
 // uploaded. Both end up as a background image; only the path differs.
-export const coverUrl = (cover, covers) => {
+const PHOTO_ALIAS = { 'day-morning': 'photo-kovai-hills', 'day-evening': 'photo-city', 'day-night': 'photo-city' };
+export const coverUrl = (cover, covers, ctx) => {
   if (!cover) return null;
+  if (isSmart(cover)) {
+    const mode = cover.slice(6);
+    const { key } = resolveSmart(mode === 'photo' ? 'auto' : mode, ctx || {});
+    const find = (k) => (covers || []).find(c => c.key === k)?.url;
+    // "photo" mode prefers a real photograph of the same theme, falling back to the drawn art.
+    return (mode === 'photo' && (find(`photo-${key}`) || find(PHOTO_ALIAS[key]))) || find(key) || null;
+  }
   if (cover.startsWith('preset:')) {
     const key = cover.slice(7);
     return (covers || []).find(c => c.key === key)?.url || null;
   }
   return cover;
 };
+
+/** Short chip for a smart banner on a personal day (birthday, anniversary…). */
+export const coverBadge = (cover, ctx) => (isSmart(cover) ? resolveSmart(cover.slice(6) === 'photo' ? 'auto' : cover.slice(6), ctx || {}).badge : null);
 
 export const coverStyle = (cover, covers) => {
   const url = coverUrl(cover, covers);
@@ -69,172 +82,260 @@ export function useCanChangeCover() {
   return allowed;
 }
 
-export default function CoverImageDialog({ open, onClose, onChanged }) {
+export default function CoverImageDialog({ open, onClose, onChanged, onPreview, smartCtx }) {
   const { user } = useAuth();
   const admin = isFullAccess(user);
   const [state, setState] = useState(null);
   const [covers, setCovers] = useState([]);
   const [busy, setBusy] = useState(false);
-  // Which cover is being set: this person's own, or the one everybody without
-  // a choice of their own sees. Administrators start on the organization one,
-  // because that is what they came here to change.
   const [scope, setScope] = useState(admin ? 'org' : 'self');
+  // The selection is only applied on "Apply".
+  // undefined = untouched, null = animated default, string = preset/upload.
+  const [pick, setPick] = useState(undefined);
+  const [file, setFile] = useState(null);
+  const [fileUrl, setFileUrl] = useState(null);
+  const [drag, setDrag] = useState(false);
+  // An administrator applying to everyone may still have a personal banner of
+  // their own, which wins on their screen — so offer to clear it.
+  const [alsoMine, setAlsoMine] = useState(true);
   const ownFile = useRef(null);
 
   const load = () => api.get('/cover-image')
     .then(r => setState(r.data.data))
     .catch(() => setState(null));
 
-  useEffect(() => { if (open) load(); }, [open]);
+  useEffect(() => { if (open) { load(); setPick(undefined); setFile(null); } }, [open]);
   useEffect(() => { loadCovers().then(setCovers); }, []);
+  useEffect(() => { setPick(undefined); setFile(null); }, [scope]);
+  useEffect(() => {
+    if (!file) { setFileUrl(null); return undefined; }
+    const u = URL.createObjectURL(file);
+    setFileUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [file]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  // Live preview on the real banner; restored when the panel closes.
+  const livePreview = !open || !state ? undefined
+    : file ? fileUrl
+    : pick !== undefined ? (pick === null ? null : coverUrl(pick, covers, smartCtx))
+    : undefined;
+  useEffect(() => { onPreview?.(livePreview); }, [livePreview]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onPreview?.(undefined), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!open) onPreview?.(undefined); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!open || !state) return null;
 
+  // Groups are derived from the file-name prefix (day-, fest-, team-, moment-), so new art needs no code change.
+  const ANIMATED = new Set(['aurora-flow', 'neon-waves', 'ocean-waves', 'network-glow', 'city-lights', 'sunrise-hills', 'starfield', 'hex-tech', 'golden-bokeh', 'growth-lines', 'brand-float', 'liquid-gradient']);
+  const QUOTED = new Set(['midnight-aurora', 'galaxy', 'deep-ocean', 'forest-night', 'city-night', 'dusk-glow', 'brand-night', 'neon-lines', 'ember']);
+  const ART = new Set(['kovai-hills', 'people-network', 'career-path']);
+  const pre = (p) => (c) => c.key.startsWith(p);
+  const taken = (c) => /^(photo|day|fest|team|moment)-/.test(c.key) || ART.has(c.key);
+
   const canChange = state.allowSystemOptions || state.allowCustomUpload;
   const forOrg = admin && scope === 'org';
-  const current = forOrg ? state.orgCover : state.own;
+  const saved = (forOrg ? state.orgCover : state.own) || null;
+  const selected = file ? '__file__' : pick !== undefined ? pick : saved;
+  const dirty = !!file || (pick !== undefined && pick !== saved);
+  const previewUrl = file ? fileUrl : coverUrl(selected, covers, smartCtx);
+  const showPresets = state.allowSystemOptions || forOrg;
+  const showUpload = state.allowCustomUpload || forOrg;
 
-  const done = async (message) => {
-    await load();
-    onChanged?.();
-    toast.success(message);
-    onClose();
+  const takeFile = (f) => {
+    if (!f) return;
+    if (!/\.(jpe?g|png|webp)$/i.test(f.name)) { toast.error('Use a JPG, PNG or WebP image'); return; }
+    if (f.size > 8 * 1024 * 1024) { toast.error('That image is over 8MB'); return; }
+    setFile(f);
+    setPick(undefined);
   };
 
-  const choose = async (cover) => {
+  const apply = async () => {
     setBusy(true);
     try {
-      await api.put(forOrg ? '/cover-image/org' : '/cover-image', { cover });
-      await done(forOrg ? 'Organization cover updated'
-        : (cover ? 'Cover updated' : 'Using the company banner'));
+      if (file) {
+        const form = new FormData();
+        form.append('cover', file);
+        await api.post(`/cover-image/upload${forOrg ? '?target=org' : ''}`, form,
+          { headers: { 'Content-Type': 'multipart/form-data' } });
+      } else {
+        await api.put(forOrg ? '/cover-image/org' : '/cover-image', { cover: pick });
+      }
+      if (forOrg && state.own && alsoMine) await api.put('/cover-image', { cover: null });
+      await load();
+      onChanged?.();
+      toast.success(forOrg ? 'Banner updated for everyone' : 'Your banner is updated');
+      onClose();
     } catch (e) {
-      toast.error(e.response?.data?.message || 'Could not update the cover');
-    } finally { setBusy(false); }
-  };
-
-  const send = async (file, target) => {
-    if (!file) return;
-    setBusy(true);
-    const form = new FormData();
-    form.append('cover', file);
-    try {
-      await api.post(`/cover-image/upload${target ? `?target=${target}` : ''}`, form,
-        { headers: { 'Content-Type': 'multipart/form-data' } });
-      await done('Cover updated');
-    } catch (e) {
-      toast.error(e.response?.data?.message || 'Could not upload that image');
+      toast.error(e.response?.data?.message || 'Could not update the banner');
     } finally {
       setBusy(false);
       if (ownFile.current) ownFile.current.value = '';
     }
   };
 
-  const Tile = ({ value, style, onPick, label }) => (
-    <div className="relative">
-      <button
-        onClick={onPick} disabled={busy} aria-label={label}
-        className={`w-full h-[58px] rounded-lg border-2 transition-all relative overflow-hidden ${
-          current === value ? 'border-blue-600' : 'border-transparent hover:border-slate-300'}`}
-        style={style}
-      >
-        {current === value && (
-          <span className="absolute inset-0 flex items-center justify-center">
-            <span className="bg-white rounded-full w-5 h-5 flex items-center justify-center shadow">
-              <Check size={13} className="text-blue-600" />
+  const Thumb = ({ value, label, children, style }) => {
+    const on = selected === value;
+    return (
+      <button type="button" onClick={() => { setFile(null); setPick(value); }} disabled={busy}
+        className="group text-left focus:outline-none" aria-pressed={on} title={label}>
+        <span className={`relative block h-[78px] rounded-xl overflow-hidden transition-all duration-200 ${
+          on ? 'ring-2 ring-[#2a2260] ring-offset-2' : 'ring-1 ring-[#e6e6ee] group-hover:ring-[#b9b6d6]'}`}>
+          <span className="absolute inset-0 transition-transform duration-500 group-hover:scale-110" style={style}>{children}</span>
+          {on && (
+            <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#2a2260] text-white flex items-center justify-center shadow">
+              <Check size={12} strokeWidth={3} />
             </span>
-          </span>
-        )}
+          )}
+        </span>
+        <span className={`block mt-1.5 text-[11.5px] truncate ${on ? 'text-[#17113d] font-semibold' : 'text-[#6b6b7b]'}`}>{label}</span>
       </button>
-    </div>
-  );
+    );
+  };
 
-  return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4"
+  return createPortal(
+    <div className="fixed inset-0 z-[1000] flex justify-end bg-[#0e0a26]/20"
+      style={{ animation: 'hm-fade .2s ease both' }}
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-white rounded-xl w-full max-w-[500px] shadow-xl max-h-[86vh] flex flex-col">
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 flex-shrink-0">
-          <h3 className="text-[15px] font-semibold text-slate-800">Cover image</h3>
+      <div className="bg-white h-full w-full max-w-[440px] flex flex-col shadow-[-30px_0_60px_-30px_rgba(14,10,38,.45)]"
+        style={{ animation: 'cover-slide .35s cubic-bezier(.2,.8,.2,1) both' }}>
+        <style>{'@keyframes cover-slide{from{transform:translateX(40px);opacity:0}to{transform:none;opacity:1}}'}</style>
+
+        <div className="flex items-start justify-between px-6 pt-6 pb-4 border-b border-[#efeff4]">
+          <div>
+            <h3 className="text-[17px] font-semibold text-[#17113d] flex items-center gap-2"><Sparkles size={17} className="text-[#2a2260]" /> Customize banner</h3>
+            <p className="text-[12.5px] text-[#8a8a98] mt-0.5">Pick a design or upload a photo. Nothing changes until you apply.</p>
+          </div>
           <button onClick={onClose} aria-label="Close"
-            className="text-slate-400 hover:text-slate-700"><X size={18} /></button>
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-[#8a8a98] hover:bg-[#f4f4f8] hover:text-[#17113d] transition-colors"><X size={18} /></button>
         </div>
 
-        <div className="px-5 py-4 space-y-4 overflow-y-auto">
-          {/* Whose banner is being changed. First, because picking an image
-              before knowing where it lands is the wrong order. */}
+        <div className="flex-1 px-6 py-5 overflow-y-auto space-y-6">
+          <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-[#f4f4f8] text-[12.5px] text-[#4a4a5a]">
+            <Eye size={15} className="text-[#2a2260] flex-shrink-0" />
+            Your selection is previewed on the banner behind this panel.
+          </div>
+
           {admin && (
-            <>
-              <div className="inline-flex rounded-md bg-slate-100 p-0.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex rounded-xl bg-[#f4f4f8] p-1">
                 {[['org', 'Everyone'], ['self', 'Just me']].map(([v, l]) => (
-                  <label key={v}
-                    className={`flex items-center gap-2 px-3 py-1.5 rounded text-[13px] cursor-pointer ${
-                      scope === v ? 'bg-white text-slate-800 shadow-sm font-medium' : 'text-slate-500'}`}>
-                    <input type="radio" name="coverScope" className="w-3.5 h-3.5 accent-blue-600"
-                      checked={scope === v} onChange={() => setScope(v)} />
-                    {l}
-                  </label>
+                  <button key={v} type="button" onClick={() => setScope(v)}
+                    className={`px-4 h-8 rounded-lg text-[13px] font-medium transition-all ${
+                      scope === v ? 'bg-white text-[#17113d] shadow-sm' : 'text-[#6b6b7b] hover:text-[#17113d]'}`}>{l}</button>
                 ))}
               </div>
-              <p className="text-[12.5px] text-slate-500 -mt-1">
-                {forOrg
-                  ? 'The banner everybody sees unless they have chosen their own.'
-                  : 'This changes only your own banner.'}
+              <p className="text-[12px] text-[#8a8a98] w-full">
+                {forOrg ? 'Company banner — seen by everyone who has not picked their own.' : 'Only you will see this banner.'}
               </p>
-            </>
+            </div>
           )}
 
-          {(state.allowSystemOptions || forOrg) && (
+          {forOrg && state.own && (
+            <label className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-[#fdf6e7] border border-[#f3e2bb] text-[12.5px] text-[#6b4a08] cursor-pointer">
+              <input type="checkbox" checked={alsoMine} onChange={e => setAlsoMine(e.target.checked)} className="mt-0.5 accent-[#2a2260]" />
+              <span>You picked a personal banner earlier, which hides the company one on your screen. Remove it so you see this change too.</span>
+            </label>
+          )}
+
+          {showPresets && (
+            <div className="space-y-5">
+              <div>
+                <p className="text-[11.5px] font-semibold uppercase tracking-[.12em] text-[#9a9aa8] mb-3">Smart · changes by itself</p>
+                <div className="grid grid-cols-2 gap-3">
+                  {SMART_MODES.map(m => (
+                    <Thumb key={m.value} value={m.value} label={m.label}
+                      style={{ background: 'linear-gradient(135deg,#2a2260,#2b7cf0 55%,#f0a05a)' }}>
+                      <span className="absolute inset-0 p-2 flex flex-col justify-end text-white">
+                        {m.recommended && <span className="self-start mb-1 text-[9px] font-bold uppercase tracking-wider bg-white/25 px-1.5 py-0.5 rounded">Recommended</span>}
+                        <span className="text-[10.5px] leading-tight opacity-90">{m.hint}</span>
+                      </span>
+                    </Thumb>
+                  ))}
+                </div>
+              </div>
+              {[
+                ['Real photos', covers.filter(pre('photo-'))],
+                ['Time of day', covers.filter(pre('day-'))],
+                ['Festivals', covers.filter(pre('fest-'))],
+                ['Team themes', covers.filter(c => pre('team-')(c) || c.key === 'people-network')],
+                ['Our story', covers.filter(c => c.key === 'kovai-hills' || c.key === 'career-path')],
+                ['Celebrations', covers.filter(pre('moment-'))],
+                ['Animated', covers.filter(c => ANIMATED.has(c.key))],
+                ['With a quote', [{ key: '__default__' }, ...covers.filter(c => QUOTED.has(c.key))]],
+                ['Scenes', covers.filter(c => !QUOTED.has(c.key) && !ANIMATED.has(c.key) && !taken(c))],
+              ].filter(([, list]) => list.length).map(([group, list]) => (
+                <div key={group}>
+                  <p className="text-[11.5px] font-semibold uppercase tracking-[.12em] text-[#9a9aa8] mb-3">{group}</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    {list.map(c => c.key === '__default__' ? (
+                      <Thumb key="default" value={null} label="Default · Animated"
+                        style={{ background: 'radial-gradient(90px 50px at 30% 40%, rgba(43,224,160,.55), transparent 70%), radial-gradient(90px 50px at 75% 30%, rgba(155,124,240,.55), transparent 70%), #0b0f2a' }}>
+                        <span className="absolute bottom-1.5 left-1.5 text-[9px] font-bold uppercase tracking-wider text-white bg-white/15 px-1.5 py-0.5 rounded">Daily quote · animated</span>
+                      </Thumb>
+                    ) : (
+                      <Thumb key={c.key} value={`preset:${c.key}`} label={c.label || c.key}
+                        style={{ background: `url("${c.url}") center / cover no-repeat` }}>
+                        {['Animated', 'Time of day', 'Festivals', 'Team themes', 'Our story', 'Celebrations'].includes(group) && <span className="absolute bottom-1.5 left-1.5 text-[9px] font-bold uppercase tracking-wider text-white bg-white/15 px-1.5 py-0.5 rounded">Animated</span>}
+                      </Thumb>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {showUpload && (
             <div>
-              <p className="text-[13px] font-medium text-slate-600 mb-2">Choose a banner</p>
-              <div className="grid grid-cols-3 gap-2.5">
-                {covers.map(c => (
-                  <Tile
-                    key={c.key} value={`preset:${c.key}`} label={c.label || c.key}
-                    style={{
-                      backgroundImage: `url("${c.url}")`,
-                      backgroundSize: 'cover',
-                      backgroundPosition: 'center',
-                    }}
-                    onPick={() => choose(`preset:${c.key}`)}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-
-          {(state.allowCustomUpload || forOrg) && (
-            <div className="border-t border-slate-100 pt-4">
-              <p className="text-[13px] font-medium text-slate-600 mb-2">
-                {forOrg ? 'Or upload one for the company banner' : 'Or upload your own'}
-              </p>
-              <input ref={ownFile} type="file" accept=".jpg,.jpeg,.png,.webp"
-                onChange={e => send(e.target.files?.[0], forOrg ? 'org' : null)} className="hidden" />
-              <button
-                onClick={() => ownFile.current?.click()} disabled={busy}
-                className="flex items-center gap-1.5 border border-slate-200 hover:bg-slate-50 px-3.5 py-1.5 rounded-md text-[13.5px] font-medium text-slate-700"
-              >
-                <Upload size={14} /> {busy ? 'Uploading…' : 'Choose from your computer'}
-              </button>
-              <p className="text-[12px] text-slate-400 mt-1.5">JPG, PNG or WebP, up to 8MB.</p>
-            </div>
-          )}
-
-          {!forOrg && state.own && (
-            <div className="border-t border-slate-100 pt-4">
-              <button onClick={() => choose(null)} disabled={busy}
-                className="text-[13px] text-blue-600 hover:underline">
-                Use the company banner instead
+              <p className="text-[11.5px] font-semibold uppercase tracking-[.12em] text-[#9a9aa8] mb-3">Your own photo</p>
+              <input ref={ownFile} type="file" accept=".jpg,.jpeg,.png,.webp" className="hidden"
+                onChange={e => takeFile(e.target.files?.[0])} />
+              <button type="button" onClick={() => ownFile.current?.click()} disabled={busy}
+                onDragOver={e => { e.preventDefault(); setDrag(true); }}
+                onDragLeave={() => setDrag(false)}
+                onDrop={e => { e.preventDefault(); setDrag(false); takeFile(e.dataTransfer.files?.[0]); }}
+                className={`w-full flex items-center gap-4 p-4 rounded-2xl border-2 border-dashed text-left transition-colors ${
+                  drag ? 'border-[#2a2260] bg-[#f4f4f8]' : file ? 'border-[#2f8f4e] bg-[#f1f8f3]' : 'border-[#e2e2ea] hover:border-[#b9b6d6] hover:bg-[#fafafd]'}`}>
+                <span className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 ${file ? 'bg-[#2f8f4e] text-white' : 'bg-[#ecebf3] text-[#2a2260]'}`}>
+                  {file ? <Check size={20} /> : <Upload size={19} />}
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[13.5px] font-semibold text-[#17113d] truncate">
+                    {file ? file.name : drag ? 'Drop the image here' : 'Drag a photo here, or click to browse'}
+                  </span>
+                  <span className="block text-[12px] text-[#8a8a98] mt-0.5">
+                    {file ? `${(file.size / 1024 / 1024).toFixed(1)} MB · previewed on your banner`
+                      : 'JPG, PNG or WebP · up to 8 MB · wide images (1600×400) look best'}
+                  </span>
+                </span>
               </button>
             </div>
           )}
 
           {admin && !canChange && (
-            <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-              Employees cannot choose their own — both switches are off under Organization
-              Policy. You can still set the banner everybody sees.
+            <p className="text-[12px] text-[#8a5a08] bg-[#fdf6e7] border border-[#f3e2bb] rounded-xl px-3.5 py-2.5">
+              Employees can't pick their own banner yet — turn it on under Settings → Organization Policy.
             </p>
           )}
         </div>
+
+        <div className="flex items-center justify-between gap-3 px-6 py-4 border-t border-[#efeff4] bg-[#fafafc]">
+          <span className="text-[12px] text-[#9a9aa8]">{dirty ? 'Unsaved change' : 'This is the current banner'}</span>
+          <div className="flex gap-2">
+            <button onClick={onClose} className="h-9 px-4 rounded-lg text-[13px] font-semibold text-[#4a4a5a] hover:bg-[#f0f0f5] transition-colors">Cancel</button>
+            <button onClick={apply} disabled={!dirty || busy}
+              className="h-9 px-5 rounded-lg text-[13px] font-semibold text-white bg-[#2a2260] hover:bg-[#1f184d] disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+              {busy ? 'Saving…' : 'Apply'}
+            </button>
+          </div>
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

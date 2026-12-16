@@ -1,13 +1,16 @@
+import StoryToast from './components/layout/StoryToast';
+import WelcomeSplash from './components/welcome/WelcomeSplash';
 import React, { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
-import toast, { Toaster, ToastBar } from 'react-hot-toast';
+import { Toaster } from 'react-hot-toast';
+import ConfirmHost from './components/ConfirmHost';
+import StackLabels from './components/StackLabels';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LocaleProvider } from './utils/datetime';
 import { AttendanceProvider } from './context/AttendanceContext';
 import { WeekendRulesProvider } from './context/WeekendRulesContext';
 import { FunctionAccessProvider } from './context/FunctionAccessContext';
 import { ChatProvider } from './context/ChatContext';
-import MobileBlocker from './components/layout/MobileBlocker';
 
 import Layout from './components/layout/Layout';
 import Login from './pages/Login';
@@ -22,6 +25,8 @@ const MyAttendance    = lazy(() => import('./pages/attendance/MyAttendance'));
 const Regularization  = lazy(() => import('./pages/attendance/Regularization'));
 const OnDuty          = lazy(() => import('./pages/attendance/OnDuty'));
 const AttendanceLocation = lazy(() => import('./pages/attendance/AttendanceLocation'));
+const InboxPage = lazy(() => import('./pages/Inbox'));
+const MonthClose = lazy(() => import('./pages/attendance/MonthClose'));
 const ServiceHub = lazy(() => import('./pages/settings/ServiceHub'));
 const ServiceWorkspace = lazy(() => import('./pages/settings/ServiceWorkspace'));
 const Employees       = lazy(() => import('./pages/Employees'));
@@ -33,15 +38,21 @@ const Companies       = lazy(() => import('./pages/Companies'));
 const ApiConnections  = lazy(() => import('./pages/ApiConnections'));
 const MyApps          = lazy(() => import('./pages/MyApps'));
 const Profile         = lazy(() => import('./pages/Profile'));
+const RequestsInbox   = lazy(() => import('./pages/RequestsInbox'));
+const UxInsights      = lazy(() => import('./pages/UxInsights'));
 const Directory       = lazy(() => import('./pages/Directory'));
 const LeaveCalendar   = lazy(() => import('./pages/LeaveCalendar'));
 const OrgChart        = lazy(() => import('./pages/OrgChart'));
+const OrgTree         = lazy(() => import('./pages/OrgTree'));
 const Announcements   = lazy(() => import('./pages/Announcements'));
 const WFHRequests     = lazy(() => import('./pages/WFHRequests'));
 const CompOff         = lazy(() => import('./pages/CompOff'));
 const Documents       = lazy(() => import('./pages/Documents'));
 const PayrollSetup    = lazy(() => import('./pages/payroll/PayrollSetup'));
 const PayrollRun      = lazy(() => import('./pages/payroll/PayrollRun'));
+const ComplianceCalendar = lazy(() => import('./pages/payroll/ComplianceCalendar'));
+const CtcCalculator   = lazy(() => import('./pages/payroll/CtcCalculator'));
+const RunSafety       = lazy(() => import('./pages/payroll/RunSafety'));
 const MyPayroll       = lazy(() => import('./pages/payroll/MyPayroll'));
 const TeamPayroll     = lazy(() => import('./pages/payroll/TeamPayroll'));
 const TaxDeclaration  = lazy(() => import('./pages/payroll/TaxDeclaration'));
@@ -50,16 +61,30 @@ const ComplianceReports = lazy(() => import('./pages/payroll/ComplianceReports')
 const Adjustments       = lazy(() => import('./pages/payroll/Adjustments'));
 const Loans             = lazy(() => import('./pages/payroll/Loans'));
 const TaxSlabs          = lazy(() => import('./pages/payroll/TaxSlabs'));
+const WageRules        = lazy(() => import('./pages/payroll/WageRules'));
+const EmployeeRecordsSettings = lazy(() => import('./pages/EmployeeRecordsSettings'));
 const SalaryTemplates   = lazy(() => import('./pages/payroll/SalaryTemplates'));
 const Increments        = lazy(() => import('./pages/payroll/Increments'));
+const IncrementPlanning = lazy(() => import('./pages/payroll/IncrementPlanning'));
 const ComplianceSettings = lazy(() => import('./pages/payroll/ComplianceSettings'));
 const DeclarationWindows = lazy(() => import('./pages/payroll/DeclarationWindows'));
 const Performance     = lazy(() => import('./pages/Performance'));
 const ExitManagement  = lazy(() => import('./pages/ExitManagement'));
 const ShiftRoster     = lazy(() => import('./pages/ShiftRoster'));
+const PayGroups        = lazy(() => import('./pages/payroll/PayrollExtras').then(m => ({ default: m.PayGroups })));
+const BankTransfers   = lazy(() => import('./pages/payroll/PayrollExtras').then(m => ({ default: m.BankTransfers })));
+const LopCorrection   = lazy(() => import('./pages/payroll/PayrollExtras').then(m => ({ default: m.LopCorrection })));
+const LwfPage         = lazy(() => import('./pages/payroll/PayrollExtras').then(m => ({ default: m.Lwf })));
+const OpeningBalances = lazy(() => import('./pages/payroll/PayrollExtras').then(m => ({ default: m.OpeningBalances })));
+const ParallelTest    = lazy(() => import('./pages/payroll/PayrollExtras').then(m => ({ default: m.ParallelTest })));
+const YearEnd         = lazy(() => import('./pages/leave/YearEnd'));
+const NightSafety     = lazy(() => import('./pages/attendance/NightSafety'));
 const Shifts          = lazy(() => import('./pages/Shifts'));
 const ShiftChange     = lazy(() => import('./pages/ShiftChange'));
 const Holidays        = lazy(() => import('./pages/Holidays'));
+const Privacy         = lazy(() => import('./pages/Privacy'));
+const ShiftSwap       = lazy(() => import('./pages/attendance/ShiftSwap'));
+const Overtime        = lazy(() => import('./pages/attendance/Overtime'));
 const Timesheets      = lazy(() => import('./pages/Timesheets'));
 const Leave           = lazy(() => import('./pages/Leave'));
 const Reports         = lazy(() => import('./pages/Reports'));
@@ -101,6 +126,7 @@ const TeamSpace    = lazy(() => import('./pages/TeamSpace'));
 const TeamProjects = lazy(() => import('./pages/TeamProjects'));
 const Peers        = lazy(() => import('./pages/Peers'));
 const TeamReportees      = lazy(() => import('./pages/team/Reportees'));
+const TeamCalendar       = lazy(() => import('./pages/team/TeamCalendar'));
 const TeamList           = lazy(() => import('./pages/team/TeamList'));
 const TeamExEmployees    = lazy(() => import('./pages/team/ExEmployees'));
 const AttendanceTeam     = lazy(() => import('./pages/team/AttendanceTeam'));
@@ -111,6 +137,7 @@ const LeaveTrackerTeam   = lazy(() => import('./pages/team/LeaveTrackerTeam'));
 /* ── New pages — Phase 4: Organization ─────────────────────────────── */
 const OrgOverview    = lazy(() => import('./pages/OrgOverview'));
 const Policies       = lazy(() => import('./pages/Policies'));
+const PolicyLibrary  = lazy(() => import('./pages/policies/PolicyLibrary'));
 const BirthdayFolks  = lazy(() => import('./pages/BirthdayFolks'));
 const NewHires       = lazy(() => import('./pages/NewHires'));
 
@@ -119,6 +146,12 @@ const TimeTrackerLanding = lazy(() => import('./pages/timetracker/TimeTrackerLan
 const TimeLogs         = lazy(() => import('./pages/timetracker/TimeLogs'));
 const JobSchedule      = lazy(() => import('./pages/timetracker/JobSchedule'));
 const TimeTrackerProjs = lazy(() => import('./pages/timetracker/Projects'));
+const ProjectHours     = lazy(() => import('./pages/timetracker/ProjectHours'));
+const Benefits         = lazy(() => import('./pages/Benefits'));
+const Kiosk            = lazy(() => import('./pages/Kiosk'));
+const HeadcountPlan    = lazy(() => import('./pages/HeadcountPlan'));
+const PfEcr            = lazy(() => import('./pages/payroll/PfEcr'));
+const InsightsLab      = lazy(() => import('./pages/reports/InsightsLab'));
 
 /* ── New pages — Phase 6: Leave Tracker ────────────────────────────── */
 const LeaveTrackerLanding = lazy(() => import('./pages/leavetracker/LeaveTrackerLanding'));
@@ -135,8 +168,19 @@ const Help = lazy(() => import('./pages/Help'));
 
 /* ── New pages — Phase 8: More Services ────────────────────────────── */
 const Travel       = lazy(() => import('./pages/moreservices/Travel'));
+const Wall         = lazy(() => import('./pages/engagement/Wall'));
+const Hiring       = lazy(() => import('./pages/hiring/Hiring'));
+const Assets       = lazy(() => import('./pages/moreservices/Assets'));
+const Concerns     = lazy(() => import('./pages/moreservices/Concerns'));
+const Desks        = lazy(() => import('./pages/moreservices/Desks'));
+const Learning     = lazy(() => import('./pages/moreservices/Learning'));
+const Perks        = lazy(() => import('./pages/moreservices/Perks'));
+const OnboardingHub = lazy(() => import('./pages/onboarding/OnboardingHub'));
 const Compensation = lazy(() => import('./pages/moreservices/Compensation'));
 const HRLetters    = lazy(() => import('./pages/moreservices/HRLetters'));
+const MyLetters    = lazy(() => import('./pages/letters/MyLetters'));
+const IssueLetters = lazy(() => import('./pages/letters/IssueLetters'));
+const LetterTemplates = lazy(() => import('./pages/letters/LetterTemplates'));
 const Operations       = lazy(() => import('./pages/moreservices/Operations'));
 const OperationsAttendance = lazy(() => import('./pages/moreservices/OperationsAttendance'));
 const OperationsShift = lazy(() => import('./pages/moreservices/OperationsShift'));
@@ -175,6 +219,7 @@ const AppRoutes = () => {
          *  redirects them home and the reset never happens. */}
         <Route path="/reset-password/:token" element={<Login/>}/>
         <Route path="/onboarding/:token" element={<OnboardingForm/>}/>
+        <Route path="/kiosk" element={<Kiosk/>}/>
         <Route path="/" element={<ProtectedRoute><Layout/></ProtectedRoute>}>
 
           {/* ── Home / My Space ──────────────────────────────────────── */}
@@ -182,27 +227,37 @@ const AppRoutes = () => {
           <Route path="dashboard"  element={<DashboardWidgets/>}/>
           <Route path="calendar"   element={<LeaveCalendar/>}/>
           <Route path="profile"    element={<Profile/>}/>
+          <Route path="requests"   element={<RequestsInbox/>}/>
+          <Route path="insights"   element={<ProtectedRoute roles={['admin','director','hr_admin']}><UxInsights/></ProtectedRoute>}/>
 
           {/* ── Home / Team ──────────────────────────────────────────── */}
           <Route path="team-space"      element={<TeamSpace/>}/>
           <Route path="team/department" element={<OrgChart/>}/>
           <Route path="team/projects"   element={<TeamProjects/>}/>
           <Route path="team/peers"      element={<Peers/>}/>
+          {/* Open to everyone: the server scopes it — HR sees all, a manager their reportees, a joiner their own plan. */}
+          <Route path="team/onboarding" element={<OnboardingHub/>}/>
+          <Route path="team/wall"       element={<Wall/>}/>
+          <Route path="team/hiring"     element={<Hiring/>}/>
+          <Route path="team/inbox"      element={<InboxPage/>}/>
           <Route path="team/approvals"  element={<ProtectedRoute roles={['admin','director','hr_admin','manager','team_incharge']}><Approvals/></ProtectedRoute>}/>
           <Route path="approvals"       element={<ProtectedRoute roles={['admin','director','hr_admin','manager','team_incharge']}><Approvals/></ProtectedRoute>}/>
           {/* Manager-scoped reads. Gated to the same set as team/approvals —
               every endpoint behind them narrows to the caller's reporting line
               through reportsScope() as well. */}
+          <Route path="team/calendar"    element={<ProtectedRoute roles={['admin','director','hr_admin','manager','team_incharge']}><TeamCalendar/></ProtectedRoute>}/>
           <Route path="team/reportees"    element={<ProtectedRoute roles={['admin','director','hr_admin','manager','team_incharge']}><TeamReportees/></ProtectedRoute>}/>
           <Route path="team/list"         element={<ProtectedRoute roles={['admin','director','hr_admin','manager','team_incharge']}><TeamList/></ProtectedRoute>}/>
           <Route path="team/ex-employees" element={<ProtectedRoute roles={['admin','director','hr_admin','manager','team_incharge']}><TeamExEmployees/></ProtectedRoute>}/>
 
           {/* ── Home / Organization ──────────────────────────────────── */}
           <Route path="organization" element={<OrgOverview/>}/>
-          <Route path="org-chart"    element={<OrgChart/>}/>
+          <Route path="org-chart"    element={<OrgTree/>}/>
           <Route path="dept-tree"    element={<OrgChart/>}/>
+          <Route path="headcount"    element={<ProtectedRoute roles={['admin','director','hr_admin']}><HeadcountPlan/></ProtectedRoute>}/>
           <Route path="announcements"element={<Announcements/>}/>
           <Route path="policies"     element={<Policies/>}/>
+          <Route path="policy-library" element={<PolicyLibrary/>}/>
           <Route path="birthdays"    element={<BirthdayFolks/>}/>
           <Route path="new-hires"    element={<NewHires/>}/>
           <Route path="directory"    element={<Directory/>}/>
@@ -210,12 +265,26 @@ const AppRoutes = () => {
           <Route path="holidays"     element={<Holidays/>}/>
 
           {/* ── Attendance ───────────────────────────────────────────── */}
-          <Route path="attendance"                element={<Navigate to="/attendance/my" replace/>}/>
+          {/* Was a blind redirect straight to My Attendance, orphaning
+              AttendanceLanding — the one module whose sidebar/Topbar
+              landingPath (see Topbar.jsx's NAV_CONFIG.attendance) didn't
+              actually render its own landing tile grid, unlike Time Tracker
+              and Leave Tracker. Matches their pattern now: bare path -> its
+              module landing page, no redirect. */}
+          <Route path="attendance"                element={<AttendanceLanding/>}/>
           <Route path="attendance/my"             element={<MyAttendance/>}/>
           <Route path="attendance/checkin"        element={<CheckInOut/>}/>
           <Route path="attendance/regularization" element={<Regularization/>}/>
           <Route path="attendance/on-duty" element={<OnDuty/>}/>
           <Route path="attendance/location"       element={<AttendanceLocation/>}/>
+          <Route path="attendance/timesheets"     element={<Timesheets/>}/>
+          <Route path="privacy"                   element={<Privacy/>}/>
+          <Route path="attendance/shift-swap"     element={<ShiftSwap/>}/>
+          <Route path="leave-tracker/year-end"    element={<ProtectedRoute roles={['admin','director','hr_admin']}><YearEnd/></ProtectedRoute>}/>
+          <Route path="attendance/night-safety"   element={<ProtectedRoute roles={['admin','director','hr_admin']}><NightSafety/></ProtectedRoute>}/>
+          <Route path="attendance/roster"         element={<ProtectedRoute roles={['admin','director','hr_admin','manager']}><ShiftRoster/></ProtectedRoute>}/>
+          <Route path="attendance/overtime"       element={<Overtime/>}/>
+          <Route path="attendance/month-close"    element={<ProtectedRoute roles={['admin','director','hr_admin']}><MonthClose/></ProtectedRoute>}/>
           {/* Attendance → Team. The bare path used to render TeamAttendance on
               its own and was linked from nowhere; it now opens the workspace on
               its Team Members tab, so the old URL lands where it always did. */}
@@ -233,10 +302,18 @@ const AppRoutes = () => {
           <Route path="time-tracker/timelogs"    element={<TimeLogs/>}/>
           <Route path="time-tracker/timesheets"  element={<Timesheets/>}/>
           <Route path="time-tracker/projects"    element={<TimeTrackerProjs/>}/>
+          <Route path="time-tracker/project-hours" element={<ProtectedRoute roles={['admin','director','hr_admin','manager']}><ProjectHours/></ProtectedRoute>}/>
           <Route path="time-tracker/schedule"    element={<JobSchedule/>}/>
 
           {/* ── Leave Tracker ────────────────────────────────────────── */}
-          <Route path="leave-tracker"            element={<Navigate to="/leave-tracker/summary" replace/>}/>
+          {/* Same orphaned-landing issue as Attendance above: Topbar.jsx's
+              getActiveTab already has a dead `p === '/leave-tracker' ->
+              '__landing__'` branch for this exact bare path, but it was
+              hard-redirected to Summary before anyone could ever land on it.
+              The sidebar's own Leave link still points straight at
+              /leave-tracker/summary (unchanged) — this only restores the
+              bare path itself, for anyone who navigates here directly. */}
+          <Route path="leave-tracker"            element={<LeaveTrackerLanding/>}/>
           <Route path="leave-tracker/summary"    element={<LeaveSummary/>}/>
           <Route path="leave-tracker/balance"    element={<LeaveBalance/>}/>
           <Route path="leave-tracker/requests"   element={<LeaveRequests/>}/>
@@ -294,10 +371,19 @@ const AppRoutes = () => {
           <Route path="more-services/operations/permission-usage" element={<ProtectedRoute roles={['admin','director','hr_admin']}><PermissionUsage/></ProtectedRoute>}/>
           <Route path="more-services/operations/conference" element={<ProtectedRoute roles={['admin','director','hr_admin']}><Conference/></ProtectedRoute>}/>
           <Route path="more-services/travel"       element={<Travel/>}/>
+          <Route path="more-services/assets"       element={<Assets/>}/>
+          <Route path="more-services/concerns"     element={<Concerns/>}/>
+          <Route path="more-services/desks"        element={<Desks/>}/>
+          <Route path="more-services/learning"     element={<Learning/>}/>
+          <Route path="more-services/perks"        element={<Perks/>}/>
           <Route path="more-services/compensation" element={<Compensation/>}/>
           <Route path="more-services/hr-letters"   element={<HRLetters/>}/>
+          <Route path="more-services/hr-letters/my-letters" element={<MyLetters/>}/>
+          <Route path="more-services/hr-letters/issue" element={<ProtectedRoute roles={['admin','director','hr_admin']}><IssueLetters/></ProtectedRoute>}/>
+          <Route path="more-services/hr-letters/templates" element={<ProtectedRoute roles={['admin','director','hr_admin']}><LetterTemplates/></ProtectedRoute>}/>
 
           {/* ── Reports / Admin ──────────────────────────────────────── */}
+          <Route path="reports/insights"   element={<ProtectedRoute roles={['admin','director','hr_admin']}><InsightsLab/></ProtectedRoute>}/>
           <Route path="reports"            element={<ProtectedRoute roles={['admin','director','hr_admin','manager']}><ReportsLanding/></ProtectedRoute>}/>
           <Route path="reports/attendance" element={<ProtectedRoute roles={['admin','director','hr_admin','manager']}><Reports/></ProtectedRoute>}/>
 
@@ -335,19 +421,31 @@ const AppRoutes = () => {
           {/* Reports and the command palette both link to a bare /payroll,
               which never had a route — the same redirect leave-tracker uses.
               Landing on the run screen, which is admin-gated below. */}
-          <Route path="payroll"                element={<Navigate to="/payroll/run" replace/>}/>
+          <Route path="payroll"                element={<Navigate to="/payroll/my" replace/>}/>
+          <Route path="payroll/pay-groups" element={<ProtectedRoute roles={['admin','director','hr_admin']}><PayGroups/></ProtectedRoute>}/>
+          <Route path="payroll/bank-transfers" element={<ProtectedRoute roles={['admin','director','hr_admin']}><BankTransfers/></ProtectedRoute>}/>
+          <Route path="payroll/lop-correction" element={<ProtectedRoute roles={['admin','director','hr_admin']}><LopCorrection/></ProtectedRoute>}/>
+          <Route path="payroll/lwf" element={<ProtectedRoute roles={['admin','director','hr_admin']}><LwfPage/></ProtectedRoute>}/>
+          <Route path="payroll/opening-balances" element={<ProtectedRoute roles={['admin','director','hr_admin']}><OpeningBalances/></ProtectedRoute>}/>
+          <Route path="payroll/parallel-test" element={<ProtectedRoute roles={['admin','director','hr_admin']}><ParallelTest/></ProtectedRoute>}/>
           <Route path="payroll/setup"          element={<ProtectedRoute roles={['admin','director','hr_admin']}><PayrollSetup/></ProtectedRoute>}/>
           <Route path="payroll/run"            element={<ProtectedRoute roles={['admin','director','hr_admin']}><PayrollRun/></ProtectedRoute>}/>
+          <Route path="payroll/compliance-calendar" element={<ProtectedRoute roles={['admin','director','hr_admin']}><ComplianceCalendar/></ProtectedRoute>}/>
+          <Route path="payroll/ctc-calculator"    element={<ProtectedRoute roles={['admin','director','hr_admin']}><CtcCalculator/></ProtectedRoute>}/>
+          <Route path="payroll/safety"         element={<ProtectedRoute roles={['admin','director','hr_admin']}><RunSafety/></ProtectedRoute>}/>
           <Route path="payroll/my"             element={<MyPayroll/>}/>
           <Route path="payroll/team"           element={<ProtectedRoute roles={['admin','director','hr_admin','manager']}><TeamPayroll/></ProtectedRoute>}/>
           <Route path="payroll/tax-declaration" element={<TaxDeclaration/>}/>
           <Route path="payroll/declarations"   element={<ProtectedRoute roles={['admin','director','hr_admin']}><DeclarationApprovals/></ProtectedRoute>}/>
+          <Route path="payroll/pf-ecr"         element={<ProtectedRoute roles={['admin','director','hr_admin']}><PfEcr/></ProtectedRoute>}/>
           <Route path="payroll/compliance"     element={<ProtectedRoute roles={['admin','director','hr_admin']}><ComplianceReports/></ProtectedRoute>}/>
           <Route path="payroll/adjustments"    element={<ProtectedRoute roles={['admin','director','hr_admin']}><Adjustments/></ProtectedRoute>}/>
           <Route path="payroll/loans"          element={<ProtectedRoute roles={['admin','director','hr_admin']}><Loans/></ProtectedRoute>}/>
           <Route path="payroll/tax-slabs"      element={<ProtectedRoute roles={['admin','director','hr_admin']}><TaxSlabs/></ProtectedRoute>}/>
+          <Route path="payroll/wage-rules"     element={<ProtectedRoute roles={['admin','director','hr_admin']}><WageRules/></ProtectedRoute>}/>
           <Route path="payroll/templates"      element={<ProtectedRoute roles={['admin','director','hr_admin']}><SalaryTemplates/></ProtectedRoute>}/>
           <Route path="payroll/increments"     element={<ProtectedRoute roles={['admin','director','hr_admin']}><Increments/></ProtectedRoute>}/>
+          <Route path="payroll/increment-planning" element={<ProtectedRoute roles={['admin','director','hr_admin']}><IncrementPlanning/></ProtectedRoute>}/>
           <Route path="payroll/settings"       element={<ProtectedRoute roles={['admin','director','hr_admin']}><ComplianceSettings/></ProtectedRoute>}/>
           <Route path="payroll/declaration-windows" element={<ProtectedRoute roles={['admin','director','hr_admin']}><DeclarationWindows/></ProtectedRoute>}/>
           {/* Employee management — HR / Super Admin only. Team Leads view their
@@ -358,6 +456,7 @@ const AppRoutes = () => {
               GET /api/employees/:id returns the full record to self and
               full-access callers and a thin one to everybody else. */}
           <Route path="employees/:id" element={<EmployeeProfile/>}/>
+          <Route path="employee-records" element={<ProtectedRoute roles={['admin','director','hr_admin']}><EmployeeRecordsSettings/></ProtectedRoute>}/>
           {/* Onboarding creates employees — full-access only (no manager CRUD). */}
           <Route path="registrations"element={<ProtectedRoute roles={['admin','director','hr_admin']}><Registrations/></ProtectedRoute>}/>
           {/* Change history. Same roles as the configuration screens it records —
@@ -372,6 +471,7 @@ const AppRoutes = () => {
           {/* ── Other ────────────────────────────────────────────────── */}
           <Route path="help"           element={<Help/>}/>
           <Route path="documents"      element={<Documents/>}/>
+          <Route path="benefits"       element={<Benefits/>}/>
           <Route path="chat"           element={<Chat/>}/>
           <Route path="exit"           element={<ExitManagement/>}/>
           <Route path="leave"          element={<Navigate to="/leave-tracker/requests" replace/>}/>
@@ -407,7 +507,6 @@ const AppRoutes = () => {
 
 export default function App() {
   return (
-    <MobileBlocker>
       <AuthProvider>
         {/* Reads the organisation's 12/24-hour and date format once, so every
             screen writes a time the same way instead of each choosing. */}
@@ -430,88 +529,26 @@ export default function App() {
                     GuidedTour's 10000), so a toast is never hidden behind one. */}
                 <Toaster
                   position="top-center"
-                  containerStyle={{
-                    top: 'max(150px, 16%)',
-                    left: '50%',
-                    right: 'auto',
-                    bottom: 'auto',
-                    transform: 'translateX(-50%)',
-                    zIndex: 10010,
-                  }}
+                  gutter={10}
+                  containerStyle={{ top: 70, zIndex: 10010 }}
                   toastOptions={{
                     duration: 4000,
-                    style: {
-                      fontSize: '14px',
-                      fontWeight: 600,
-                      lineHeight: 1.5,
-                      // Widened on both sides (was 280/420) and extra right
-                      // padding so the close button never overlaps the text.
-                      minWidth: '360px',
-                      maxWidth: 'min(540px, 92vw)',
-                      padding: '14px 40px 14px 18px',
-                      borderRadius: '16px',
-                      background: '#ffffff',
-                      border: '1px solid #e8edf4',
-                      position: 'relative', // contains the close button's absolute positioning
-                      // Three soft, layered shadows (contact + lift + ambient)
-                      // read as "floating" without a single heavy blur.
-                      boxShadow:
-                        '0 1px 2px rgba(15, 23, 42, 0.06), ' +
-                        '0 8px 16px -4px rgba(15, 23, 42, 0.12), ' +
-                        '0 20px 32px -12px rgba(15, 23, 42, 0.14)',
-                    },
-                    // Errors deserve more dwell time — 4s isn't enough to read
-                    // a stack-trace-style message before it disappears.
-                    error: {
-                      duration: 7000,
-                      style: { border: '1px solid #fecaca', background: '#fef7f7', color: '#991b1b' },
-                      iconTheme: { primary: '#dc2626', secondary: '#fef7f7' },
-                    },
-                    success: {
-                      duration: 3500,
-                      style: { border: '1px solid #bbf7d0', background: '#f6fdf9', color: '#166534' },
-                      iconTheme: { primary: '#16a34a', secondary: '#f6fdf9' },
-                    },
+                    // Errors deserve more dwell time — 4s isn't enough to read one.
+                    error: { duration: 7000 },
+                    success: { duration: 4000 },
                   }}
                 >
-                  {/* react-hot-toast's documented recipe for a per-toast close
-                      button: render ToastBar ourselves so we can add one more
-                      flex child after the message, inside the same card —
-                      `position: relative` on the card (above) is what keeps
-                      this button's `absolute` contained inside it, instead of
-                      escaping into the outer toast container. */}
-                  {(t) => (
-                    <ToastBar toast={t}>
-                      {({ icon, message }) => (
-                        <>
-                          {icon}
-                          {message}
-                          {t.type !== 'loading' && (
-                            <button
-                              onClick={() => toast.dismiss(t.id)}
-                              aria-label="Dismiss notification"
-                              style={{
-                                position: 'absolute', top: 8, right: 8,
-                                width: 22, height: 22, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                border: 'none', background: 'transparent', color: '#94a3b8', cursor: 'pointer',
-                                borderRadius: 6, lineHeight: 1, fontSize: 16, padding: 0,
-                              }}
-                            >
-                              ×
-                            </button>
-                          )}
-                        </>
-                      )}
-                    </ToastBar>
-                  )}
+                  {(t) => <StoryToast t={t} />}
                 </Toaster>
                 <AppRoutes/>
+                <ConfirmHost/>
+                <StackLabels/>
+                <WelcomeSplash/>
               </ChatProvider>
             </AttendanceProvider>
           </WeekendRulesProvider>
         </FunctionAccessProvider>
         </LocaleProvider>
       </AuthProvider>
-    </MobileBlocker>
   );
 }

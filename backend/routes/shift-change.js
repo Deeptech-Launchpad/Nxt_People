@@ -349,6 +349,13 @@ router.put('/:id/action', authorize(...APPROVERS), audit('ACTION', 'shift_change
       return res.status(403).json({ success: false, message: 'You are not an approver for this request' });
     }
 
+    if (action === 'approved') {
+      const safety = await require('../utils/nightSafety').assess(client, [reqRow.employeeId], reqRow.toShiftId, reqRow.startDate);
+      if (safety.flagged.length && safety.mode === 'require') {
+        return res.status(422).json({ success: false, code: 'NIGHT_SAFETY', message: require('../utils/nightSafety').describe(safety) });
+      }
+    }
+
     await client.query('BEGIN');
 
     if (action === 'approved') {

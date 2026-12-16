@@ -11,6 +11,7 @@ import { Plus, Trash2, Sparkles, Calendar, IndianRupee } from 'lucide-react';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
 import { MONTH_NAMES, fmtINR } from './_shared';
+import { askConfirm } from '../../utils/confirm';
 
 const TYPE_META = {
   bonus:     { label: 'Bonus',     fg: 'text-emerald-700', bg: 'bg-emerald-50' },
@@ -44,7 +45,7 @@ export default function Adjustments() {
   }, []);
 
   const del = async (id) => {
-    if (!window.confirm('Delete this adjustment?')) return;
+    if (!await askConfirm('Delete this adjustment?')) return;
     try {
       await api.delete(`/payroll/admin/adjustments/${id}`);
       toast.success('Deleted');
@@ -55,7 +56,7 @@ export default function Adjustments() {
   const total = rows.reduce((s, r) => s + (r.type === 'deduction' ? -Number(r.amount) : Number(r.amount)), 0);
 
   return (
-    <div className="max-w-6xl mx-auto p-6 space-y-5">
+    <div className="pay-page min-h-full bg-[#f6f7fa] px-6 py-5 space-y-5">
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-[20px] font-bold text-slate-800 flex items-center gap-2">

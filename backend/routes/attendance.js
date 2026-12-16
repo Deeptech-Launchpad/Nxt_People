@@ -1,6 +1,7 @@
 ﻿const express = require('express');
 const router = express.Router();
 const logger = require('../logger');
+const { getMethodSettings, parseSelfie, saveSelfie } = require('../utils/selfies');
 const pool = require('../db');
 const { protect, authorize } = require('../middleware/auth');
 const { shiftForCheckIn, autoAssignEnabled } = require('../utils/shiftPatterns');
@@ -168,6 +169,15 @@ router.post('/checkin', async (req, res) => {
 
     if (existing && existing.check_in && !existing.check_out) {
       return res.status(400).json({ success: false, message: 'Already checked in today' });
+    }
+
+    // Selfie at check-in. When HR has made it required, a punch without a usable
+    // photo is refused here (not just in the screen), so a direct API call cannot
+    // skip it. Off by default.
+    const methodCfg = await getMethodSettings().catch(() => ({ selfieMode: 'off' }));
+    const selfieGiven = parseSelfie(req.body.selfie);
+    if (methodCfg.selfieMode === 'required' && !selfieGiven) {
+      return res.status(400).json({ success: false, code: 'SELFIE_REQUIRED', message: 'Please take a selfie to check in.' });
     }
 
     // ── Employee-only Late Check-in: Apply Permission ──────────────────────
@@ -447,17 +457,17 @@ router.post('/checkin', async (req, res) => {
               * row — COALESCE would let it overwrite that; this won't. */
              work_mode = CASE
                WHEN EXCLUDED.work_mode IS NULL THEN attendance.work_mode
-               WHEN attendance.work_mode IN ('office','wfh') AND EXCLUDED.work_mode = 'unknown' THEN attendance.work_mode
+               WHEN EXCLUDED.work_mode_source IS NULL AND (attendance.work_mode_source IS NOT NULL OR (attendance.work_mode IN ('office','wfh') AND EXCLUDED.work_mode = 'unknown')) THEN attendance.work_mode
                ELSE EXCLUDED.work_mode
              END,
              work_location_resolved_id = CASE
                WHEN EXCLUDED.work_mode IS NULL THEN attendance.work_location_resolved_id
-               WHEN attendance.work_mode IN ('office','wfh') AND EXCLUDED.work_mode = 'unknown' THEN attendance.work_location_resolved_id
+               WHEN EXCLUDED.work_mode_source IS NULL AND (attendance.work_mode_source IS NOT NULL OR (attendance.work_mode IN ('office','wfh') AND EXCLUDED.work_mode = 'unknown')) THEN attendance.work_location_resolved_id
                ELSE EXCLUDED.work_location_resolved_id
              END,
              work_mode_source = CASE
                WHEN EXCLUDED.work_mode IS NULL THEN attendance.work_mode_source
-               WHEN attendance.work_mode IN ('office','wfh') AND EXCLUDED.work_mode = 'unknown' THEN attendance.work_mode_source
+               WHEN EXCLUDED.work_mode_source IS NULL AND (attendance.work_mode_source IS NOT NULL OR (attendance.work_mode IN ('office','wfh') AND EXCLUDED.work_mode = 'unknown')) THEN attendance.work_mode_source
                ELSE EXCLUDED.work_mode_source
              END,
              check_in_ip               = COALESCE(EXCLUDED.check_in_ip, attendance.check_in_ip),
@@ -494,6 +504,7 @@ router.post('/checkin', async (req, res) => {
       return res.status(409).json({ success: false, message: 'Already checked in today' });
     }
     const record = upRes.rows[0];
+    if (selfieGiven) await saveSelfie({ employeeId: req.user._id, attendanceId: record._id, date: today, dataUrl: req.body.selfie, source: req.body.selfieSource === 'kiosk' ? 'kiosk' : 'app' });
 
     // Fire-and-forget: the check-in is already committed and an alert must
     // never be able to fail it. Does nothing unless the switch is on.
@@ -637,23 +648,23 @@ router.post('/checkout', async (req, res) => {
                 COALESCE((
                   SELECT SUM(COALESCE(l.hours, 0))
                     FROM leaves l
-                   WHERE l.employee_id = $1 AND l.status <> 'rejected'
+                   WHERE l.employee_id = $1 AND l.status IN ('pending', 'pending_approval', 'approved')
                      AND l.leave_type = 'permission'
                      AND $2::date BETWEEN l.start_date AND l.end_date), 0) AS permission_hours_pending_or_approved,
                 (SELECT l.half_day_type
                    FROM leaves l
-                  WHERE l.employee_id = $1 AND l.status <> 'rejected'
+                  WHERE l.employee_id = $1 AND l.status IN ('pending', 'pending_approval', 'approved')
                     AND l.leave_type <> 'permission' AND l.is_half_day = true
                     AND $2::date BETWEEN l.start_date AND l.end_date
                   ORDER BY l.created_at DESC LIMIT 1) AS half_day_type_pending_or_approved,
                 -- A full-day (not permission, not half-day) leave request
-                -- covering today, submitted but not yet rejected (pending
+                -- covering today, submitted and still live (pending
                 -- OR approved) -- Update 2's checkout exception. Same
-                -- not-rejected rule as the two facts above, so "submitted"
+                -- still-live rule (pending or approved, never rejected or cancelled) as the two facts above, so "submitted"
                 -- means the same thing everywhere on this route.
                 EXISTS (
                   SELECT 1 FROM leaves l
-                   WHERE l.employee_id = $1 AND l.status <> 'rejected'
+                   WHERE l.employee_id = $1 AND l.status IN ('pending', 'pending_approval', 'approved')
                      AND l.leave_type <> 'permission'
                      AND (l.is_half_day IS NOT TRUE)
                      AND $2::date BETWEEN l.start_date AND l.end_date
@@ -880,17 +891,17 @@ router.patch('/location', async (req, res) => {
                  * placed the punch must not be allowed to erase that. */
                 work_mode = CASE
                   WHEN $6::varchar IS NULL THEN work_mode
-                  WHEN work_mode IN ('office','wfh') AND $6 = 'unknown' THEN work_mode
+                  WHEN $10::varchar IS NULL AND (work_mode_source IS NOT NULL OR (work_mode IN ('office','wfh') AND $6 = 'unknown')) THEN work_mode
                   ELSE $6
                 END,
                 work_mode_source = CASE
                   WHEN $6::varchar IS NULL THEN work_mode_source
-                  WHEN work_mode IN ('office','wfh') AND $6 = 'unknown' THEN work_mode_source
+                  WHEN $10::varchar IS NULL AND (work_mode_source IS NOT NULL OR (work_mode IN ('office','wfh') AND $6 = 'unknown')) THEN work_mode_source
                   ELSE $10
                 END,
                 work_location_resolved_id = CASE
                   WHEN $6::varchar IS NULL THEN work_location_resolved_id
-                  WHEN work_mode IN ('office','wfh') AND $6 = 'unknown' THEN work_location_resolved_id
+                  WHEN $10::varchar IS NULL AND (work_mode_source IS NOT NULL OR (work_mode IN ('office','wfh') AND $6 = 'unknown')) THEN work_location_resolved_id
                   ELSE $7
                 END,
                 location_distance_meters = COALESCE($8, location_distance_meters),

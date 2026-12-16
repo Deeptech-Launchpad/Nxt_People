@@ -8,6 +8,8 @@ import {
 import api from '../../../utils/api';
 import { useAuth } from '../../../context/AuthContext';
 import { Panel, Avatar, btnPrimary, btnGhost } from '../../../components/page/Kit';
+import FnfCalculator from './FnfCalculator';
+import { askConfirm } from '../../../utils/confirm';
 
 /* ── HR-initiated Exit Interview workflow (Phase 3) ──────────────────────────
  *  Opened from Employees.jsx when HR picks "Resigned" in Employment Status —
@@ -362,7 +364,7 @@ export default function ExitInterviewModal({ employeeId, employeeName, onClose, 
     try {
       const r = await api.post(`/exit-interview/${report._id}/stage/${stageKey}/approve`);
       setReport(r.data.data);
-      toast.success(`${STAGE_LABELS_V2[stageKey] || STAGE_LABELS[stageKey] || stageKey} approved`);
+      toast.success(`${STAGE_LABELS[stageKey]} approved`);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not approve this stage');
     }
@@ -411,7 +413,7 @@ export default function ExitInterviewModal({ employeeId, employeeName, onClose, 
   };
 
   const cancelProcess = async () => {
-    if (!window.confirm("Cancel this exit process? The employee's status is never touched by this workflow, so there is nothing to undo there — this only closes the draft.")) return;
+    if (!await askConfirm("Cancel this exit process? The employee's status is never touched by this workflow, so there is nothing to undo there — this only closes the draft.")) return;
     try {
       await api.post(`/exit-interview/${report._id}/cancel`);
       toast.success('Exit process cancelled');
@@ -539,7 +541,7 @@ export default function ExitInterviewModal({ employeeId, employeeName, onClose, 
               )}
               {activeStage === 'final_hr_approval' && (
                 <FinalApprovalStage report={report} user={user} stage={stageByKey('final_hr_approval')}
-                  patchStage={patchStage} saveState={saveState} approveStage={approveStage} rejectStage={rejectStage} canAct={canAct} />
+                  patchStage={patchStage} saveState={saveState} approveStage={approveStage} rejectStage={rejectStage} canAct={canAct} reload={reload} />
               )}
               {/* 8-stage restructuring (v2) */}
               {activeStage === 'hr_initiation_v2' && (
@@ -571,7 +573,7 @@ export default function ExitInterviewModal({ employeeId, employeeName, onClose, 
               )}
               {activeStage === 'hr_approval' && (
                 <HrApprovalStage report={report} user={user} stage={stageByKey('hr_approval')}
-                  patchStage={patchStage} saveState={saveState} approveStage={approveStage} rejectStage={rejectStage} canAct={canAct} />
+                  patchStage={patchStage} saveState={saveState} approveStage={approveStage} rejectStage={rejectStage} canAct={canAct} reload={reload} />
               )}
               {activeStage === 'division_head_final' && (
                 <DivisionHeadFinalStage report={report} user={user} stage={stageByKey('division_head_final')}
@@ -1926,7 +1928,7 @@ function NoDuesStage({ report, user, stage, approveStage, rejectStage, canAct, n
    Phase 3D. Content editing is HR (admin/hr_admin); final approval itself
    is narrower, HR_HEAD only (admin/director) — canAct already encodes that
    exactly, matching the backend's own authorized = isHrHead(...) check. ── */
-function FinalApprovalStage({ report, user, stage, patchStage, saveState, approveStage, rejectStage, canAct }) {
+function FinalApprovalStage({ report, user, stage, patchStage, saveState, approveStage, rejectStage, canAct, reload }) {
   const full = isHr(user?.role);
   const isSelf = String(user?._id) === String(report.employeeId);
   // exit_final_approval's permission matrix row gives the employee
@@ -2094,7 +2096,8 @@ function FinalApprovalStage({ report, user, stage, patchStage, saveState, approv
           </div>
           {!isSelf && (
             <>
-              <div className="grid grid-cols-2 gap-4">
+              {full && <FnfCalculator report={report} onSaved={reload} />}
+              <div className="grid grid-cols-2 gap-4" key={report.fnfComputedAt || 'manual'}>
                 <div>
                   <label className={label}>Dues payable</label>
                   <input type="number" step="0.01" className={input} disabled={!full} defaultValue={report.fnfDuesPayable ?? ''}
@@ -3174,7 +3177,7 @@ function HandoverStageV2({ report, user, stage, approveStage, rejectStage, canAc
  * Final Relieving Date, F&F Status only, trimmed Required Documents, the
  * new Original-Certificates-Returned field, and the 8-item Benefits
  * Closure checklist. ── */
-function HrApprovalStage({ report, user, stage, patchStage, saveState, approveStage, rejectStage, canAct }) {
+function HrApprovalStage({ report, user, stage, patchStage, saveState, approveStage, rejectStage, canAct, reload }) {
   const full = isHrOrHrHeadFront(user?.role);
   const [docReqs, setDocReqs] = useState([]);
   const [docsLoading, setDocsLoading] = useState(true);
@@ -3326,6 +3329,7 @@ function HrApprovalStage({ report, user, stage, patchStage, saveState, approveSt
               <p className="text-[14px] text-[#17113d] font-medium">{enumLabel(report.fnfStatus) || '—'}</p>
             )}
           </div>
+          {full && <FnfCalculator report={report} onSaved={reload} />}
           {(editing ? draft.fnfStatus : report.fnfStatus) === 'PAID' && (
             <div>
               <label className={label}>Paid on <span className="text-rose-500">*</span></label>

@@ -6,6 +6,7 @@ import { Spinner } from '../configKit';
 import UserPicker, { Avatar } from './UserPicker';
 import useSortable from '../../../components/table/useSortable';
 import SortableTh from '../../../components/table/SortableTh';
+import { askConfirm } from '../../../utils/confirm';
 
 // Applicability groups — named employees, or criteria that decide membership.
 //
@@ -186,8 +187,8 @@ export default function ApplicabilityGroups() {
     api.get('/access/catalog').then(r => setCriteriaFields(r.data.data.criteriaFields || [])).catch(() => {});
   }, [load]);
 
-  const remove = g => {
-    if (!window.confirm(`Delete ${g.name}?`)) return;
+  const remove = async g => {
+    if (!await askConfirm(`Delete ${g.name}?`)) return;
     api.delete(`/access/applicability-groups/${g.id}`)
       .then(() => { toast.success('Group deleted'); load(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not delete'));

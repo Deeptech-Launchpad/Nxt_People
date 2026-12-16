@@ -4,16 +4,14 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api from '../utils/api';
 import GoogleSignInButton from '../components/GoogleSignInButton';
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Check, Clock, XCircle, CheckCircle2, Mail, CalendarCheck, Users } from 'lucide-react';
+import { queueWelcome } from '../components/welcome/WelcomeSplash';
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Clock, XCircle, CheckCircle2, Mail, AtSign } from 'lucide-react';
 import './Login.css';
+import './login/LoginCard.css';
+import AuthTeamPhoto from './login/AuthTeamPhoto';
 
-/* ── Branding config (left panel) ─────────────────────────────────────────
-   Pure presentation — does not affect any auth logic. */
+/* ── Branding — presentation only, no effect on any auth logic. */
 const SUPPORT_EMAIL = 'it@altiusnxt.com';
-const FEATURES = [
-  { icon: CalendarCheck, title: 'Attendance & Time Tracking', desc: 'Be on time. Stay in sync with your work.' },
-  { icon: Users,          title: 'Leave & Holiday Management', desc: 'Plan, apply, approve and manage effortlessly.' },
-];
 const SUITE = [
   { name: 'HR',         active: true },
   { name: 'LMS',        url: 'https://lms.altiusnxt.tech/login' },
@@ -24,48 +22,6 @@ const SUITE = [
 ];
 
 const Spinner = ({ dark }) => <span className={`spinner${dark ? ' spinner-dark' : ''}`} />;
-
-/* ── Left panel ────────────────────────────────────────────────────────── */
-const LeftPanel = () => (
-  <div className="left">
-    <div className="geo" aria-hidden="true">
-      <div className="geo-1" /><div className="geo-2" /><div className="geo-3" />
-    </div>
-    {/* The AltiusNxt logo is already part of the shared background photo
-        (top-left) — see the note to the user about item 1 (logo position/
-        brightness) for why this isn't a separate, independently movable
-        element right now. */}
-    <div className="left-body">
-      <p className="access-label">Secure Workspace Access</p>
-      <h2 className="app-name">Empowering People.<br/>Enabling <span className="app-name-accent">Progress.</span></h2>
-      <p className="app-subtext">A smarter workplace for attendance, leave, people management and insights — all in one place.</p>
-      <ul className="feature-list">
-        {FEATURES.map(f => (
-          <li className="feature-item" key={f.title}>
-            <span className="feat-icon"><f.icon size={24} strokeWidth={2.2} /></span>
-            <span className="feat-text">
-              <span className="feat-title">{f.title}</span>
-              {f.desc && <span className="feat-desc">{f.desc}</span>}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
-    <div className="left-bottom">
-      <div className="bottom-divider" />
-      <p className="suite-label">Part of AltiusNxt Suite</p>
-      <div className="suite-chips">
-        {SUITE.map(s =>
-          s.active
-            ? <span className="suite-chip active" key={s.name}>{s.name}</span>
-            : s.url
-              ? <a className="suite-chip" href={s.url} key={s.name}>{s.name}</a>
-              : <span className="suite-chip" key={s.name}>{s.name}</span>
-        )}
-      </div>
-    </div>
-  </div>
-);
 
 /* ── STEP 1 — Email ────────────────────────────────────────────────────── */
 function StepEmail({ onNext, onGoogleMfaRequired }) {
@@ -97,17 +53,20 @@ function StepEmail({ onNext, onGoogleMfaRequired }) {
 
   return (
     <>
-      <h1 className="step-title">Welcome</h1>
-      <p className="step-sub">Sign in to your AltiusNxt workspace</p>
+      <h1 className="step-title">Welcome back <span className="nxa-wave" role="img" aria-label="waving hand">👋</span></h1>
+      <p className="step-sub">Please enter your work email to sign in.</p>
 
       <form className="form" onSubmit={handleSubmit} noValidate>
         <div className="field">
           <label htmlFor="inp-email">Work Email</label>
-          <input
-            type="email" id="inp-email" value={email}
-            onChange={e => setEmail(e.target.value)}
-            placeholder="you@altiusnxt.com" autoComplete="email" autoFocus
-          />
+          <div className="pw-wrap">
+            <input
+              type="email" id="inp-email" value={email}
+              onChange={e => setEmail(e.target.value)}
+              placeholder="you@altiusnxt.com" autoComplete="email" autoFocus
+            />
+            <span className="pw-toggle nxa-field-ico" aria-hidden="true"><AtSign size={16} /></span>
+          </div>
         </div>
         {error && <p className="msg-error">{error}</p>}
         <button type="submit" className="submit-btn" disabled={loading}>
@@ -139,7 +98,7 @@ function StepPassword({ email, firstName, onBack, onForgot, onMfaRequired }) {
     try {
       const result = await login(email, password);
       if (result?.mfaRequired) { onMfaRequired?.(result.mfaTicket); return; }
-      toast.success('Welcome back!');
+      queueWelcome();
       navigate('/');
     } catch (err) {
       setError(!err.response
@@ -158,7 +117,7 @@ function StepPassword({ email, firstName, onBack, onForgot, onMfaRequired }) {
       </button>
 
       <div className="welcome-block">
-        <h1 className="welcome-title">Welcome back</h1>
+        <h1 className="welcome-title">Welcome back <span className="nxa-wave" role="img" aria-label="waving hand">👋</span></h1>
         <p className="welcome-sub">
           Hi{firstName ? ` ${firstName}` : ''}, enter your password to continue.
         </p>
@@ -407,7 +366,7 @@ function StepMfa({ email, mfaTicket, onBack }) {
         ? { mfaTicket, backupCode: code.trim() }
         : { mfaTicket, code: code.trim() };
       await loginMfa(payload);
-      toast.success('Welcome back!');
+      queueWelcome();
       navigate('/');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Invalid code');
@@ -448,12 +407,107 @@ function StepMfa({ email, mfaTicket, onBack }) {
   );
 }
 
+/* ── STEP — Sign up (self-registration, approved by an admin) ──────────── */
+const COMPANIES = ['AltiusNxt', 'Altius Technology', 'DTLP'];
+const pwChecks = (p) => [
+  { ok: p.length >= 8, label: '8+ characters' },
+  { ok: /[A-Za-z]/.test(p), label: 'a letter' },
+  { ok: /[0-9]/.test(p), label: 'a number' },
+];
+function StepSignup({ initialEmail, onDone, onSignIn }) {
+  const [f, setF] = useState({ firstName: '', lastName: '', email: initialEmail || '', phone: '', designation: '', division: '', company: COMPANIES[0], password: '', confirm: '' });
+  const [showPass, setShowPass] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const set = (k) => (e) => setF(x => ({ ...x, [k]: e.target.value }));
+  const checks = pwChecks(f.password);
+  const strong = checks.every(c => c.ok);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setError('');
+    const email = f.email.trim();
+    if (!f.firstName.trim() || !f.lastName.trim()) return setError('Please enter your first and last name.');
+    if (!email.includes('@')) return setError('Please enter a valid work email.');
+    if (!f.phone.trim() || !f.designation.trim() || !f.division.trim()) return setError('Please fill in your phone, job title and department.');
+    if (!strong) return setError('Please choose a stronger password (8+ characters, with a letter and a number).');
+    if (f.password !== f.confirm) return setError('The two passwords do not match.');
+    setLoading(true);
+    try {
+      const r = await api.post('/auth/register', {
+        email, firstName: f.firstName.trim(), lastName: f.lastName.trim(), phone: f.phone.trim(),
+        designation: f.designation.trim(), division: f.division.trim(), company: f.company, password: f.password,
+      });
+      toast.success('Request sent — an admin will review it.');
+      onDone(email, r.data?.data?.firstName || f.firstName.trim());
+    } catch (err) {
+      setError(!err.response
+        ? 'Cannot reach the server. Please check your connection and try again.'
+        : (err.response?.data?.message || 'Could not create your account. Please try again.'));
+    } finally { setLoading(false); }
+  };
+
+  return (
+    <>
+      <h1 className="step-title">Create your account <span className="nxa-wave" role="img" aria-label="sparkles">✨</span></h1>
+      <p className="step-sub">Sign up with your work email. An admin approves new accounts before the first sign-in.</p>
+      <form className="form nxa-signup" onSubmit={submit} noValidate>
+        <div className="nxa-row2">
+          <div className="field"><label htmlFor="su-first">First name</label><input type="text" id="su-first" value={f.firstName} onChange={set('firstName')} autoComplete="given-name" autoFocus /></div>
+          <div className="field"><label htmlFor="su-last">Last name</label><input type="text" id="su-last" value={f.lastName} onChange={set('lastName')} autoComplete="family-name" /></div>
+        </div>
+        <div className="field">
+          <label htmlFor="su-email">Work email</label>
+          <div className="pw-wrap">
+            <input type="email" id="su-email" value={f.email} onChange={set('email')} placeholder="you@altiusnxt.com" autoComplete="email" />
+            <span className="pw-toggle nxa-field-ico" aria-hidden="true"><AtSign size={16} /></span>
+          </div>
+        </div>
+        <div className="nxa-row2">
+          <div className="field"><label htmlFor="su-phone">Phone</label><input type="text" id="su-phone" value={f.phone} onChange={set('phone')} inputMode="tel" autoComplete="tel" /></div>
+          <div className="field">
+            <label htmlFor="su-company">Company</label>
+            <select id="su-company" className="nxa-select" value={f.company} onChange={set('company')}>
+              {COMPANIES.map(c => <option key={c}>{c}</option>)}
+            </select>
+          </div>
+        </div>
+        <div className="nxa-row2">
+          <div className="field"><label htmlFor="su-title">Job title</label><input type="text" id="su-title" value={f.designation} onChange={set('designation')} placeholder="e.g. Associate" autoComplete="organization-title" /></div>
+          <div className="field"><label htmlFor="su-dept">Department / team</label><input type="text" id="su-dept" value={f.division} onChange={set('division')} placeholder="e.g. Content" /></div>
+        </div>
+        <div className="field">
+          <label htmlFor="su-pass">Password</label>
+          <div className="pw-wrap">
+            <input type={showPass ? 'text' : 'password'} id="su-pass" value={f.password} onChange={set('password')} placeholder="••••••••" autoComplete="new-password" />
+            <button type="button" className="pw-toggle" onClick={() => setShowPass(v => !v)} aria-label={showPass ? 'Hide password' : 'Show password'}>
+              {showPass ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+          </div>
+          <div className="nxa-pw-meter" aria-live="polite">
+            {checks.map(c => <span key={c.label} className={c.ok ? 'ok' : ''}>{c.ok ? '✓' : '•'} {c.label}</span>)}
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="su-confirm">Confirm password</label>
+          <input type={showPass ? 'text' : 'password'} id="su-confirm" value={f.confirm} onChange={set('confirm')} placeholder="••••••••" autoComplete="new-password" />
+        </div>
+        {error && <p className="msg-error" role="alert">{error}</p>}
+        <button type="submit" className="submit-btn" disabled={loading}>
+          {loading ? <Spinner /> : <>Sign up <ArrowRight size={16} /></>}
+        </button>
+      </form>
+      <p className="nxa-switch">Already have an account? <button type="button" onClick={onSignIn}>Sign in</button></p>
+    </>
+  );
+}
+
 /* ── Main Login component ──────────────────────────────────────────────── */
 export default function Login() {
   const { token } = useParams();
   const [searchParams] = useSearchParams();
   const setupToken = searchParams.get('setupToken');
-  const [step, setStep] = useState(token ? 'reset' : 'email'); // email | pending | rejected | accept | password | mfa | forgot | reset
+  const [step, setStep] = useState(token ? 'reset' : searchParams.get('signup') ? 'signup' : 'email'); // email | signup | pending | rejected | accept | password | mfa | forgot | reset
   const [emailData, setEmailData] = useState({ email: '', status: null, hasAccepted: false, firstName: '' });
   const [resetToken, setResetToken] = useState(token || '');
   const [mfaTicket, setMfaTicket] = useState('');
@@ -466,8 +520,8 @@ export default function Login() {
     setEmailData({ email, ...result });
     const { status, hasAccepted } = result;
     if (status === 'new') {
-      toast.error('Account not found. Please contact HR for an onboarding link.');
-      setStep('email');
+      toast('No account for that email yet — create one below.', { icon: '👋' });
+      setStep('signup');
     }
     else if (status === 'pending') setStep('pending');
     else if (status === 'rejected') setStep('rejected');
@@ -485,17 +539,12 @@ export default function Login() {
   };
 
   return (
-    <div className="nxt-login">
-      <div className="page">
-        <LeftPanel />
-        <div className="right">
-          {/* Decorative pull-quote, purely presentational. */}
-          <div className="right-quote" aria-hidden="true">
-            <p>&ldquo;People are the<br/>power behind progress.&rdquo;</p>
-            <div className="right-quote-rule" />
-            <span className="right-quote-attr">– AltiusNxt</span>
-          </div>
-          <div className="right-content">
+    <div className="nxt-login nxa">
+      <span className="nxa-bg-blob nxa-bg-1" aria-hidden="true" /><span className="nxa-bg-blob nxa-bg-2" aria-hidden="true" />
+      <main className="nxa-card">
+        <section className="nxa-form">
+          <img src="/altius-logo.png" alt="AltiusNxt" className="nxa-brand" />
+          <div className="right-content nxa-steps" key={step}>
             {step === 'email' && <StepEmail onNext={handleEmailNext} onGoogleMfaRequired={handleGoogleMfaRequired} />}
             {step === 'pending' && <StepPending email={emailData.email} firstName={emailData.firstName} onBack={reset} />}
             {step === 'rejected' && <StepRejected email={emailData.email} onBack={reset} />}
@@ -510,21 +559,26 @@ export default function Login() {
             {step === 'mfa' && <StepMfa email={emailData.email} mfaTicket={mfaTicket} onBack={() => setStep('password')} />}
             {step === 'forgot' && <StepForgotPassword email={emailData.email} onBack={() => setStep('password')} />}
             {step === 'reset' && <StepResetPassword token={resetToken} onBack={() => setStep('forgot')} />}
+            {step === 'signup' && <StepSignup initialEmail={emailData.email}
+              onSignIn={reset}
+              onDone={(email, firstName) => { setEmailData({ email, status: 'pending', hasAccepted: false, firstName }); setStep('pending'); }} />}
+          </div>
 
-            <div className="right-foot">Need help? <a href={`mailto:${SUPPORT_EMAIL}`}>Contact IT Support</a></div>
+          <div className="nxa-foot">
+            {step !== 'signup' && (
+              <p>Don&apos;t have an account? <button type="button" className="nxa-link" onClick={() => setStep('signup')}>Sign up</button></p>
+            )}
+            <p className="nxa-help">Need help? <a href={`mailto:${SUPPORT_EMAIL}`}>Contact IT Support</a></p>
+            <div className="nxa-suite">
+              {SUITE.map(x => x.active
+                ? <span className="nxa-suite-chip on" key={x.name}>{x.name}</span>
+                : <a className="nxa-suite-chip" href={x.url} key={x.name}>{x.name}</a>)}
+            </div>
           </div>
-          {/* Legal labels, presentational only — no Privacy Policy / Terms of
-              Use pages exist in this app yet, so these are plain text rather
-              than links to nowhere. */}
-          <div className="right-legal">
-            <span>© {new Date().getFullYear()} AltiusNxt Technologies Pvt. Ltd.</span>
-            <span className="right-legal-sep">|</span>
-            <span>Privacy Policy</span>
-            <span className="right-legal-sep">|</span>
-            <span>Terms of Use</span>
-          </div>
-        </div>
-      </div>
+        </section>
+        <AuthTeamPhoto />
+      </main>
+      <p className="nxa-legal">© {new Date().getFullYear()} AltiusNxt Technologies Pvt. Ltd. · Privacy Policy · Terms of Use</p>
     </div>
   );
 }

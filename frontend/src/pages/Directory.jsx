@@ -1,44 +1,48 @@
 ﻿import React, { useState, useEffect } from 'react';
-import { Search, Phone, Mail, Building2, Users, X, ChevronDown } from 'lucide-react';
+import { Search, Phone, Mail, Users, X, ChevronDown, MessageCircle } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import './directory.css';
 import api from '../utils/api';
 import { useFunctionAccess } from '../context/FunctionAccessContext';
 
-function EmployeeCard({ emp }) {
+/* A calm, brand-family tint per person — the same name always gets the same one. */
+const TINTS = [
+  ['#ecebf6', '#2a2260'], ['#e8f5ec', '#2f8f4e'], ['#fdf4e3', '#a06a0a'],
+  ['#e6f6fc', '#1b7fa6'], ['#f4eefb', '#6b4ba8'], ['#fdeeee', '#b84a4a'],
+];
+const tintOf = (name = '') => TINTS[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % TINTS.length];
+
+function EmployeeCard({ emp, i }) {
+  const navigate = useNavigate();
   const [imgError, setImgError] = useState(false);
   const hasPhoto = emp.photoUrl && !imgError;
+  const name = `${emp.firstName || ''} ${emp.lastName || ''}`.trim();
+  const initials = name.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+  const [bg, fg] = tintOf(name);
+  const id = emp._id || emp.id;
   return (
-    <div className="bg-white rounded-lg border border-slate-200 shadow-sm hover:shadow transition-all duration-200 overflow-hidden flex flex-col items-center p-6">
-      <div className="w-20 h-20 bg-slate-100 rounded-lg flex items-end justify-center overflow-hidden mb-4 border border-slate-200">
-        {hasPhoto ? (
-          <img src={emp.photoUrl} alt={`${emp.firstName} ${emp.lastName}`} className="w-full h-full object-cover" onError={() => setImgError(true)} />
-        ) : (
-          <svg viewBox="0 0 24 24" fill="currentColor" className="w-16 h-16 text-slate-300 translate-y-2">
-            <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
-          </svg>
-        )}
-      </div>
-      <h3 className="font-semibold text-slate-800 text-[16px] text-center truncate max-w-full">{emp.firstName} {emp.lastName}</h3>
-      <p className="text-[14px] text-slate-500 mt-1 text-center">{emp.designation || '—'}</p>
-      
-      <div className="w-full mt-5 space-y-2 border-t border-slate-100 pt-4">
-        {emp.email && (
-          <div className="flex items-center gap-2 text-[13px] text-slate-600" title={emp.email}>
-            <Mail size={12} className="text-slate-400 flex-shrink-0" />
-            <span className="truncate">{emp.email}</span>
-          </div>
-        )}
-        {emp.phone && (
-          <div className="flex items-center gap-2 text-[13px] text-slate-600">
-            <Phone size={12} className="text-slate-400 flex-shrink-0" />
-            <span className="truncate">{emp.phone}</span>
-          </div>
-        )}
-        {emp.employeeId && (
-          <div className="flex items-center gap-2 text-[13px] text-slate-600">
-            <Building2 size={12} className="text-slate-400 flex-shrink-0" />
-            <span className="truncate">{emp.employeeId}</span>
-          </div>
-        )}
+    <div className="dir-card" style={{ '--bg': bg, '--fg': fg, '--i': Math.min(i, 16) }}>
+      <button onClick={() => navigate(`/employees/${id}`)} className="dir-top" title={`Open ${name}`}>
+        <span className="dir-av">
+          {hasPhoto ? <img src={emp.photoUrl} alt="" onError={() => setImgError(true)} /> : initials || '?'}
+        </span>
+        <span className="min-w-0 flex-1 text-left">
+          <b className="dir-name">{name}</b>
+          <span className="dir-role" title={emp.designation || ''}>{emp.designation || '—'}</span>
+          <span className="dir-meta">
+            {emp.department && <i className="dir-dept">{emp.department}</i>}
+            {emp.employeeId && <em>{emp.employeeId}</em>}
+          </span>
+        </span>
+      </button>
+      <div className="dir-actions">
+        <button onClick={() => navigate(`/chat?user=${id}`)} className="dir-act is-primary"><MessageCircle size={14} /> Message</button>
+        {emp.email
+          ? <a href={`mailto:${emp.email}`} title={emp.email} className="dir-act" aria-label={`Email ${name}`}><Mail size={14} /></a>
+          : <span className="dir-act is-off" title="No email"><Mail size={14} /></span>}
+        {emp.phone
+          ? <a href={`tel:${emp.phone}`} title={emp.phone} className="dir-act" aria-label={`Call ${name}`}><Phone size={14} /></a>
+          : <span className="dir-act is-off" title="No phone number"><Phone size={14} /></span>}
       </div>
     </div>
   );
@@ -96,7 +100,7 @@ export default function Directory() {
   };
 
   return (
-    <div className="flex flex-col md:flex-row gap-4 items-start">
+    <div className="dir-page flex flex-col md:flex-row gap-5 items-start">
       {/* Mobile search + filter toggle — always reachable, unlike the sidebar below */}
       <div className="w-full md:hidden flex items-center gap-2">
         {canSearch && (
@@ -117,7 +121,7 @@ export default function Directory() {
       </div>
 
       {/* Left Sidebar Filter */}
-      <div className={`w-full md:w-64 flex-shrink-0 bg-white border border-slate-200 rounded-lg p-4 sticky top-4 shadow-sm ${showFilters ? 'block' : 'hidden'} md:block`}>
+      <div className={`dir-filters w-full md:w-64 flex-shrink-0 ${showFilters ? 'block' : 'hidden'} md:block`}>
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2 text-slate-700">
             <Search size={14} />
@@ -179,9 +183,9 @@ export default function Directory() {
 
       {/* Right Content Area */}
       <div className="flex-1 w-full min-w-0">
-        <div className="bg-white rounded-lg border border-slate-200 p-4 mb-4 shadow-sm flex items-center justify-between">
-           <h2 className="text-[17px] font-bold text-slate-800">Directory</h2>
-           <span className="text-[14px] text-slate-500">{filtered.length} Employees</span>
+        <div className="dir-head">
+           <div><h2>Directory</h2><p>Everyone in the company. Message, email or call in one click.</p></div>
+           <span className="dir-count">{filtered.length} {filtered.length === 1 ? 'person' : 'people'}</span>
         </div>
 
         {loading ? (
@@ -199,8 +203,8 @@ export default function Directory() {
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {filtered.map(emp => <EmployeeCard key={emp._id} emp={emp} />)}
+          <div className="dir-grid">
+            {filtered.map((emp, i) => <EmployeeCard key={emp._id || emp.id} emp={emp} i={i} />)}
           </div>
         )}
       </div>

@@ -143,14 +143,14 @@ export default function ApprovalTimeline({ leave, compact = false }) {
       <div className="relative pl-2">
         {/* origin: Leave Applied */}
         <div className="flex items-start gap-3 pb-4 relative">
-          <div className="relative z-10 w-8 h-8 rounded-full bg-blue-500 text-white flex items-center justify-center flex-shrink-0 shadow-sm">
+          <div className="nx-node relative z-10 w-8 h-8 rounded-full bg-[#2a2260] text-white flex items-center justify-center flex-shrink-0 shadow-[0_6px_14px_-6px_rgba(42,34,96,.7)]">
             <Rocket size={14} />
           </div>
           <div className="min-w-0 pt-1">
             <p className="text-[15px] font-semibold text-slate-700">Request Submitted</p>
             <p className="text-[13px] text-slate-400">{fmtDateTime(leave.createdAt) || 'Submitted'}</p>
           </div>
-          {(levels.length > 0) && <span className="absolute left-4 top-8 bottom-0 w-px bg-slate-200" />}
+          {(levels.length > 0) && <span className={`nx-draw-y absolute left-4 top-8 bottom-0 w-[2px] -ml-px rounded-full ${statusOf(levels[0]) === 'pending' ? 'bg-gradient-to-b from-emerald-500 to-amber-300' : statusOf(levels[0]) === 'approved' ? 'bg-emerald-500' : statusOf(levels[0]) === 'rejected' ? 'bg-rose-400' : 'bg-slate-200'}`} />}
         </div>
 
         {levels.length === 0 ? (
@@ -181,15 +181,22 @@ export default function ApprovalTimeline({ leave, compact = false }) {
             // who approved on their behalf is shown in the note below only.
             const assignedName = lvl.approverName || 'Not Assigned';
             return (
-              <div key={lvl.level} className="flex items-start gap-3 pb-4 last:pb-0 relative">
-                {/* connector */}
-                {!isLast && <span className="absolute left-4 top-9 bottom-0 w-px bg-slate-200" />}
+              <div key={lvl.level} className="nx-node flex items-start gap-3 pb-4 last:pb-0 relative" style={{ animationDelay: `${120 + i * 110}ms` }}>
+                {/* connector — coloured by how far the request has travelled */}
+                {!isLast && (() => {
+                  const next = statusOf(levels[i + 1]);
+                  const tone = shown !== 'approved' ? 'bg-slate-200'
+                    : next === 'approved' ? 'bg-emerald-500'
+                    : next === 'pending' ? 'bg-gradient-to-b from-emerald-500 to-amber-300'
+                    : next === 'rejected' ? 'bg-gradient-to-b from-emerald-500 to-rose-400' : 'bg-slate-200';
+                  return <span className={`nx-draw-y absolute left-4 top-9 bottom-0 w-[2px] -ml-px rounded-full ${tone}`} style={{ animationDelay: `${200 + i * 110}ms` }} />;
+                })()}
                 {/* avatar */}
                 <div className="relative z-10 flex-shrink-0">
                   <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-600 text-[13px] font-bold flex items-center justify-center border border-slate-200">
                     {initialsOf(assignedName)}
                   </div>
-                  <span className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white ${t.ring}`} />
+                  <span className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white ${t.ring} ${shown === 'pending' && overall === 'pending' && i === levels.findIndex(l => statusOf(l) === 'pending') ? 'nx-wait' : ''}`} />
                 </div>
                 {/* details */}
                 <div className="min-w-0 flex-1">

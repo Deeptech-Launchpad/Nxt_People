@@ -12,6 +12,7 @@ import useEmployeeList, { labelOf } from './useEmployeeList';
 import LeaveRequestDialog from './LeaveRequestDialog';
 import { LEAVE_LABEL, to12 } from '../shift/shiftGrid';
 import { useFormat, formatHoursDuration } from '../../../utils/datetime';
+import { askConfirm } from '../../../utils/confirm';
 
 /* ── User-specific Operations ───────────────────────────────────────────────
  *  Zoho's first Leave Tracker tab, and the one that explains the whole
@@ -459,7 +460,7 @@ function LeaveRequestsTab({ employee, canFile = true }) {
           canAct={detail.status === 'pending' && !!detail.canAct && detail.employee?._id !== user?._id}
           onApprove={(x, comment) => { closeDetail(); action(x._id, 'approved', comment); }}
           onApproveAll={canApproveAll && detail.status === 'pending' && !!detail.canAct
-            ? (x, comment) => { if (confirm('Approve all remaining levels for this request? This skips any other pending approvers.')) { closeDetail(); action(x._id, 'approved', comment, true); } }
+            ? async (x, comment) => { if (await askConfirm('Approve all remaining levels for this request? This skips any other pending approvers.')) { closeDetail(); action(x._id, 'approved', comment, true); } }
             : undefined}
           onReject={(x, comment) => { closeDetail(); action(x._id, 'rejected', comment); }}
         />

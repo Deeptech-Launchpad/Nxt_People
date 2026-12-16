@@ -6,6 +6,7 @@ import useSortable from '../../../components/table/useSortable';
 import SortableTh from '../../../components/table/SortableTh';
 import { Spinner } from '../configKit';
 import { useCatalog, useScopedList, FormFilter, Field, MergeFields, input, select } from './kit';
+import { askConfirm } from '../../../utils/confirm';
 
 // Email Alerts — the reusable named alerts a workflow runs.
 //
@@ -230,8 +231,8 @@ export default function EmailAlerts() {
 
   const labelOf = key => catalog.recordTypes.find(t => t.key === key)?.label || key;
 
-  const remove = a => {
-    if (!window.confirm(`Delete ${a.name}?`)) return;
+  const remove = async a => {
+    if (!await askConfirm(`Delete ${a.name}?`)) return;
     api.delete(`/workflows/alerts/${a.id}`)
       .then(() => { toast.success('Email alert deleted'); reload(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not delete'));

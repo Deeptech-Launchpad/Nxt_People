@@ -7,6 +7,7 @@ import CompOffApplyModal from '../../../components/CompOffApplyModal';
 import useEmployeeList from './useEmployeeList';
 import useSortable from '../../../components/table/useSortable';
 import SortableTh from '../../../components/table/SortableTh';
+import { askConfirm } from '../../../utils/confirm';
 
 /* ── Operations → Leave Tracker → Compensatory Request ──────────────────────
  *  Zoho's table, with Zoho's columns:
@@ -104,7 +105,7 @@ export default function OpsCompOff() {
   };
 
   const cancel = async (r) => {
-    if (!window.confirm(
+    if (!await askConfirm(
       `Cancel this comp-off for ${r.employee?.firstName} ${r.employee?.lastName}?\n\n` +
       `Worked ${fmt(r.workedDate)} · ${r.daysEarned} day. The credit will not be available to them.`)) return;
     setActing(r._id);

@@ -4,6 +4,7 @@ import api from '../utils/api';
 import toast from 'react-hot-toast';
 import WeekendRulesEditor from '../components/WeekendRulesEditor';
 import { useWeekendRules } from '../context/WeekendRulesContext';
+import { askConfirm } from '../utils/confirm';
 
 const DAY_KEYS    = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const DAY_PRETTY  = { sun:'Sunday', mon:'Monday', tue:'Tuesday', wed:'Wednesday', thu:'Thursday', fri:'Friday', sat:'Saturday' };
@@ -81,7 +82,7 @@ function PresetDialog({ date, onClose, onCustom, onSaved, isWeekend }) {
   const presets = buildPresets(date);
 
   const apply = async (preset) => {
-    if (!confirm(`Create this rule — "${preset.label}"? This changes attendance, leave, and reports app-wide.`)) return;
+    if (!await askConfirm(`Create this rule — "${preset.label}"? This changes attendance, leave, and reports app-wide.`)) return;
     setSaving(preset.key);
     try {
       await api.post('/weekend-rules', preset.rule);
@@ -97,7 +98,7 @@ function PresetDialog({ date, onClose, onCustom, onSaved, isWeekend }) {
    *  Implemented via the holidays table (type='working_day'), not the
    *  weekend_rules table, because it's a per-date override. */
   const addWorkingDayException = async () => {
-    if (!confirm('Mark this date as a working day? This overrides the weekend rule for this date across attendance, leave, and reports.')) return;
+    if (!await askConfirm('Mark this date as a working day? This overrides the weekend rule for this date across attendance, leave, and reports.')) return;
     setSaving('working_day');
     try {
       const yearFromDate = date.getFullYear();
@@ -259,7 +260,7 @@ function CalendarPreview({ onDayClick }) {
               title={`${d.toLocaleDateString('en-IN', { weekday:'long', day:'2-digit', month:'short', year:'numeric' })}`}
               className={`aspect-square flex items-center justify-center text-[14px] rounded-md border transition-all hover:ring-2 hover:ring-blue-300 hover:border-blue-300 ${
                 isToday
-                  ? 'bg-[#1a73e8] text-white border-[#1a73e8] font-bold'
+                  ? 'bg-[#2a2260] text-white border-[#2a2260] font-bold'
                   : isWknd
                     ? 'bg-amber-50 text-amber-700 border-amber-200'
                     : 'bg-white text-slate-700 border-slate-100'

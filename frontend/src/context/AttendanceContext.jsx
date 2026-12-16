@@ -10,6 +10,8 @@ import { useAuth } from './AuthContext';
 import { startLocationCapture, capturePosition, getGeoPref, getLastCaptureError, isGeoGranted } from '../utils/geoPermission';
 import LateCheckinChoiceModal from '../components/LateCheckinChoiceModal';
 import ApplyLeaveModal from '../components/requests/ApplyLeaveModal';
+import DaySummaryCard from '../components/DaySummaryCard';
+import SelfieCaptureModal from '../components/SelfieCapture';
 
 const AttendanceContext = createContext();
 
@@ -53,6 +55,10 @@ export const AttendanceProvider = ({ children }) => {
    * LATE_CHECKIN_DECISION_REQUIRED response by showing the choice instead of
    * a generic "Check-in failed" toast. */
   const [showLateChoice, setShowLateChoice] = useState(false);
+  // Selfie at check-in (only when HR has switched it on). The photo is kept for two
+  // minutes so a late-check-in detour does not ask for it twice.
+  const [selfieAsk, setSelfieAsk] = useState(null);
+  const selfieCache = useRef(null);
   const [showPermissionAfterLateCheckin, setShowPermissionAfterLateCheckin] = useState(false);
 
   /* ── Start/restart the live timer ─────────────────────────────── */
@@ -253,7 +259,7 @@ export const AttendanceProvider = ({ children }) => {
      has nothing useful left to confirm). */
   const PENDING_PATCH_KEY = 'nxt_pending_location_patch';
   const savePendingPatch = (body) => {
-    try { localStorage.setItem(PENDING_PATCH_KEY, JSON.stringify({ ...body, date: todayStr(), ts: Date.now() })); } catch {}
+    try { localStorage.setItem(PENDING_PATCH_KEY, JSON.stringify({ ...body, date: todayStr(), ts: Date.now(), uid: user?._id || null })); } catch {}
   };
   const clearPendingPatch = () => { try { localStorage.removeItem(PENDING_PATCH_KEY); } catch {} };
 
@@ -316,7 +322,7 @@ export const AttendanceProvider = ({ children }) => {
            * just caching: same patch this is for already protects a
            * confident earlier verdict from being downgraded server-side, so
            * there's no harm in trying again every 90s until it sticks. */
-          if (!coords || !record?.checkIn || record?.checkOut || record?.workMode || cancelled) return;
+          if (!coords || !record?.checkIn || record?.checkOut || (record?.workMode && record.workMode !== 'unknown') || cancelled) return;
           const patchBody = { type: 'checkin', latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy };
           savePendingPatch(patchBody);
           keepAliveRequest('PATCH', '/attendance/location', patchBody)
@@ -336,16 +342,19 @@ export const AttendanceProvider = ({ children }) => {
      once more, for the same employee, same day only (a leftover from
      yesterday has nothing left to confirm), then drop it either way. */
   useEffect(() => {
+    if (!user?._id) return;   // wait until we know who is signed in
     let stored;
     try { stored = JSON.parse(localStorage.getItem(PENDING_PATCH_KEY) || 'null'); } catch { stored = null; }
-    if (!stored || stored.date !== todayStr()) { clearPendingPatch(); return; }
-    const { date, ts, ...patchBody } = stored;
+    // Someone else's leftover (shared PC), an old entry with no owner, or a
+    // previous day's: never send it under this person's token.
+    if (!stored || stored.date !== todayStr() || stored.uid !== user._id) { clearPendingPatch(); return; }
+    const { date, ts, uid, ...patchBody } = stored;
     keepAliveRequest('PATCH', '/attendance/location', patchBody)
       .then(() => refresh())
       .catch(() => {})
       .finally(() => clearPendingPatch());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [user?._id]);
 
   /* ── Location consent + GPS, entirely off the attendance critical path ──
      Consent is a modal the user may never answer, and awaiting it before
@@ -447,6 +456,20 @@ export const AttendanceProvider = ({ children }) => {
       }
 
       const body = { location: 'Office', latitude: null, longitude: null };
+      let selfie = null;
+      if (selfieCache.current && Date.now() - selfieCache.current.at < 120000) selfie = selfieCache.current.data;
+      else {
+        let cfg = { selfieMode: 'off' };
+        try { cfg = (await api.get('/attendance-methods/config')).data.data || cfg; } catch { /* no selfie rule → carry on */ }
+        if (cfg.selfieMode !== 'off') {
+          const got = await new Promise(resolve => setSelfieAsk({ required: cfg.selfieMode === 'required', resolve }));
+          setSelfieAsk(null);
+          if (got === undefined) return; // closed without a photo — no check-in
+          selfie = got;
+          if (got) selfieCache.current = { data: got, at: Date.now() };
+        }
+      }
+      if (selfie) body.selfie = selfie;
       if (decision?.action) {
         body.lateCheckinAction = decision.action;
         if (decision.reason) body.lateReason = decision.reason;
@@ -456,6 +479,7 @@ export const AttendanceProvider = ({ children }) => {
       const r = await api.post('/attendance/checkin', body);
       const rec = r.data.data;
       setRecord(rec);
+      selfieCache.current = null;
 
       startTimer(rec);
       toast.success(r.data.lateMessage || 'Checked in successfully!');
@@ -511,6 +535,7 @@ export const AttendanceProvider = ({ children }) => {
   };
 
   /* ── Check Out ────────────────────────────────────────────────── */
+  const [daySummary, setDaySummary] = useState(null);
   const checkOut = async () => {
     setActionLoading(true);
     try {
@@ -526,7 +551,11 @@ export const AttendanceProvider = ({ children }) => {
       setRecord(rec);
       stopTimer();
       setElapsed(Math.round(parseFloat(rec.workingHours || 0) * 3600));
-      toast.success('Checked out successfully!');
+      /* "Your day" card instead of a one-line toast — today's hours, arrival,
+         on-time streak and the week so far. Falls back to the toast if the
+         record came back without a check-in to summarise. */
+      if (rec?.checkIn) setDaySummary(rec);
+      else toast.success('Checked out successfully!');
 
       finishLocationCapture('checkout', gate);
       return rec;
@@ -553,12 +582,18 @@ export const AttendanceProvider = ({ children }) => {
     }}>
       {children}
 
+      {selfieAsk && (
+        <SelfieCaptureModal required={selfieAsk.required} onDone={(d) => selfieAsk.resolve(d)} onCancel={() => selfieAsk.resolve(undefined)} />
+      )}
+
       {showLateChoice && (
         <LateCheckinChoiceModal
           onChoosePermission={openPermissionApplication}
           onClose={() => setShowLateChoice(false)}
         />
       )}
+
+      {daySummary && <DaySummaryCard record={daySummary} user={user} onClose={() => setDaySummary(null)} />}
 
       {showPermissionAfterLateCheckin && (
         <ApplyLeaveModal

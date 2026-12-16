@@ -190,6 +190,7 @@ export default function AttendancePolicy() {
   const max = config.maxHours || {};
   const pay = config.payDays || {};
   const night = config.lateNightHours || {};
+  const brk = config.autoBreak || {};
   const shiftMode = config.expectedMode === 'shift';
   // An older saved policy has strictMode but no mode. Deriving it here keeps
   // that policy on the setting it already had rather than showing Custom.
@@ -562,6 +563,24 @@ export default function AttendancePolicy() {
             proportionally smaller figure than this.
           </p>
         </div>
+      </Card>
+
+      <Card title="Unpaid break" description="Take a fixed break off long days before the day is judged present, half day or short.">
+        <Toggle checked={!!brk.enabled} onChange={v => setIn('autoBreak', { enabled: v })} label="Deduct a break automatically" />
+        {brk.enabled && (
+          <div className="flex flex-wrap items-center gap-2.5 mt-4 ml-14 text-[14px] text-slate-700">
+            <span>When a day is longer than</span>
+            <input type="number" min="1" max="16" step="0.5" value={brk.afterHours ?? 6}
+              onChange={e => setIn('autoBreak', { afterHours: Number(e.target.value) })} className={`${selectClass} w-20`} aria-label="Break applies after hours" />
+            <span>hours, take off</span>
+            <input type="number" min="5" max="180" step="5" value={brk.minutes ?? 30}
+              onChange={e => setIn('autoBreak', { minutes: Number(e.target.value) })} className={`${selectClass} w-20`} aria-label="Break minutes" />
+            <span>minutes.</span>
+          </div>
+        )}
+        <p className="text-[12px] text-slate-400 mt-2 ml-14 max-w-[46rem]">
+          Applies when a day is checked out, and when you use “Update older entries” above. Stored check-in and check-out times never change. Leave it off to count every hour.
+        </p>
       </Card>
 
       <Card title="Late-night work hours" description="Define a time range for late-night work. Hours within this period are tracked separately for pay calculations.">

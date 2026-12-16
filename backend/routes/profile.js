@@ -14,6 +14,8 @@ const { DEFAULT_TZ } = require('../utils/timezone');
 const { orgPolicy, mayUpdatePhoto, applyPrivacy } = require('../utils/orgPolicy');
 const { saveProfilePhoto, deleteProfilePhoto } = require('../utils/profilePhoto');
 const { formatExperience } = require('../utils/experience');
+const { queueChange } = require('./record-approvals');
+const { logAudit } = require('../utils/audit');
 router.use(protect);
 
 // Identity of one real entry — used to collapse the partial duplicate rows the
@@ -316,6 +318,50 @@ router.put('/', async (req, res) => {
     }
     serverError(res, err);
   }
+});
+
+// Sensitive self-service changes never write directly. They enter the same
+// record-change queue used by HR-managed employee edits, giving HR a visible
+// before/after review and preserving the final decision in the audit trail.
+router.post('/change-request', async (req, res) => {
+  try {
+    const allowed = {
+      firstName: { col: 'first_name', label: 'First name', max: 80 },
+      lastName: { col: 'last_name', label: 'Last name', max: 80 },
+      panNumber: { col: 'pan_number', label: 'PAN', max: 10, pattern: /^[A-Z]{5}[0-9]{4}[A-Z]$/, hint: 'PAN must look like ABCDE1234F.' },
+      bankName: { col: 'bank_name', label: 'Bank name', max: 120 },
+      bankAccount: { col: 'bank_account', label: 'Bank account', max: 34, pattern: /^[A-Za-z0-9]{6,34}$/, hint: 'Enter a valid bank account number.' },
+      bankIfsc: { col: 'bank_ifsc', label: 'Bank IFSC', max: 11, pattern: /^[A-Z]{4}0[A-Z0-9]{6}$/, hint: 'IFSC must look like ABCD0123456.' },
+    };
+    const current = (await pool.query(
+      `SELECT first_name, last_name, pan_number, bank_name, bank_account, bank_ifsc FROM employees WHERE id = $1`,
+      [req.user._id]
+    )).rows[0];
+    if (!current) return res.status(404).json({ success: false, message: 'Profile not found' });
+    const payload = {};
+    const changes = [];
+    for (const [key, spec] of Object.entries(allowed)) {
+      if (req.body?.[key] === undefined) continue;
+      let value = String(req.body[key] || '').trim();
+      if (['panNumber', 'bankIfsc'].includes(key)) value = value.toUpperCase();
+      if (!value || value.length > spec.max) return res.status(400).json({ success: false, message: `${spec.label} is required and must be at most ${spec.max} characters.` });
+      if (spec.pattern && !spec.pattern.test(value)) return res.status(400).json({ success: false, message: spec.hint });
+      const before = current[spec.col];
+      if (String(before || '') === value) continue;
+      payload[key] = value;
+      changes.push({ field: spec.label, from: before || null, to: value });
+    }
+    if (!changes.length) return res.status(400).json({ success: false, message: 'Change at least one value before submitting.' });
+    const duplicate = await pool.query(
+      `SELECT id FROM pending_record_changes WHERE form = 'employee' AND record_id = $1
+        AND submitted_by = $1 AND status = 'pending' LIMIT 1`, [req.user._id]
+    );
+    if (duplicate.rows.length) return res.status(409).json({ success: false, message: 'You already have a profile change waiting for review.' });
+    const id = await queueChange({ form: 'employee', recordId: req.user._id, userId: req.user._id, changes, payload });
+    await logAudit(req, { action: 'SUBMIT', resource: 'Profile change', resourceId: id,
+      changes: { fieldNames: Object.keys(payload) } });
+    res.status(201).json({ success: true, data: { _id: id }, message: 'Profile change sent to HR for review' });
+  } catch (err) { serverError(res, err); }
 });
 
 // GET /api/profile/privacy — what this person has chosen to share, and which

@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { isFullAccess } from '../utils/roles';
 import { useWeekendRules } from '../context/WeekendRulesContext';
+import { askConfirm } from '../utils/confirm';
 
 const DAY_LABELS = [
   { key: 'sun', label: 'S' },
@@ -176,7 +177,7 @@ const WeekendRulesEditor = forwardRef(function WeekendRulesEditor(_props, ref) {
   };
 
   const remove = async (rule) => {
-    if (!window.confirm(`Delete rule "${rule.name}"?`)) return;
+    if (!await askConfirm(`Delete rule "${rule.name}"?`)) return;
     setActingId(rule.id);
     try {
       await api.delete(`/weekend-rules/${rule.id}`);
@@ -218,7 +219,7 @@ const WeekendRulesEditor = forwardRef(function WeekendRulesEditor(_props, ref) {
         {isAdmin && (
           <button
             onClick={openNew}
-            className="flex items-center gap-1.5 bg-[#1a73e8] hover:bg-[#1557B0] text-white text-[14px] font-semibold px-3 py-2 rounded-lg transition-colors"
+            className="flex items-center gap-1.5 bg-[#2a2260] hover:bg-[#1f184d] text-white text-[14px] font-semibold px-3 py-2 rounded-lg transition-colors"
           >
             <Plus size={14} /> New Rule
           </button>
@@ -455,7 +456,7 @@ const WeekendRulesEditor = forwardRef(function WeekendRulesEditor(_props, ref) {
                         onClick={() => toggleDay(d.key)}
                         className={`w-8 h-8 rounded-full text-[14px] font-bold transition-colors ${
                           active
-                            ? 'bg-[#1a73e8] text-white'
+                            ? 'bg-[#2a2260] text-white'
                             : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
                         }`}
                       >
@@ -684,7 +685,7 @@ const WeekendRulesEditor = forwardRef(function WeekendRulesEditor(_props, ref) {
               <button
                 onClick={save}
                 disabled={saving}
-                className="flex items-center gap-1.5 bg-[#1a73e8] hover:bg-[#1557B0] text-white px-4 py-2 rounded-lg text-[14px] font-semibold transition-colors disabled:opacity-60"
+                className="flex items-center gap-1.5 bg-[#2a2260] hover:bg-[#1f184d] text-white px-4 py-2 rounded-lg text-[14px] font-semibold transition-colors disabled:opacity-60"
               >
                 <Save size={13} /> {saving ? 'Saving…' : 'Save Rule'}
               </button>

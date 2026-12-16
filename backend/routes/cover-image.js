@@ -49,9 +49,10 @@ const COVER_MAX_MB = 8;
 // which is a broken tile rather than a way into anything.
 const SAFE_PRESET = /^[a-z0-9][a-z0-9._-]{0,60}$/i;
 
-// What a fresh install falls back to before anybody has chosen. It ships with
-// the app, so it is safe to name here.
-const DEFAULT_PRESET = 'preset:dusk-ridge';
+// Nothing chosen by the person or the organization: no cover. The Home page
+// then draws its own default scene (animated brand light + daily quote)
+// rather than a fixed picture.
+const DEFAULT_PRESET = null;
 
 const coversDir = path.join(__dirname, '..', 'uploads', 'covers');
 if (!fs.existsSync(coversDir)) fs.mkdirSync(coversDir, { recursive: true });
@@ -89,6 +90,9 @@ async function coverPolicy() {
 }
 
 const isPreset = v => typeof v === 'string' && v.startsWith('preset:') && SAFE_PRESET.test(v.slice(7));
+// smart:auto etc. is resolved in the browser (clock, festival, team, milestones); only the mode is stored.
+const SMART_MODES = new Set(['smart:auto', 'smart:day', 'smart:festival', 'smart:team', 'smart:photo']);
+const isSmart = v => typeof v === 'string' && SMART_MODES.has(v);
 const isUpload = v => typeof v === 'string' && v.startsWith('/uploads/covers/');
 
 /** What to render, and what the viewer is allowed to change. */
@@ -127,7 +131,7 @@ router.put('/', async (req, res) => {
       await pool.query(`UPDATE employees SET cover_image_url = NULL WHERE id = $1`, [req.user._id]);
       return res.json({ success: true, message: 'Using the organization cover' });
     }
-    if (!isPreset(cover)) {
+    if (!isPreset(cover) && !isSmart(cover)) {
       return res.status(400).json({ success: false, message: 'That is not one of the available covers' });
     }
     if (!policy.allowSystemOptions) {
@@ -226,7 +230,7 @@ router.post('/upload', (req, res) => {
 router.put('/org', authorize('admin', 'director', 'hr_admin'), async (req, res) => {
   try {
     const { cover } = req.body || {};
-    if (cover !== null && cover !== '' && !isPreset(cover) && !isUpload(cover)) {
+    if (cover !== null && cover !== '' && !isPreset(cover) && !isSmart(cover) && !isUpload(cover)) {
       return res.status(400).json({ success: false, message: 'That is not one of the available covers' });
     }
     const r = await pool.query(`SELECT organization_policy_config AS c FROM settings LIMIT 1`);

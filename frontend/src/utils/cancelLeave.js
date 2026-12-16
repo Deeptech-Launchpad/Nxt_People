@@ -1,4 +1,5 @@
 import api from './api';
+import { askConfirm } from './confirm';
 
 // Whether a cancellation has to say why is a setting, not a constant:
 // Leave Tracker > Configuration > Leave Request. Every screen that cancels a
@@ -28,7 +29,7 @@ export async function cancellationRules() {
 export async function confirmCancel(message = 'Cancel this leave request?') {
   const rules = await cancellationRules();
   if (!rules.cancellationReasonMandatory) {
-    return { ok: window.confirm(message), reason: '' };
+    return { ok: await askConfirm(message), reason: '' };
   }
   const reason = window.prompt(`${message}\n\nReason for cancelling:`);
   if (reason === null) return { ok: false, reason: '' };

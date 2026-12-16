@@ -228,13 +228,13 @@ export default function DailyAttendance() {
                 onClick={() => { setTab(t.key); setSubFilter('all'); }}
                 className={`flex items-center gap-2 px-6 py-3 text-[15px] font-semibold border-b-[2.5px] transition-colors -mb-px ${
                   active
-                    ? 'border-[#1a73e8] text-[#1a73e8]'
+                    ? 'border-[#2a2260] text-[#2a2260]'
                     : 'border-transparent text-slate-500 hover:text-slate-700'
                 }`}
               >
                 <span>{t.label}</span>
                 <span className={`text-[13px] font-bold px-1.5 py-0.5 rounded-full ${
-                  active ? 'bg-blue-100 text-[#1a73e8]' : 'bg-slate-100 text-slate-500'
+                  active ? 'bg-blue-100 text-[#2a2260]' : 'bg-slate-100 text-slate-500'
                 }`}>
                   {t.count}
                 </span>

@@ -154,7 +154,10 @@ export function ChatProvider({ children }) {
           if (list.some(x => x.id === m.id)) return prev; // belt-and-braces de-dup
           return { ...prev, [peerId]: [...list, m] };
         });
-        setContacts(c => bumpUnread(c, peerId, m));
+        setContacts(c => {
+          if (!c.accepted.some(x => x.id === peerId)) { setTimeout(refreshContacts, 0); return c; }
+          return bumpUnread(c, peerId, m);
+        });
         setUnreadTotal(n => n + 1);
         break;
       }
@@ -211,9 +214,9 @@ export function ChatProvider({ children }) {
     return page;
   }, []);
 
-  const sendMessage = useCallback(async (peerId, content) => {
-    if (!content || !content.trim()) return null;
-    const r = await api.post(`/chat/threads/${peerId}/messages`, { content: content.trim() });
+  const sendMessage = useCallback(async (peerId, content, extra) => {
+    if (!extra?.gif && (!content || !content.trim())) return null;
+    const r = await api.post(`/chat/threads/${peerId}/messages`, extra?.gif ? { gif: extra.gif } : { content: content.trim() });
     const msg = r.data.data;
     // Insert the saved message into local state directly. The WS self-echo
     // for our own sends is ignored in handleServerEvent, so there's no race
@@ -223,14 +226,55 @@ export function ChatProvider({ children }) {
       if (list.some(x => x.id === msg.id)) return prev;
       return { ...prev, [peerId]: [...list, msg] };
     });
-    setContacts(c => ({
-      ...c,
-      accepted: c.accepted.map(x => x.id === peerId
-        ? { ...x, lastMessage: msg.content, lastMessageAt: msg.createdAt }
-        : x),
-    }));
+    let known = true;
+    setContacts(c => {
+      known = c.accepted.some(x => x.id === peerId);
+      return {
+        ...c,
+        accepted: c.accepted.map(x => x.id === peerId
+          ? { ...x, lastMessage: msg.kind === 'sticker' ? 'GIF' : msg.content, lastMessageAt: msg.createdAt }
+          : x).sort((a, b) => new Date(b.lastMessageAt || 0) - new Date(a.lastMessageAt || 0)),
+      };
+    });
+    // First message to someone new: pull them into the conversation list.
+    if (!known) refreshContacts();
     return msg;
+  }, [refreshContacts]);
+
+  // Photo, file, GIF or voice note. Same local bookkeeping as sendMessage.
+  const sendAttachment = useCallback(async (peerId, file, { caption = '', kind, duration, onProgress } = {}) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    if (caption) fd.append('caption', caption);
+    if (kind) fd.append('kind', kind);
+    if (duration) fd.append('duration', String(duration));
+    const r = await api.post(`/chat/threads/${peerId}/attachments`, fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (e) => onProgress?.(e.total ? e.loaded / e.total : 0),
+    });
+    const msg = r.data.data;
+    setMessagesByPeer(prev => {
+      const list = prev[peerId] || [];
+      return list.some(x => x.id === msg.id) ? prev : { ...prev, [peerId]: [...list, msg] };
+    });
+    refreshContacts();
+    return msg;
+  }, [refreshContacts]);
+
+  const searchGifs = useCallback(async (q, pos) => {
+    const r = await api.get('/chat/gifs', { params: { q: q || undefined, pos: pos || undefined } });
+    return r.data;
   }, []);
+  const sendGif = useCallback(async (peerId, gifId) => {
+    const r = await api.post(`/chat/threads/${peerId}/gif`, { id: gifId });
+    const msg = r.data.data;
+    setMessagesByPeer(prev => {
+      const list = prev[peerId] || [];
+      return list.some(x => x.id === msg.id) ? prev : { ...prev, [peerId]: [...list, msg] };
+    });
+    refreshContacts();
+    return msg;
+  }, [refreshContacts]);
 
   const markRead = useCallback(async (peerId) => {
     await api.post(`/chat/threads/${peerId}/read`).catch(() => {});
@@ -254,6 +298,10 @@ export function ChatProvider({ children }) {
     const r = await api.get(`/chat/search?q=${encodeURIComponent(q.trim())}`);
     return r.data.data;
   }, []);
+
+  // Everyone I can chat with (my department first) — for the People list.
+  const listPeople = useCallback(async () => (await api.get('/chat/search')).data.data || [], []);
+  const getPerson = useCallback(async (id) => (await api.get(`/chat/search?id=${encodeURIComponent(id)}`)).data.data?.[0] || null, []);
 
   const sendConnectionRequest = useCallback(async (peerId) => {
     await api.post(`/chat/connect/${peerId}`);
@@ -282,14 +330,14 @@ export function ChatProvider({ children }) {
     <ChatContext.Provider value={{
       wsState,
       contacts, refreshContacts,
-      messagesByPeer, loadMessages, sendMessage, markRead, sendTyping,
+      messagesByPeer, loadMessages, sendMessage, sendAttachment, searchGifs, sendGif, markRead, sendTyping,
       presence, typing,
       unreadTotal,
       // Realtime notification signal — Topbar listens to notificationTick
       // and re-fetches /api/notifications. latestNotification can drive
       // optional toast popups for unviewed pages.
       notificationTick, latestNotification,
-      searchEmployees,
+      searchEmployees, listPeople, getPerson,
       sendConnectionRequest, acceptConnection, declineConnection, cancelRequest,
     }}>
       {children}

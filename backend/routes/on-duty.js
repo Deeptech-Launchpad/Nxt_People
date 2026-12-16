@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { body, validationResult } = require('express-validator');
 const pool = require('../db');
+const { blockIfLocked, monthsBetween } = require('../utils/attendanceLock');
 const { fire } = require('../utils/workflowEngine');
 const { protect, authorize } = require('../middleware/auth');
 const { isFullAccess, subtreeClause, teamScope } = require('../utils/roles');
@@ -210,6 +211,8 @@ router.post('/', requireOnDutyEnabled, uploadAttachment, [
     const subjectId = subject.id;
     const onBehalf = subject.onBehalf;
 
+    if (await blockIfLocked(res, monthsBetween(String(startDate).slice(0, 10), String(endDate).slice(0, 10)))) { discardUpload(); return; }
+
     const cfg = await attendanceConfig.section('onduty');
     const { keys: allowedTypes, label: typeLabels } = await typeOptions();
 
@@ -403,6 +406,8 @@ router.put('/:id/action', authorize('admin', 'director', 'hr_admin', 'manager', 
       await client.query('ROLLBACK');
       return res.status(403).json({ success: false, message: 'You are not an approver for this request.' });
     }
+
+    if (action === 'approved' && await blockIfLocked(res, monthsBetween(new Date(od.start_date).toLocaleDateString('en-CA'), new Date(od.end_date).toLocaleDateString('en-CA')), client)) { await client.query('ROLLBACK'); return; }
 
     const label = String(od.start_date).slice(0, 10) === String(od.end_date).slice(0, 10)
       ? new Date(od.start_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })

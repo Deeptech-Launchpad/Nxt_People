@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import {
   CalendarCheck, Clock, Timer, CalendarDays, Trophy, FolderOpen, Users, Plane,
-  Wallet, CheckSquare, Smile, Mail, UserPlus, Settings, Activity, CheckCircle, Database, Hourglass, DoorOpen, AppWindow,
+  Wallet, CheckSquare, Smile, Mail, UserPlus, Settings, Activity, CheckCircle, Database, Hourglass, DoorOpen, AppWindow, ArrowRight,
 } from 'lucide-react';
 
 /* ── Operations services grid (Super Admin / HR) ──────────────────────────
@@ -72,44 +72,52 @@ export default function Operations() {
     return !allowed || allowed.includes(user?.role);
   };
 
+  const BLURB = {
+    attendance: 'Check-ins, corrections and marking', shift: 'Shifts, roster and changes',
+    'leave-tracker': 'Leave types, balances and rules', 'leave-approvals': 'Every request waiting on someone',
+    'permission-usage': 'Short-hour permissions used', conference: 'Book and manage rooms',
+    'nxt-apps': 'Your connected apps', 'emp-info': 'Employee records and fields',
+  };
+  const TINT = [['#ecebf6', '#2a2260'], ['#e8f5ec', '#2f8f4e'], ['#fdf4e3', '#a06a0a'], ['#e6f6fc', '#1b7fa6'], ['#f4eefb', '#6b4ba8'], ['#fdeeee', '#b84a4a']];
+  const live = SERVICES.filter(x => ROUTES[x.key] && mayOpen(x.key));
+  const later = SERVICES.filter(x => !(ROUTES[x.key] && mayOpen(x.key)));
+
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-slate-200 min-h-[calc(100vh-12rem)]">
-      <div className="px-6 py-5 border-b border-slate-100">
-        <h2 className="text-[18px] font-semibold text-slate-900">Services</h2>
+    <div className="min-h-full bg-[#f6f7fa] px-6 py-5 space-y-6">
+      <div>
+        <h1 className="text-[22px] font-semibold text-[#17113d] tracking-[-0.01em]">Operations</h1>
+        <p className="text-[13px] text-[#8a8a98] mt-0.5">Run the day-to-day of the company. Pick an area to manage it.</p>
       </div>
 
-      <div className="p-6">
-        <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-4">
-          {SERVICES.map(({ key, label, icon: Icon, color }) => {
-            const functional = !!ROUTES[key] && mayOpen(key);
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={functional ? () => navigate(ROUTES[key]) : undefined}
-                title={functional ? `Open ${label}`
-                  : ROUTES[key] ? 'Your role does not have access to this' : 'View only'}
-                disabled={!functional}
-                className={`group flex flex-col items-center justify-center gap-3 rounded-2xl border p-5 transition-all ${
-                  functional
-                    ? 'border-blue-200 bg-blue-50/40 hover:bg-blue-50 hover:border-blue-300 hover:shadow-md cursor-pointer'
-                    : 'border-slate-100 bg-white cursor-default opacity-70'
-                }`}
-              >
-                <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${functional ? 'bg-blue-100' : 'bg-slate-50'}`}>
-                  <Icon size={24} className={color} strokeWidth={1.8} />
-                </div>
-                <span className={`text-[14px] font-semibold text-center leading-tight ${functional ? 'text-slate-900' : 'text-slate-400'}`}>
-                  {label}
-                </span>
-                {functional && (
-                  <span className="text-[12px] font-semibold text-blue-700 uppercase tracking-wide">Open</span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {live.map(({ key, label, icon: Icon }, i) => {
+          const [bg, fg] = TINT[i % TINT.length];
+          return (
+            <button key={key} type="button" onClick={() => navigate(ROUTES[key])}
+              className="group relative overflow-hidden text-left rounded-2xl bg-white border border-[#ececf2] p-5 hover:border-[#dcdbe8] hover:shadow-[0_22px_40px_-28px_rgba(23,17,61,.5)]">
+              <span className="absolute -right-6 -top-6 w-24 h-24 rounded-full opacity-60 transition-transform duration-500 group-hover:scale-[1.6]" style={{ background: bg }} />
+              <span className="relative w-12 h-12 rounded-2xl flex items-center justify-center" style={{ background: bg, color: fg }}><Icon size={22} /></span>
+              <p className="relative text-[15px] font-semibold text-[#17113d] mt-4">{label}</p>
+              <p className="relative text-[12.5px] text-[#8a8a98] mt-0.5">{BLURB[key] || 'Open to manage'}</p>
+              <span className="relative mt-4 inline-flex items-center gap-1 text-[12.5px] font-semibold" style={{ color: fg }}>Open <ArrowRight size={14} /></span>
+            </button>
+          );
+        })}
       </div>
+
+      {later.length > 0 && (
+        <section>
+          <p className="text-[12px] font-bold uppercase tracking-[.14em] text-[#9a9aa8] mb-3">Coming soon · not enabled for your workspace</p>
+          <div className="flex flex-wrap gap-2">
+            {later.map(({ key, label, icon: Icon }) => (
+              <span key={key} title={ROUTES[key] ? 'Your role does not have access to this' : 'Not enabled yet'}
+                className="inline-flex items-center gap-2 h-9 px-3 rounded-xl bg-white border border-dashed border-[#e2e2ea] text-[12.5px] text-[#9a9aa8]">
+                <Icon size={14} /> {label}
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

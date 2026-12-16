@@ -110,8 +110,8 @@ router.get('/my', async (req, res) => {
     const [countRes, result] = await Promise.all([
       pool.query(`SELECT COUNT(*)::int AS n FROM leaves l ${query}`, params),
       pool.query(
-        `SELECT l.id as "_id", l.leave_type as "leaveType", l.start_date as "startDate",
-         l.end_date as "endDate", l.total_days as "totalDays", l.reason, l.status,
+        `SELECT l.id as "_id", l.leave_type as "leaveType", TO_CHAR(l.start_date, 'YYYY-MM-DD') as "startDate",
+         TO_CHAR(l.end_date, 'YYYY-MM-DD') as "endDate", l.total_days as "totalDays", l.reason, l.status,
          l.rejection_reason as "rejectionReason", l.is_half_day as "isHalfDay",
          l.half_day_type as "halfDayType", l.created_at as "createdAt",
          l.start_time as "startTime", l.end_time as "endTime", l.hours, l.team_email as "teamEmail",
@@ -210,8 +210,8 @@ router.get('/', authorize('admin', 'director', 'hr_admin', 'manager', 'team_inch
         countParams
       ),
       pool.query(
-        `SELECT l.id as "_id", l.leave_type as "leaveType", l.start_date as "startDate",
-         l.end_date as "endDate", l.total_days as "totalDays", l.reason, l.status,
+        `SELECT l.id as "_id", l.leave_type as "leaveType", TO_CHAR(l.start_date, 'YYYY-MM-DD') as "startDate",
+         TO_CHAR(l.end_date, 'YYYY-MM-DD') as "endDate", l.total_days as "totalDays", l.reason, l.status,
          l.rejection_reason as "rejectionReason", l.is_half_day as "isHalfDay",
          l.half_day_type as "halfDayType", l.created_at as "createdAt",
          l.start_time as "startTime", l.end_time as "endTime", l.hours, l.team_email as "teamEmail",
@@ -327,6 +327,22 @@ router.post('/', [
     }
     if (!startDate || !endDate) {
       return res.status(400).json({ success: false, message: 'Start date and end date are required' });
+    }
+
+    /* Waiting period: some leave types open only after N days of service
+     * (leave_types.eligible_after_days; blank = none). HR filing for somebody
+     * else is not held to it. */
+    if (!subject.onBehalf && /^\d{4}-\d{2}-\d{2}/.test(String(startDate))) {
+      const el = (await pool.query(
+        `SELECT lt.eligible_after_days AS days, lt.name, e.joining_date::text AS joined
+           FROM leave_types lt, employees e WHERE lt.code = $1 AND e.id = $2`, [dbTypeCode(leaveType), subjectId])).rows[0];
+      if (el && el.days != null && el.joined) {
+        const j = el.joined.slice(0, 10);
+        const from = new Date(Date.UTC(+j.slice(0, 4), +j.slice(5, 7) - 1, +j.slice(8, 10) + el.days)).toISOString().slice(0, 10);
+        if (String(startDate).slice(0, 10) < from) {
+          return res.status(400).json({ success: false, message: `${String(el.name).replace(/\s*leave$/i, "")} leave opens after ${el.days} days of service — you can take it from ${new Date(from + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}.` });
+        }
+      }
     }
     // Anchor input dates to local midnight so a YYYY-MM-DD string isn't
     // shifted into the previous day by JS's UTC-by-default Date constructor.
@@ -580,8 +596,8 @@ router.post('/', [
       ins = await client.query(
         `INSERT INTO leaves (employee_id, leave_type, start_date, end_date, total_days, reason, is_half_day, half_day_type, start_time, end_time, hours, sandwich_days, sandwich_dates, team_email)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date[],$14)
-         RETURNING id as "_id", leave_type as "leaveType", start_date as "startDate",
-         end_date as "endDate", total_days as "totalDays", reason, status,
+         RETURNING id as "_id", leave_type as "leaveType", TO_CHAR(start_date, 'YYYY-MM-DD') as "startDate",
+         TO_CHAR(end_date, 'YYYY-MM-DD') as "endDate", total_days as "totalDays", reason, status,
          is_half_day as "isHalfDay", half_day_type as "halfDayType", created_at as "createdAt",
          start_time as "startTime", end_time as "endTime", hours,
          sandwich_days as "sandwichDays", sandwich_dates as "sandwichDates"`,
@@ -1514,6 +1530,75 @@ router.get('/types', async (req, res) => {
   }
 });
 
+/* ── GET /leaves/team-availability?from=YYYY-MM-DD&to=YYYY-MM-DD ───────────
+ *
+ * Who in the caller's own department is away on each day of a range, so the
+ * Apply Leave form can shade days by how busy the team already is before the
+ * request goes in — instead of a manager discovering the clash at approval.
+ *
+ * Deliberately narrow: the caller's department only, approved + pending leave
+ * only (a pending request is already a plan), Permission excluded (a couple of
+ * hours is not "away"), and only a name and photo per person — never the leave
+ * type, reason or status. Range capped at 62 days. Read only.
+ */
+router.get('/team-availability', async (req, res) => {
+  try {
+    const from = String(req.query.from || '').slice(0, 10);
+    const to   = String(req.query.to || '').slice(0, 10);
+    const ymdRe = /^\d{4}-\d{2}-\d{2}$/;
+    if (!ymdRe.test(from) || !ymdRe.test(to) || to < from) {
+      return res.status(400).json({ success: false, message: 'from and to must be YYYY-MM-DD, with to on or after from' });
+    }
+    if ((new Date(`${to}T00:00:00Z`) - new Date(`${from}T00:00:00Z`)) / 86400000 > 62) {
+      return res.status(400).json({ success: false, message: 'Range is limited to 62 days' });
+    }
+
+    const me = await pool.query('SELECT department FROM employees WHERE id = $1', [req.user._id]);
+    const dept = me.rows[0]?.department;
+    if (!dept) return res.json({ success: true, data: { department: null, teamSize: 0, days: [] } });
+
+    const size = await pool.query(
+      `SELECT COUNT(*)::int AS n FROM employees
+        WHERE department = $1 AND id <> $2 AND COALESCE(status,'active') = 'active' AND deleted_at IS NULL`,
+      [dept, req.user._id]
+    );
+
+    const r = await pool.query(
+      `SELECT d::date::text AS date, e.id AS "_id",
+              e.first_name AS "firstName", e.last_name AS "lastName", e.photo_url AS "photoUrl",
+              l.is_half_day AS "isHalfDay"
+         FROM leaves l
+         JOIN employees e ON e.id = l.employee_id
+        CROSS JOIN LATERAL generate_series(GREATEST(l.start_date, $2::date), LEAST(l.end_date, $3::date), interval '1 day') AS d
+        WHERE e.department = $1 AND e.id <> $4
+          AND COALESCE(e.status,'active') = 'active' AND e.deleted_at IS NULL
+          AND l.status IN ('approved', 'pending')
+          AND l.leave_type <> 'permission'
+          AND l.start_date <= $3::date AND l.end_date >= $2::date
+        ORDER BY d, e.first_name`,
+      [dept, from, to, req.user._id]
+    );
+
+    const byDay = {};
+    for (const row of r.rows) {
+      const k = row.date;
+      if (!byDay[k]) byDay[k] = [];
+      // One entry per person per day even if two requests overlap.
+      if (!byDay[k].some(p => p._id === row._id)) {
+        byDay[k].push({ _id: row._id, firstName: row.firstName, lastName: row.lastName, photoUrl: row.photoUrl, halfDay: !!row.isHalfDay });
+      }
+    }
+    res.json({
+      success: true,
+      data: {
+        department: dept,
+        teamSize: size.rows[0]?.n || 0,
+        days: Object.entries(byDay).map(([date, people]) => ({ date, away: people.length, people })),
+      },
+    });
+  } catch (err) { serverError(res, err); }
+});
+
 /* ── GET /leaves/day-breakdown ────────────────────────────────────────────
  *
  * Every date in a range, with whether it is a working day, and what the range
@@ -1949,8 +2034,8 @@ router.get('/team-pending', async (req, res) => {
     }
 
     const r = await pool.query(
-      `SELECT l.id as "_id", l.leave_type as "leaveType", l.start_date as "startDate",
-       l.end_date as "endDate", l.total_days as "totalDays", l.reason, l.status,
+      `SELECT l.id as "_id", l.leave_type as "leaveType", TO_CHAR(l.start_date, 'YYYY-MM-DD') as "startDate",
+       TO_CHAR(l.end_date, 'YYYY-MM-DD') as "endDate", l.total_days as "totalDays", l.reason, l.status,
        l.created_at as "createdAt",
        json_build_object(
          '_id', e.id, 'firstName', e.first_name, 'lastName', e.last_name,
@@ -1976,8 +2061,8 @@ router.get('/pending-approvals', async (req, res) => {
     // "top not first" gate is enforced at action time).
     const full = isFullAccess(req.user.role);
     const r = await pool.query(
-      `SELECT l.id as "_id", l.leave_type as "leaveType", l.start_date as "startDate",
-       l.end_date as "endDate", l.total_days as "totalDays", l.reason, l.status,
+      `SELECT l.id as "_id", l.leave_type as "leaveType", TO_CHAR(l.start_date, 'YYYY-MM-DD') as "startDate",
+       TO_CHAR(l.end_date, 'YYYY-MM-DD') as "endDate", l.total_days as "totalDays", l.reason, l.status,
        l.rejection_reason as "rejectionReason", l.created_at as "createdAt",
        l.start_time as "startTime", l.end_time as "endTime", l.hours, l.team_email as "teamEmail",
        json_build_object(

@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import api from '../../utils/api';
 import useSortable from '../../components/table/useSortable';
 import SortableTh from '../../components/table/SortableTh';
+import { askConfirm } from '../../utils/confirm';
 
 // 32 is the "Last day" sentinel the backend uses, so a rule can name the last
 // day of the month without knowing which month it will be applied to.
@@ -339,8 +340,8 @@ export default function PayPeriods() {
     },
   });
 
-  const remove = row => {
-    if (!window.confirm(`Delete the “${row.name}” pay period?`)) return;
+  const remove = async row => {
+    if (!await askConfirm(`Delete the “${row.name}” pay period?`)) return;
     api.delete(`/pay-periods/${row._id}`)
       .then(() => { toast.success('Pay period deleted'); load(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not delete that pay period'));

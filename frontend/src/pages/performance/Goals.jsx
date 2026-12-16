@@ -2,6 +2,7 @@
 import { Plus, Star, CheckCircle, Clock, Target, Trash2 } from 'lucide-react';
 import api from '../../utils/api';
 import toast from 'react-hot-toast';
+import { undoable } from '../../utils/undo';
 
 const STATUS_MAP = {
   not_started: { label: 'Not Started', cls: 'bg-slate-100 text-slate-600' },
@@ -65,15 +66,16 @@ export default function PerformanceGoals() {
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!confirm('Delete this goal?')) return;
-    try {
-      await api.delete(`/performance/goals/${id}`);
-      toast.success('Deleted');
-      load();
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed');
-    }
+  // No "are you sure?": the goal disappears at once and the real delete waits
+  // six seconds, so Undo is a true undo.
+  const handleDelete = (id) => {
+    setGoals(gs => gs.filter(g => g._id !== id));
+    undoable({
+      message: 'Goal deleted',
+      commit: () => api.delete(`/performance/goals/${id}`),
+      onUndo: load,
+      onFail: (err) => { toast.error(err.response?.data?.message || 'Failed to delete'); load(); },
+    });
   };
 
   const inProgress = goals.filter(g => g.status === 'in_progress').length;

@@ -1,5 +1,7 @@
 ﻿import React, { useState, useEffect } from 'react';
-import { ChevronLeft, ChevronRight, Copy, Trash2, RefreshCw, Users } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Copy, Trash2, RefreshCw, Users, Moon } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
 import BackButton from '../components/BackButton';
@@ -29,6 +31,7 @@ function getMondayOfWeek(date) {
 
 export default function ShiftRoster() {
   const fmt = useFormat();
+  const { user } = useAuth();
   const [monday, setMonday] = useState(getMondayOfWeek(new Date()));
   const [roster, setRoster] = useState([]);
   const [employees, setEmployees] = useState([]);
@@ -37,6 +40,7 @@ export default function ShiftRoster() {
   const [deptFilter, setDeptFilter] = useState('');
   const [dragging, setDragging] = useState(null);
   const [copying, setCopying] = useState(false);
+  const [noOff, setNoOff] = useState([]);
 
   const weekDates = getWeekDates(monday);
   const startDate = weekDates[0].toLocaleDateString('en-CA');
@@ -56,6 +60,10 @@ export default function ShiftRoster() {
   };
 
   useEffect(load, [monday, deptFilter]);
+  // Weekly day-off check: who would work all seven days this week.
+  useEffect(() => {
+    api.get(`/roster/checks?weekStart=${startDate}`).then(r => setNoOff(r.data.data?.noDayOff || [])).catch(() => setNoOff([]));
+  }, [startDate]);
 
   const prevWeek = () => { const d = new Date(monday); d.setDate(d.getDate() - 7); setMonday(d); };
   const nextWeek = () => { const d = new Date(monday); d.setDate(d.getDate() + 7); setMonday(d); };
@@ -64,7 +72,8 @@ export default function ShiftRoster() {
 
   const assignShift = async (empId, dateStr, shiftId) => {
     try {
-      await api.post('/roster/assign', { employeeId: empId, shiftId, date: dateStr });
+      const r = await api.post('/roster/assign', { employeeId: empId, shiftId, date: dateStr });
+      if (r.data.safetyWarning) toast(r.data.safetyWarning, { icon: '🌙', duration: 6000 });
       load();
     } catch (err) { toast.error(err.response?.data?.message || 'Failed to assign'); }
   };
@@ -111,11 +120,22 @@ export default function ShiftRoster() {
             <option value="">All Departments</option>
             {departments.map(d => <option key={d}>{d}</option>)}
           </select>
+          {['admin', 'director', 'hr_admin'].includes(user?.role) && (
+            <Link to="/attendance/night-safety" className="flex items-center gap-2 border border-slate-200 text-slate-600 hover:bg-slate-50 px-3 py-2 rounded-xl text-base font-medium transition-colors"><Moon size={14} /> Night safety</Link>
+          )}
           <button onClick={copyWeek} disabled={copying} className="flex items-center gap-2 border border-slate-200 text-slate-600 hover:bg-slate-50 px-3 py-2 rounded-xl text-base font-medium transition-colors disabled:opacity-50">
             {copying ? <RefreshCw size={14} className="animate-spin" /> : <Copy size={14} />} Copy Prev Week
           </button>
         </div>
       </div>
+
+      {noOff.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <b>{noOff.length} {noOff.length === 1 ? 'person has' : 'people have'} no day off this week.</b>{' '}
+          {noOff.slice(0, 8).map(p => p.name).join(', ')}{noOff.length > 8 ? ` and ${noOff.length - 8} more` : ''}.
+          <span className="block text-amber-800/80 mt-0.5">Give each of them a weekly off by changing their shift or the weekend rules.</span>
+        </div>
+      )}
 
       {/* Shift legend */}
       <div className="flex flex-wrap gap-3">

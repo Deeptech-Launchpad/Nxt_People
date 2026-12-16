@@ -183,72 +183,62 @@ export default function RegularizeModal({ date, employeeId, people = null, peopl
           )}
         </div>
 
+
+        {/* One card per day — fits the dialog, never scrolls sideways. */}
+        <div className="space-y-2.5 max-h-[46vh] overflow-y-auto pr-1">
+          {dates.length === 0 && (
+            <p className="rounded-xl border border-dashed border-slate-200 px-3 py-6 text-center text-[13px] text-slate-400">Pick a valid date range.</p>
+          )}
+          {dates.map(d => {
+            const dt = new Date(d + 'T00:00:00');
+            const weekend = dt.getDay() === 0 || dt.getDay() === 6;
+            const total = totalHours(d);
+            const done = !!(row(d).checkIn || row(d).checkOut);
+            return (
+              <div key={d} className={`flex gap-3 rounded-2xl border p-3 transition-colors ${done ? 'border-[#cfe9d8] bg-[#f6fbf8]' : weekend ? 'border-amber-100 bg-amber-50/40' : 'border-slate-200 bg-white'}`}>
+                <div className="w-[54px] flex-shrink-0 rounded-xl bg-white border border-slate-200 flex flex-col items-center justify-center py-1.5 self-start">
+                  <span className="text-[10px] font-bold uppercase tracking-wide text-[#5b3fd0]">{dt.toLocaleDateString('en-GB', { month: 'short' })}</span>
+                  <span className="text-[18px] font-semibold text-[#17113d] leading-tight tabular-nums">{dt.getDate()}</span>
+                  <span className="text-[10.5px] text-slate-400">{dt.toLocaleDateString('en-GB', { weekday: 'short' })}</span>
+                </div>
+                <div className="flex-1 min-w-0 grid grid-cols-2 md:grid-cols-[1fr_1fr_auto_1.2fr] gap-2.5 items-end">
+                  <label className="min-w-0">
+                    <span className="block text-[11.5px] font-medium text-slate-500 mb-1">Check-in {reasonMandatory && <span className="text-rose-500">*</span>}</span>
+                    <TimeInput value={row(d).checkIn} onChange={v => setRow(d, { checkIn: v })} />
+                  </label>
+                  <label className="min-w-0">
+                    <span className="block text-[11.5px] font-medium text-slate-500 mb-1">Check-out</span>
+                    <TimeInput value={row(d).checkOut} onChange={v => setRow(d, { checkOut: v })} assumePm />
+                  </label>
+                  <div className="min-w-0">
+                    <span className="block text-[11.5px] font-medium text-slate-500 mb-1">Total</span>
+                    <span className={`inline-flex items-center h-[42px] px-3 rounded-xl text-[13px] font-semibold tabular-nums ${total ? 'bg-[#e8f5ec] text-[#1f7a3e]' : 'bg-slate-50 text-slate-400'}`}>{total || '—'}</span>
+                  </div>
+                  <label className="min-w-0 col-span-2 md:col-span-1">
+                    <span className="block text-[11.5px] font-medium text-slate-500 mb-1">Reason {reasonMandatory && <span className="text-rose-500">*</span>}</span>
+                    <select className={inputClass} value={row(d).reason} onChange={e => setRow(d, { reason: e.target.value })}>
+                      <option value="">Select a reason</option>
+                      {reasonOptions.map(r => <option key={r} value={r}>{r}</option>)}
+                    </select>
+                  </label>
+                  {showDescription && (
+                    <input className={`${inputClass} col-span-2 md:col-span-4`} placeholder="Add a note (optional)" value={row(d).description}
+                      onChange={e => setRow(d, { description: e.target.value })} />
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
         {showDocument && (
-          <div className="max-w-2xl">
+          <div>
             <Field label="Attachment">
               <AttachmentField file={file}
                 onChange={(f, err) => { if (err) toast.error(err); else setFile(f); }} />
             </Field>
           </div>
         )}
-
-        <div className="border border-slate-200 rounded-xl overflow-auto">
-          <table className="w-full text-[14px] min-w-[900px]">
-            <thead className="bg-slate-50 text-slate-600">
-              <tr>
-                <th className="px-3 py-2.5 text-left font-medium w-[110px]">Worked day</th>
-                <th className="px-3 py-2.5 text-left font-medium w-[170px]">
-                  Check-in {reasonMandatory && <span className="text-rose-500">*</span>}
-                </th>
-                <th className="px-3 py-2.5 text-left font-medium w-[170px]">Check-out</th>
-                <th className="px-3 py-2.5 text-left font-medium w-[110px]">Total Hours</th>
-                <th className="px-3 py-2.5 text-left font-medium w-[200px]">
-                  Reason {reasonMandatory && <span className="text-rose-500">*</span>}
-                </th>
-                {showDescription && <th className="px-3 py-2.5 text-left font-medium">Description</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {dates.length === 0 && (
-                <tr><td colSpan={6} className="px-3 py-6 text-center text-slate-400">
-                  Pick a valid date range.
-                </td></tr>
-              )}
-              {dates.map(d => {
-                const dt = new Date(d + 'T00:00:00');
-                const weekend = dt.getDay() === 0 || dt.getDay() === 6;
-                return (
-                  <tr key={d} className={`border-t border-slate-100 ${weekend ? 'bg-amber-50/40' : ''}`}>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <span className="text-slate-800">
-                        {dt.toLocaleDateString('en-GB', { month: 'short', day: '2-digit' })}
-                      </span>{' '}
-                      <span className="text-slate-400">
-                        {dt.toLocaleDateString('en-GB', { weekday: 'short' })}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2"><TimeInput value={row(d).checkIn} onChange={v => setRow(d, { checkIn: v })} /></td>
-                    <td className="px-3 py-2"><TimeInput value={row(d).checkOut} onChange={v => setRow(d, { checkOut: v })} assumePm /></td>
-                    <td className="px-3 py-2 text-slate-600 tabular-nums">{totalHours(d) || '—'}</td>
-                    <td className="px-3 py-2">
-                      <select className={inputClass} value={row(d).reason}
-                        onChange={e => setRow(d, { reason: e.target.value })}>
-                        <option value="">Select</option>
-                        {reasonOptions.map(r => <option key={r} value={r}>{r}</option>)}
-                      </select>
-                    </td>
-                    {showDescription && (
-                      <td className="px-3 py-2">
-                        <input className={inputClass} placeholder="Description" value={row(d).description}
-                          onChange={e => setRow(d, { description: e.target.value })} />
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
 
         {usingFallback && (
           /* Say where the list comes from, so an admin can make it theirs

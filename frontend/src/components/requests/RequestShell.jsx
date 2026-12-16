@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Paperclip, Trash2 } from 'lucide-react';
 
 /* The chrome every request modal shares: title, body, Submit/Cancel, and the
@@ -17,7 +18,7 @@ const LEGEND = [
   { label: 'Paid leave',   color: '#22c55e' },
   { label: 'On Duty',      color: '#a855f7' },
   { label: 'Weekend',      color: '#f59e0b' },
-  { label: 'Holidays',     color: '#3b82f6' },
+  { label: 'Holidays',     color: '#4f4880' },
 ];
 
 export function StatusLegend() {
@@ -36,17 +37,17 @@ export function StatusLegend() {
 export function Field({ label, required, children, hint }) {
   return (
     <div>
-      <label className="block text-[14px] font-medium text-slate-700 mb-1.5">
+      <label className="block text-[12.5px] font-semibold text-[#4a4a5a] mb-1.5">
         {label} {required && <span className="text-rose-500">*</span>}
       </label>
       {children}
-      {hint && <p className="text-[13px] text-slate-400 mt-1">{hint}</p>}
+      {hint && <p className="text-[11.5px] text-[#9a9aa8] mt-1">{hint}</p>}
     </div>
   );
 }
 
 export const inputClass =
-  'w-full border border-slate-200 rounded-lg px-3 py-2 text-[14.5px] focus:outline-none focus:border-brand-400';
+  'w-full h-10 border border-[#e2e2ea] rounded-xl px-3 text-[13.5px] text-[#17113d] bg-white focus:outline-none focus:border-[#a9a5c4] focus:ring-2 focus:ring-[#ecebf3] transition';
 
 /* Attachment picker. Named `Attachment` to match the reference, but only the
  * local-file source — Zoho also offers WorkDrive and a URL, which are its own
@@ -97,33 +98,38 @@ export function AttachmentField({ file, onChange, accept = '.pdf,.xls,.xlsx,.doc
 }
 
 export default function RequestShell({ title, onClose, onSubmit, submitting, submitLabel = 'Submit', children, wide }) {
-  return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-start justify-center p-4 overflow-y-auto">
-      <div className={`bg-white rounded-2xl w-full ${wide ? 'max-w-4xl' : 'max-w-3xl'} shadow-2xl my-4 flex flex-col max-h-[94vh]`}>
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 flex-shrink-0">
-          <h3 className="font-display font-semibold text-slate-800 text-xl">{title}</h3>
-          <button onClick={onClose}
-            className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100">
-            <X size={19} />
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return createPortal(
+    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-[#0e0a26]/45 backdrop-blur-[2px]"
+      onClick={e => { if (e.target === e.currentTarget) onClose?.(); }}>
+      <div className={`bg-white rounded-2xl w-full ${wide ? 'max-w-2xl' : 'max-w-[560px]'} flex flex-col max-h-[90vh] shadow-[0_40px_80px_-30px_rgba(14,10,38,.55)]`}
+        style={{ animation: 'hm-rise .3s cubic-bezier(.2,.8,.2,1) both' }}>
+        <div className="flex items-center justify-between px-6 pt-5 pb-3 flex-shrink-0">
+          <h3 className="text-[17px] font-semibold text-[#17113d]">{title}</h3>
+          <button onClick={onClose} aria-label="Close"
+            className="w-8 h-8 flex items-center justify-center rounded-lg text-[#9a9aa8] hover:bg-[#f4f4f8] hover:text-[#17113d]">
+            <X size={17} />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
+        <div className="flex-1 overflow-y-auto px-6 pb-5 pt-1 req-body">{children}</div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-t border-slate-100 flex-shrink-0">
-          <div className="flex gap-3">
-            <button onClick={onSubmit} disabled={submitting}
-              className="bg-brand-600 hover:bg-brand-500 disabled:opacity-50 text-white px-6 py-2.5 rounded-xl text-[15px] font-medium">
-              {submitting ? 'Submitting…' : submitLabel}
-            </button>
-            <button onClick={onClose}
-              className="border border-slate-200 text-slate-600 px-6 py-2.5 rounded-xl text-[15px] hover:bg-slate-50">
-              Cancel
-            </button>
-          </div>
-          <StatusLegend />
+        <div className="flex items-center justify-end gap-2 px-6 py-3.5 border-t border-[#efeff4] bg-[#fafafc] rounded-b-2xl flex-shrink-0">
+          <button onClick={onClose}
+            className="h-10 px-4 rounded-xl text-[13.5px] font-semibold text-[#4a4a5a] hover:bg-[#f0f0f5]">
+            Cancel
+          </button>
+          <button onClick={onSubmit} disabled={submitting}
+            className="h-10 px-5 rounded-xl text-[13.5px] font-semibold text-white bg-[#2a2260] hover:bg-[#1f184d] disabled:opacity-50">
+            {submitting ? 'Submitting…' : submitLabel}
+          </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

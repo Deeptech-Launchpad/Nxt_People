@@ -45,7 +45,7 @@ export default function TeamPayroll() {
   });
 
   return (
-    <div className="max-w-6xl mx-auto p-6 space-y-5">
+    <div className="pay-page min-h-full bg-[#f6f7fa] px-6 py-5 space-y-5">
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-[20px] font-bold text-slate-800">Team Payroll</h1>

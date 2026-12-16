@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { User, Search, Eye, MessageSquare, Video, Phone, ChevronUp, ChevronDown, X } from 'lucide-react';
 import api from '../utils/api';
 import { useAuth } from '../context/AuthContext';
+import DepartmentsView from './departments/DepartmentsView';
 
 /* No app-wide theme context exists yet — the dark toggle just flips a
  * class on <html>. This hook watches that class reactively (instead of
@@ -198,7 +199,7 @@ function EmployeeCard({ emp, isExpanded, totalCount, directCount, onToggle, onHo
         // ResizeObserver re-measures when a wrapped designation changes it.
         maxWidth: 'calc(100vw - 5rem)',
         background: isExpanded
-          ? (isDark ? '#1e3a5f' : '#eff6ff')
+          ? (isDark ? '#1e3a5f' : '#f4f4f8')
           : (isDark ? '#1f2937' : '#ffffff'),
         borderColor: isExpanded ? '#0088FF' : matched ? '#f59e0b' : (isDark ? '#374151' : '#e2e8f0'),
         borderWidth: isExpanded ? 1.5 : 1,
@@ -468,12 +469,9 @@ export default function OrgChart() {
   const location = useLocation();
   const navigate = useNavigate();
   // /dept-tree (org-wide) and /team/department (under Team) both render the
-  // same two-column view; the only difference is the default-selected dept.
+  // Departments view (pages/departments/DepartmentsView); the only difference
+  // between the two routes is the default-selected department.
   const isDepartmentTree = location.pathname === '/dept-tree' || location.pathname === '/team/department';
-  const [selectedDept, setSelectedDept] = useState(null);
-  // Currently-clicked employee in the dept-tree right column. Drives the
-  // blue connector overlay + card highlight. Cleared when the dept changes.
-  const [selectedEmp, setSelectedEmp] = useState(null);
 
   useEffect(() => {
     // Role-open org directory (basic, non-sensitive fields) so the Employee Tree
@@ -485,19 +483,8 @@ export default function OrgChart() {
        .finally(() => setLoading(false));
   }, []);
 
-  // Pre-select a sensible default once employees load:
-  //   • /team/department → the logged-in user's own department
-  //   • /dept-tree       → the first department in the list
+  // /team/department opens on the logged-in user's own department.
   const { user } = useAuth();
-  useEffect(() => {
-    if (selectedDept || employees.length === 0) return;
-    if (location.pathname === '/team/department' && user?.department) {
-      setSelectedDept(user.department);
-    } else {
-      const first = employees.find(e => e.department)?.department;
-      if (first) setSelectedDept(first);
-    }
-  }, [employees, location.pathname, user, selectedDept]);
 
   /* ── Index employees + relationships once per render ─────────────────── */
   const empMap     = Object.fromEntries(employees.map(e => [e._id, e]));
@@ -708,197 +695,11 @@ export default function OrgChart() {
     });
   };
 
-  /* ── Department Tree Render (unchanged) ──────────────────────────────── */
+  /* ── Department view — its own component (pages/departments) ─────────── */
   if (isDepartmentTree) {
-    const filteredEmployees = employees.filter(filterMatch);
-    const deptsMap = {};
-    filteredEmployees.forEach(e => {
-      const d = e.department || 'Unassigned';
-      (deptsMap[d] = deptsMap[d] || []).push(e);
-    });
-    const deptsList = Object.keys(deptsMap).map(dName => ({
-      name: dName,
-      count: deptsMap[dName].length,
-      prefix: dName.substring(0, 2).toUpperCase(),
-      employees: deptsMap[dName]
-    }));
-    const activeDept = deptsList.find(d => d.name === selectedDept) || deptsList[0] || null;
-    const displayEmployees = activeDept?.employees || [];
-
-    // Geometry for the dept → employees connector lines. Mirrors the
-    // Employee Tree spine/hook style: gray spine spanning all employees,
-    // blue hook from the selected department, gray hooks to each employee.
-    const COL_PAD_TOP   = 32;   // p-8 top padding inside each column
-    const DEPT_PITCH    = 70;   // dept card 58 + gap-3 (12)
-    const DEPT_HALF     = 29;
-    const EMP_PITCH     = 74;   // emp card 58 + gap-4 (16)
-    const EMP_HALF      = 29;
-    const DEPT_RIGHT_X  = 348;  // left col card right edge (380 width − p-8)
-    const SPINE_X       = 388;  // sits in the gap between columns
-    const EMP_LEFT_X    = 412;  // right col card left edge (380 + p-8)
-
-    const selectedDeptIdx = Math.max(0, deptsList.findIndex(d => d.name === activeDept?.name));
-    const selectedDeptY   = COL_PAD_TOP + selectedDeptIdx * DEPT_PITCH + DEPT_HALF;
-    const firstEmpY       = COL_PAD_TOP + EMP_HALF;
-    const lastEmpY        = COL_PAD_TOP + Math.max(0, displayEmployees.length - 1) * EMP_PITCH + EMP_HALF;
-    const spineTop        = Math.min(selectedDeptY, firstEmpY);
-    const spineBottom     = Math.max(selectedDeptY, lastEmpY);
-
     return (
-      <div className="bg-white border-t border-slate-200 flex flex-col max-h-[calc(100vh-120px)]">
-        <div className="p-4 border-b border-slate-100 dark:border-[#374151] flex-shrink-0">
-          <div className="relative max-w-xs">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search by name, designation, dept..."
-              value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
-              className="pl-9 pr-4 py-1.5 border border-slate-200 dark:border-[#374151] rounded text-base w-full focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-400 transition-all bg-white dark:bg-[#111827] text-slate-800 dark:text-slate-100 placeholder:text-slate-400"
-            />
-          </div>
-        </div>
-        <div className="flex overflow-auto relative flex-1">
-          <div className="w-[380px] p-8 border-r border-slate-100 flex flex-col gap-3 flex-shrink-0 dark:bg-[#111827] dark:border-[#374151]">
-            {deptsList.map(dept => {
-              const isActive = (activeDept?.name) === dept.name;
-              return (
-                <div
-                  key={dept.name}
-                  onClick={() => { setSelectedDept(dept.name); setSelectedEmp(null); }}
-                  className={`flex items-center justify-between p-2 rounded-lg border cursor-pointer transition-colors ${
-                    isActive ? 'border-[#3b82f6] shadow-[0_0_0_1px_rgba(59,130,246,0.2)]' : 'border-slate-100 hover:border-slate-300'
-                  }`}
-                >
-                  <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 flex items-center justify-center text-[14px] font-bold text-slate-700 bg-slate-50 border border-slate-100 rounded dark:bg-[#1f2937] dark:border-[#374151] dark:text-slate-300">
-                      {dept.prefix}
-                    </div>
-                    <span className="text-[15px] font-bold text-slate-800">{dept.name}</span>
-                  </div>
-                  <div className={`text-[14px] font-bold px-2.5 py-0.5 rounded border ${
-                    isActive ? 'bg-[#3b82f6] text-white border-[#3b82f6]' : 'bg-white text-slate-500 border-slate-200 dark:bg-[#1f2937] dark:text-slate-300 dark:border-[#374151]'
-                  }`}>
-                    {dept.count}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Tree connectors — SVG overlay. Matches Zoho: gray spine + gray
-              hooks by default, blue accent only along the path from the
-              selected department through to the clicked employee. */}
-          {displayEmployees.length > 0 && (() => {
-            const selectedEmpIdx = displayEmployees.findIndex(e => e._id === selectedEmp);
-            const selectedEmpY = selectedEmpIdx >= 0
-              ? COL_PAD_TOP + selectedEmpIdx * EMP_PITCH + EMP_HALF
-              : null;
-            return (
-              <svg
-                className="absolute pointer-events-none"
-                style={{ left: 0, top: 0, width: EMP_LEFT_X + 16, height: spineBottom + 32, zIndex: 5 }}
-              >
-                {/* Gray vertical spine */}
-                <line
-                  x1={SPINE_X} y1={spineTop}
-                  x2={SPINE_X} y2={spineBottom}
-                  stroke={LINE_COLOR} strokeWidth={1}
-                />
-                {/* Blue spine segment from the dept row down to the selected
-                    employee row — only drawn when an employee is selected. */}
-                {selectedEmpY != null && (
-                  <line
-                    x1={SPINE_X} y1={Math.min(selectedDeptY, selectedEmpY)}
-                    x2={SPINE_X} y2={Math.max(selectedDeptY, selectedEmpY)}
-                    stroke={ACTIVE_COLOR} strokeWidth={2}
-                  />
-                )}
-                {/* Blue hook from the selected department into the spine */}
-                <line
-                  x1={DEPT_RIGHT_X} y1={selectedDeptY}
-                  x2={SPINE_X}      y2={selectedDeptY}
-                  stroke={ACTIVE_COLOR} strokeWidth={2}
-                />
-                {/* Per-employee hooks: blue + thicker for the selected one,
-                    gray + thin for the rest. */}
-                {displayEmployees.map((emp, idx) => {
-                  const empY = COL_PAD_TOP + idx * EMP_PITCH + EMP_HALF;
-                  const isSel = emp._id === selectedEmp;
-                  return (
-                    <line
-                      key={`hook-${idx}`}
-                      x1={SPINE_X}    y1={empY}
-                      x2={EMP_LEFT_X} y2={empY}
-                      stroke={isSel ? ACTIVE_COLOR : LINE_COLOR}
-                      strokeWidth={isSel ? 2 : 1}
-                    />
-                  );
-                })}
-              </svg>
-            );
-          })()}
-
-          <div className="flex-1 p-8">
-            <div className="flex flex-col gap-4 max-w-[320px]">
-              {displayEmployees.map((emp, idx) => {
-                // Click selects (drives the blue connector + card highlight),
-                // hover surfaces the action popup. Navigation to the full
-                // profile happens via the eye button INSIDE the popup —
-                // matches Zoho's exact pattern.
-                const isSel = emp._id === selectedEmp;
-                const handleEnter = (e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  setHover({
-                    emp,
-                    anchorRect: rect,
-                    totalCount: subtreeSize[emp._id] || 0,
-                    directCount: (childrenOf[emp._id] || []).length,
-                  });
-                };
-                return (
-                  <button
-                    key={emp._id || idx}
-                    type="button"
-                    onClick={() => setSelectedEmp(emp._id)}
-                    onMouseEnter={handleEnter}
-                    onMouseLeave={() => setHover(null)}
-                    className="flex items-center gap-4 p-2 rounded-lg hover:shadow-sm transition-all text-left"
-                    style={{
-                      borderWidth: isSel ? 1.5 : 1,
-                      borderStyle: 'solid',
-                      borderColor: isSel ? '#0088FF' : (isDark ? '#374151' : '#e2e8f0'),
-                      background: isSel
-                        ? (isDark ? '#1e3a5f' : '#eff6ff')
-                        : (isDark ? '#1f2937' : '#ffffff'),
-                    }}
-                  >
-                    <Avatar photoUrl={emp.photoUrl} size={40} />
-                    <div>
-                      <p className="text-[15px] font-bold text-slate-800">{emp.firstName} {emp.lastName}</p>
-                      <p className="text-[13px] text-slate-400 mt-0.5">{emp.designation || 'Employee'}</p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Hover popup — shared with the Employee Tree. Rendered here so
-            dept-tree gets the same "click name → see profile, hover →
-            see contact actions" pattern Zoho uses. */}
-        {hovered && (
-          <HoverPopup
-            emp={hovered.emp}
-            totalMembers={hovered.totalCount || 0}
-            directReports={hovered.directCount || 0}
-            anchorRect={hovered.anchorRect}
-            onMouseEnter={() => clearTimeout(closeTimerRef.current)}
-            onMouseLeave={() => setHover(null)}
-          />
-        )}
-      </div>
+      <DepartmentsView employees={employees} loading={loading}
+        defaultDept={new URLSearchParams(location.search).get('dept') || (location.pathname === '/team/department' ? user?.department : null)} />
     );
   }
 

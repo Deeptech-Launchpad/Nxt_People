@@ -4,6 +4,7 @@ import api from '../utils/api';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { isFullAccess, isApprover } from '../utils/roles';
+import { askConfirm } from '../utils/confirm';
 
 const STATUS_STYLE = { draft: 'bg-slate-100 text-slate-600', submitted: 'bg-blue-100 text-blue-700', completed: 'bg-emerald-100 text-emerald-700' };
 const RATING_LABELS = { 1: 'Poor', 2: 'Below Average', 3: 'Average', 4: 'Good', 5: 'Excellent' };
@@ -75,7 +76,7 @@ export default function Performance() {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete this review?')) return;
+    if (!await askConfirm('Delete this review?')) return;
     try { await api.delete(`/performance/${id}`); toast.success('Deleted'); load(); if (selected?._id === id) setSelected(null); }
     catch (err) { toast.error('Failed'); }
   };

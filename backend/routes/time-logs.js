@@ -7,6 +7,7 @@ const router = express.Router();
 const pool = require('../db');
 const { protect } = require('../middleware/auth');
 const { serverError } = require('../utils/serverError');
+const { dayWarning } = require('./project-hours');
 
 router.use(protect);
 
@@ -103,7 +104,8 @@ router.post('/stop/:id', async (req, res) => {
        RETURNING id as "_id", start_time as "startTime", end_time as "endTime", hours, description, billable`,
       [now, hours, req.params.id]
     );
-    res.json({ success: true, data: r.rows[0], message: 'Timer stopped' });
+    const warning = await dayWarning(req.user._id, log.date).catch(() => null);
+    res.json({ success: true, data: r.rows[0], message: 'Timer stopped', warning });
   } catch (err) { serverError(res, err); }
 });
 
@@ -140,7 +142,8 @@ router.post('/', async (req, res) => {
       [req.user._id, projectId || null, jobId || null, description || null,
        parseFloat(hours), billable, today]
     );
-    res.status(201).json({ success: true, data: r.rows[0] });
+    const warning = await dayWarning(req.user._id, today).catch(() => null);
+    res.status(201).json({ success: true, data: r.rows[0], warning });
   } catch (err) { serverError(res, err); }
 });
 

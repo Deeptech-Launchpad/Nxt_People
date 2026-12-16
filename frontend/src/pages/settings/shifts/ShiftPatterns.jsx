@@ -6,6 +6,7 @@ import { Spinner } from '../configKit';
 import useSortable from '../../../components/table/useSortable';
 import SortableTh from '../../../components/table/SortableTh';
 import { useFormat } from '../../../utils/datetime';
+import { askConfirm } from '../../../utils/confirm';
 
 // Shift Patterns — a rotation, expressed as a grid of day to shift.
 //
@@ -292,8 +293,8 @@ export default function ShiftPatterns() {
 
   if (patterns === null) return <Spinner />;
 
-  const remove = p => {
-    if (!window.confirm(`Delete ${p.name}? Future rostered days from it are removed.`)) return;
+  const remove = async p => {
+    if (!await askConfirm(`Delete ${p.name}? Future rostered days from it are removed.`)) return;
     api.delete(`/shift-patterns/${p.id}`)
       .then(r => { toast.success(r.data.message || 'Deleted'); load(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not delete'));

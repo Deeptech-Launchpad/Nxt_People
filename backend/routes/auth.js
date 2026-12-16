@@ -192,7 +192,14 @@ router.post('/register', registerLimiter, [
   body('phone').notEmpty().withMessage('Phone is required').trim(),
   body('designation').notEmpty().withMessage('Designation is required').trim(),
   body('division').notEmpty().withMessage('Division is required').trim(),
-  body('company').notEmpty().withMessage('Company is required').trim()
+  body('company').notEmpty().withMessage('Company is required').trim(),
+  // Optional so older clients still work. When given, it is what the person
+  // signs in with once an admin approves them — pending accounts are still
+  // refused at /login until then.
+  body('password').optional({ values: 'falsy' })
+    .isLength({ min: 8, max: 128 }).withMessage('Password must be at least 8 characters')
+    .matches(/[A-Za-z]/).withMessage('Password must contain a letter')
+    .matches(/[0-9]/).withMessage('Password must contain a number'),
 ], async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
@@ -200,7 +207,7 @@ router.post('/register', registerLimiter, [
   }
 
   try {
-    const { email, firstName, lastName, phone, designation, employeeId, division, company } = req.body;
+    const { email, firstName, lastName, phone, designation, employeeId, division, company, password } = req.body;
 
     const existing = await pool.query('SELECT id FROM employees WHERE email = $1', [email]);
     if (existing.rows.length > 0) {
@@ -208,9 +215,10 @@ router.post('/register', registerLimiter, [
     }
 
     const result = await pool.query(
-      `INSERT INTO employees (email, first_name, last_name, phone, designation, employee_id, division, company, registration_status, has_accepted)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', false) RETURNING email, first_name`,
-      [email, firstName, lastName, phone, designation, employeeId?.trim() || null, division, company]
+      `INSERT INTO employees (email, first_name, last_name, phone, designation, employee_id, division, company, registration_status, has_accepted, password)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', false, $9) RETURNING email, first_name`,
+      [email, firstName, lastName, phone, designation, employeeId?.trim() || null, division, company,
+       password ? await bcrypt.hash(password, 12) : null]
     );
 
     res.status(201).json({

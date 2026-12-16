@@ -4,6 +4,7 @@ import { Pencil, Trash2 } from 'lucide-react';
 import api from '../../utils/api';
 import useSortable from '../../components/table/useSortable';
 import SortableTh from '../../components/table/SortableTh';
+import { askConfirm } from '../../utils/confirm';
 
 const DAYS = [
   ['sun', 'Sunday'], ['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'],
@@ -249,8 +250,8 @@ export default function WorkCalendar() {
     },
   });
 
-  const remove = row => {
-    if (!window.confirm(`Delete the work calendar for ${row.location}?`)) return;
+  const remove = async row => {
+    if (!await askConfirm(`Delete the work calendar for ${row.location}?`)) return;
     api.delete(`/work-calendars/${row._id}`)
       .then(() => { toast.success('Work calendar deleted'); load(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not delete that calendar'));

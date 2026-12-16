@@ -70,7 +70,7 @@ router.get('/pending', authorize('admin', 'director', 'hr_admin', 'manager', 'te
     const [leavesRes, regRes, wfhRes, onDutyRes, compOffRes, approvedLeavesRes,
            approvedRegRes, approvedWfhRes, approvedOnDutyRes, approvedCompOffRes] = await Promise.all([
       pool.query(`
-        SELECT l.id as "_id", l.leave_type as "leaveType", l.start_date as "startDate", l.end_date as "endDate",
+        SELECT l.id as "_id", l.leave_type as "leaveType", TO_CHAR(l.start_date, 'YYYY-MM-DD') as "startDate", TO_CHAR(l.end_date, 'YYYY-MM-DD') as "endDate",
                l.total_days as "totalDays", l.hours, l.start_time as "startTime", l.end_time as "endTime",
                l.reason, l.status, l.is_half_day as "isHalfDay", l.half_day_type as "halfDayType", l.created_at as "createdAt",
                json_build_object('_id', e.id, 'firstName', e.first_name, 'lastName', e.last_name,
@@ -179,7 +179,7 @@ router.get('/pending', authorize('admin', 'director', 'hr_admin', 'manager', 'te
       `, [userId, full]),
 
       pool.query(`
-        SELECT l.id as "_id", l.leave_type as "leaveType", l.start_date as "startDate", l.end_date as "endDate",
+        SELECT l.id as "_id", l.leave_type as "leaveType", TO_CHAR(l.start_date, 'YYYY-MM-DD') as "startDate", TO_CHAR(l.end_date, 'YYYY-MM-DD') as "endDate",
                l.total_days as "totalDays", l.hours, l.start_time as "startTime", l.end_time as "endTime",
                l.reason, l.status, l.is_half_day as "isHalfDay", l.half_day_type as "halfDayType", l.created_at as "createdAt",
                l.rejection_reason as "rejectionReason",

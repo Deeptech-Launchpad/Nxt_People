@@ -2,6 +2,7 @@
 import api from '../utils/api';
 import toast from 'react-hot-toast';
 import { Building2, Plus, Pencil, Ban, Layers, X, Check, ChevronDown, ChevronRight } from 'lucide-react';
+import { askConfirm } from '../utils/confirm';
 
 function CompanyModal({ company, onClose, onSaved }) {
   const isEdit = !!company;
@@ -76,7 +77,7 @@ function DivisionManager({ company, onUpdated }) {
   };
 
   const removeDivision = async (divId, divName) => {
-    if (!confirm(`Remove division "${divName}"?`)) return;
+    if (!await askConfirm(`Remove division "${divName}"?`)) return;
     setRemovingId(divId);
     try {
       const divisions = company.divisions.filter(d => d._id !== divId);
@@ -135,7 +136,7 @@ export default function Companies() {
   useEffect(() => { fetchCompanies(); }, [fetchCompanies]);
 
   const deleteCompany = async (id, name) => {
-    if (!confirm(`Deactivate "${name}"?`)) return;
+    if (!await askConfirm(`Deactivate "${name}"?`)) return;
     try {
       await api.delete(`/companies/${id}`);
       toast.success('Company deactivated');

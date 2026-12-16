@@ -6,6 +6,7 @@ import useSortable from '../components/table/useSortable';
 import SortableTh from '../components/table/SortableTh';
 import { useFormat } from '../utils/datetime';
 import TimeInput from '../components/TimeInput';
+import { askConfirm } from '../utils/confirm';
 
 // Manage Shifts. One editor for one table — this screen is what both
 // /shifts and Settings → Shifts → Manage Shifts open, because two editors for
@@ -20,7 +21,7 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 // The reference's palette: two rows of eight.
 const COLORS = [
   '#E2E8F0', '#FCA5A5', '#FDBA74', '#FDE047', '#86EFAC', '#7DD3FC', '#C4B5FD', '#F9A8D4',
-  '#94A3B8', '#EF4444', '#F97316', '#EAB308', '#22C55E', '#3B82F6', '#8B5CF6', '#EC4899',
+  '#94A3B8', '#EF4444', '#F97316', '#EAB308', '#22C55E', '#4f4880', '#8B5CF6', '#EC4899',
 ];
 
 const input = 'w-full border border-slate-300 rounded-md px-3 py-2 text-[14px] focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500';
@@ -31,7 +32,7 @@ const blank = () => ({
   workingDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], color: '#7DD3FC',
   marginEnabled: false, marginBefore: '00:30', marginAfter: '00:30',
   coreEnabled: false, coreStart: '10:00', coreEnd: '16:00',
-  weekendSource: 'location', allowanceEnabled: false, eligibility: [],
+  weekendSource: 'location', allowanceEnabled: false, allowanceAmount: '', eligibility: [],
 });
 
 function Editor({ value, meta, onChange, onClose, onSave, busy }) {
@@ -178,8 +179,20 @@ function Editor({ value, meta, onChange, onClose, onSave, busy }) {
               onChange={e => set({ allowanceEnabled: e.target.checked })}
               className="w-4 h-4 rounded border-slate-300 accent-blue-600" />
             <span className="text-[14px] text-slate-800">Provide shift allowance</span>
-            <span className="text-[12px] text-amber-700">Saved, but not paid out yet</span>
           </label>
+          {value.allowanceEnabled && (
+            <div className="bg-slate-50 rounded-lg px-4 py-3 flex items-center gap-3 flex-wrap">
+              <span className="text-[13.5px] text-slate-700">Pay</span>
+              <span className="text-slate-500">₹</span>
+              <input type="number" min="0" step="1" value={value.allowanceAmount ?? ''}
+                onChange={e => set({ allowanceAmount: e.target.value })}
+                placeholder="0" className={`${input} max-w-[120px]`} />
+              <span className="text-[13.5px] text-slate-700">for each day worked on this shift</span>
+              <span className="text-[12px] text-slate-500 w-full">
+                HR adds it to payroll from Attendance → Overtime → Payroll. Leave empty to pay nothing.
+              </span>
+            </div>
+          )}
 
           <div>
             <p className="text-[14px] text-slate-800">Eligibility criteria</p>
@@ -270,8 +283,8 @@ export default function Shifts() {
       .finally(() => setBusy(false));
   };
 
-  const remove = s => {
-    if (!window.confirm(`Delete ${s.name}?`)) return;
+  const remove = async s => {
+    if (!await askConfirm(`Delete ${s.name}?`)) return;
     api.delete(`/shifts/${s.id}`)
       .then(() => { toast.success('Shift deleted'); load(); })
       .catch(err => toast.error(err.response?.data?.message || 'Could not delete'));

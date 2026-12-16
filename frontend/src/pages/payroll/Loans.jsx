@@ -12,6 +12,8 @@ import toast from 'react-hot-toast';
 import useSortable from '../../components/table/useSortable';
 import SortableTh from '../../components/table/SortableTh';
 import { fmtINR, StatCard } from './_shared';
+import AdvanceRequests from './AdvanceRequests';
+import { askConfirm } from '../../utils/confirm';
 
 export default function Loans() {
   const [rows, setRows] = useState([]);
@@ -56,7 +58,7 @@ export default function Loans() {
   });
 
   return (
-    <div className="max-w-6xl mx-auto p-6 space-y-5">
+    <div className="pay-page min-h-full bg-[#f6f7fa] px-6 py-5 space-y-5">
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-[20px] font-bold text-slate-800 flex items-center gap-2">
@@ -80,6 +82,8 @@ export default function Loans() {
         <StatCard label="Total Outstanding" value={fmtINR(totals.outstanding)} icon={TrendingDown} color="text-rose-700" />
         <StatCard label="Cumulative Issued"  value={fmtINR(totals.principal)} />
       </div>
+
+      <AdvanceRequests onDecided={load} />
 
       <div className="flex items-center gap-2">
         {[
@@ -145,7 +149,7 @@ export default function Loans() {
                     <td className="text-right px-4 py-3">
                       {l.status === 'active' && (
                         <button onClick={async () => {
-                          if (!window.confirm('Mark this loan as closed?')) return;
+                          if (!await askConfirm('Mark this loan as closed?')) return;
                           try {
                             await api.put(`/payroll/admin/loans/${l.id}`, { status: 'closed' });
                             toast.success('Closed'); load();
