@@ -78,8 +78,18 @@ const NAV = {
    * folds into the "…" menu on narrow screens. */
   people: {
     label: 'People',
+    // Ordered: My Team, Approvals, Org Chart, Announcements, Policies,
+    // Birthdays up front (the most-used tabs), then everything else in its
+    // old order. Approvals stays role-gated below, so a Team Member simply
+    // never sees it here — no per-role branching needed for that row to
+    // read "My Team, Org Chart, Announcements, Policies, Birthdays, rest".
     links: [
       { to: '/team-space',      label: 'My Team' },
+      { to: '/team/approvals',  label: 'Approvals',     roles: APPROVER_ROLES, flagKey: 'approvals' },
+      { to: '/org-chart',       label: 'Org Chart', flagKey: 'orgChart' },
+      { to: '/announcements',   label: 'Announcements', flagKey: 'announcements' },
+      { to: '/policies',        label: 'Policies' },
+      { to: '/birthdays',       label: 'Birthdays' },
       { to: '/team/wall',       label: 'Wall', flagKey: 'wall' },
       // Reintroduced behind a flag (Settings -> Features -> People Sub-tabs),
       // seeded off in migrate_feature_flags_subtabs.js so round 6's hide
@@ -87,15 +97,10 @@ const NAV = {
       { to: '/team/inbox',      label: 'Inbox', flagKey: 'inbox' },
       { to: '/privacy',         label: 'Privacy', flagKey: 'privacy' },
       { to: '/team/hiring',     label: 'Hiring', flagKey: 'hiring' },
-      { to: '/team/approvals',  label: 'Approvals',     roles: APPROVER_ROLES, flagKey: 'approvals' },
       { to: '/team/onboarding', label: 'Onboarding',    roles: APPROVER_ROLES, flagKey: 'onboarding' },
       { to: '/team/reportees',  label: 'Reportees',     roles: APPROVER_ROLES, flagKey: 'reportees' },
       { to: '/team/calendar',   label: 'Team Calendar', roles: APPROVER_ROLES, flagKey: 'teamCalendar' },
       { to: '/directory',       label: 'Directory', flagKey: 'directory' },
-      { to: '/org-chart',       label: 'Org Chart', flagKey: 'orgChart' },
-      { to: '/announcements',   label: 'Announcements', flagKey: 'announcements' },
-      { to: '/policies',        label: 'Policies' },
-      { to: '/birthdays',       label: 'Birthdays' },
       { to: '/new-hires',       label: 'New Hires' },
       { to: '/dept-tree',       label: 'Departments' },
       { to: '/headcount',       label: 'Headcount', roles: ['admin', 'director', 'hr_admin'] },

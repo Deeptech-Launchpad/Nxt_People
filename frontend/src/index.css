@@ -896,10 +896,13 @@ html.dark .nx-top-item:hover { background: #1f2937; color: #f1f5f9; }
   padding: 14px 0 40px 12px;
   background: radial-gradient(200px 260px at 0% 0%, rgba(124,100,230,.35), transparent 70%), linear-gradient(180deg, #2f2670 0%, #231b5c 50%, #1a1448 100%); }
 .nx-rail-logo { align-self: center; margin-left: -12px; width: 80px; height: 46px; display: flex; align-items: center; justify-content: center;
-  border-radius: 12px; transition: transform .25s cubic-bezier(.2,.8,.2,1), background-color .2s; }
-.nx-rail-logo:hover { transform: translateY(-1px); background: rgba(255,255,255,.06); }
-/* the AltiusNxt wordmark, drawn in white on the navy rail */
-.nx-rail-logo img { width: 74px; height: auto; object-fit: contain; filter: brightness(0) invert(1); opacity: .96; }
+  border-radius: 12px; background: #fff; transition: transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .2s; }
+.nx-rail-logo:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(0,0,0,.22); }
+/* real AltiusNxt logo, in full color, on its own white tile so it reads clearly against the dark rail */
+/* nudged up: the wordmark sits in the lower half of the source file's own
+   transparent frame (the small triangle mark above it reads as whitespace
+   at this size), so centering the frame visually sinks the readable text */
+.nx-rail-logo img { width: 76px; height: auto; object-fit: contain; transform: translateY(-3px); }
 .nx-rail-close { position: absolute; right: 6px; top: 6px; width: 26px; height: 26px; border-radius: 8px; color: rgba(255,255,255,.7); display: flex; align-items: center; justify-content: center; }
 .nx-rail-list { flex: 1; overflow-y: auto; overflow-x: visible; margin-top: 22px; display: flex; flex-direction: column; gap: 4px; padding: 22px 0; }
 .nx-rail-item { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
