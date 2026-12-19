@@ -131,6 +131,19 @@ export default function EmpApprovals() {
                       </p>
                     </div>
                   )}
+
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input type="checkbox" checked={!!row.requireRejectionReason}
+                      onChange={e => patch(row.form, { requireRejectionReason: e.target.checked })}
+                      className="mt-0.5 w-4 h-4 rounded border-slate-300 accent-brand-600" />
+                    <span className="text-[14.5px] text-slate-700">
+                      Require a reason when rejecting
+                      <span className="block text-[13px] text-slate-500 mt-0.5">
+                        Off by default. When on, an approver must type a note before a rejection is
+                        accepted, so the employee knows why.
+                      </span>
+                    </span>
+                  </label>
                 </div>
               )}
             </div>

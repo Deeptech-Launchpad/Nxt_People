@@ -48,7 +48,7 @@ async function configFor(form) {
     const r = await pool.query(
       `SELECT form, is_enabled AS "isEnabled", skip_for_full_access AS "skipForFullAccess",
               approver_mode AS "approverMode", approver_roles AS "approverRoles",
-              watched_fields AS "watchedFields"
+              watched_fields AS "watchedFields", require_rejection_reason AS "requireRejectionReason"
          FROM record_approval_configs WHERE form=$1`, [form]);
     cfg = r.rows[0] || null;
   } catch { cfg = null; }
@@ -77,7 +77,7 @@ router.get('/config', authorize(...WRITE), async (req, res) => {
     const r = await pool.query(
       `SELECT form, is_enabled AS "isEnabled", skip_for_full_access AS "skipForFullAccess",
               approver_mode AS "approverMode", approver_roles AS "approverRoles",
-              watched_fields AS "watchedFields"
+              watched_fields AS "watchedFields", require_rejection_reason AS "requireRejectionReason"
          FROM record_approval_configs ORDER BY form`);
     const roles = (await pool.query(
       `SELECT DISTINCT role FROM employees WHERE role IS NOT NULL AND role <> '' ORDER BY role`))
@@ -111,15 +111,19 @@ router.patch('/config/:form', authorize(...WRITE), async (req, res) => {
       approverMode: mode,
       approverRoles: roles,
       watchedFields: Array.isArray(b.watchedFields) ? b.watchedFields.map(String) : cur.watched_fields,
+      requireRejectionReason: b.requireRejectionReason === undefined
+        ? cur.require_rejection_reason : !!b.requireRejectionReason,
     };
 
     await pool.query(
       `UPDATE record_approval_configs
           SET is_enabled=$1, skip_for_full_access=$2, approver_mode=$3,
-              approver_roles=$4::jsonb, watched_fields=$5::jsonb, updated_at=NOW()
-        WHERE form=$6`,
+              approver_roles=$4::jsonb, watched_fields=$5::jsonb,
+              require_rejection_reason=$6, updated_at=NOW()
+        WHERE form=$7`,
       [next.isEnabled, next.skipForFullAccess, next.approverMode,
-       JSON.stringify(next.approverRoles), JSON.stringify(next.watchedFields), req.params.form]);
+       JSON.stringify(next.approverRoles), JSON.stringify(next.watchedFields),
+       next.requireRejectionReason, req.params.form]);
     dropCache();   // takes effect on the next save, not after the TTL
 
     await logAudit(req, { action: 'UPDATE', resource: 'Record approvals', resourceId: req.params.form,
@@ -128,6 +132,7 @@ router.patch('/config/:form', authorize(...WRITE), async (req, res) => {
         fields: [
           { field: 'isEnabled', from: cur.is_enabled, to: next.isEnabled },
           { field: 'skipForFullAccess', from: cur.skip_for_full_access, to: next.skipForFullAccess },
+          { field: 'requireRejectionReason', from: cur.require_rejection_reason, to: next.requireRejectionReason },
         ].filter(f => f.from !== f.to),
       } });
     res.json({ success: true, data: next });
@@ -219,7 +224,8 @@ router.put('/queue/:id/action', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Choose approve or reject.' });
     }
     const note = String(req.body?.note || '').trim() || null;
-    if (action === 'rejected' && !note) {
+    const cfg = await configFor(row.form);
+    if (action === 'rejected' && !note && cfg?.requireRejectionReason) {
       await client.query('ROLLBACK');
       return res.status(400).json({ success: false, message: 'Add a reason when rejecting a profile change.' });
     }

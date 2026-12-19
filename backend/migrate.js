@@ -240,6 +240,8 @@ const ORDER = [
   'migrate_feature_flags_subtabs.js',     // People/Services sub-tab flags — seeds round-6-removed ones off
   'migrate_feature_flags_leave_attendance.js', // Leave/Attendance sub-tab flags — seeds the rest on
 
+  'migrate_record_approval_reason.js',   // record_approval_configs.require_rejection_reason — off by default
+
   'migrate_indexes.js',                  // perf indexes — run last
 ];
 
