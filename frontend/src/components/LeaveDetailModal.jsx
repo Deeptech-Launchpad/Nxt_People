@@ -17,6 +17,7 @@
  *   kind                                    — 'leave' (default) | 'regularization' | 'wfh' | 'on_duty' | 'comp_off'.
  */
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, CheckCircle, CheckCheck, XCircle, Calendar, Clock, FileText, User, Hash, LogIn, LogOut, Eye, ArrowLeft, MessageSquare, Scissors, Pencil } from 'lucide-react';
 import ApprovalTimeline, { actionNote } from './ApprovalTimeline';
 import { useFormat } from '../utils/datetime';
@@ -171,7 +172,12 @@ export default function LeaveDetailModal({ leave, kind, balance, onClose, canAct
   const showCancelPart = typeof onCancelPart === 'function' && showCancel && isRange && !isReg && !isWfh && !isOnDuty && !isCompOff;
   const c = () => comment.trim() || undefined;
 
-  return (
+  // Portalled straight to <body> — same convention components/page/Modal.jsx
+  // uses — so this popup's fixed positioning can never be hijacked by a
+  // transformed/animated ancestor further up the page (Approvals' own
+  // scroll-reveal motion, in particular): the header staying reachable no
+  // longer depends on every ancestor between here and <body> behaving.
+  return createPortal(
     <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-900/40 backdrop-blur-[1px] p-4 sm:py-10" onClick={onClose}>
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] my-auto flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
 
@@ -358,6 +364,7 @@ export default function LeaveDetailModal({ leave, kind, balance, onClose, canAct
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
