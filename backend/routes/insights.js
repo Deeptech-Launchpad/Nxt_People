@@ -178,7 +178,18 @@ router.get('/manager-brief', APPROVER, async (req, res) => {
     const today = await q(
       `SELECT ${NAME} AS name, a.status, a.late_minutes AS late, to_char(a.check_in AT TIME ZONE 'Asia/Kolkata', 'HH24:MI') AS "in"
          FROM employees e LEFT JOIN attendance a ON a.employee_id = e.id AND a.date = CURRENT_DATE WHERE ${ACTIVE} ${where} ORDER BY e.first_name`, params);
-    const pending = await q(`SELECT COUNT(*)::int AS n FROM leaves l JOIN employees e ON e.id = l.employee_id WHERE l.status IN ('pending','pending_approval') ${where}`, params);
+    // Not just "pending and on my team" — the leave stays 'pending' across every
+    // approval level, so a request already cleared at my level and waiting on
+    // someone else further up the chain must not count as waiting for me.
+    // Mirrors the same approval_levels check the Approvals page's canAct uses.
+    const pending = await q(
+      `SELECT COUNT(*)::int AS n FROM leaves l JOIN employees e ON e.id = l.employee_id
+        WHERE l.status = 'pending' ${where}
+          AND EXISTS (SELECT 1 FROM approval_levels x
+                       WHERE x.request_type = 'leave' AND x.request_id = l.id
+                         AND x.approver_id = $1 AND x.status = 'pending')`,
+      params
+    );
     const upcoming = await q(
       `SELECT ${NAME} AS name, l.leave_type AS type, l.start_date::text AS start, l.end_date::text AS "end" FROM leaves l JOIN employees e ON e.id = l.employee_id
         WHERE ${ACTIVE} ${where} AND l.status = 'approved' AND l.end_date >= CURRENT_DATE AND l.start_date <= CURRENT_DATE + 7 AND l.leave_type <> 'permission' ORDER BY l.start_date LIMIT 12`, params);
