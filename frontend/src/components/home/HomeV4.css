@@ -701,9 +701,52 @@ body:has(.v4-wrap) main { background: #fff; }
 .attn-pill-ico { width: 26px; height: 26px; }
 .attn-pop, .attn-pill { bottom: 46px; }
 
-/* "Waiting for you" in AltiusNxt brand green. The approve button turns white
-   so it stays visible on green; reject stays a soft white chip. */
-.v4-dark.v4-ib { background: linear-gradient(170deg, #5c9636 0%, #3b6122 100%); }
-.v4-dark.v4-ib .v4-ib-yes { background: #fff; color: #3b6122; }
-.v4-dark.v4-ib .v4-ib-row:hover { background: rgba(255,255,255,.1); }
-.v4-dark.v4-ib .v4-ib-check { background: #fff; color: #3b6122; }
+/* "Waiting for you" in a light tint of the AltiusNxt brand green, with dark
+   green text. The JSX hard-codes Tailwind white text (text-white, text-white/60,
+   !text-white/80) for the old dark card, so those are overridden here too. */
+.v4-dark.v4-ib { background: linear-gradient(170deg, #f5fbe8 0%, #e7f3cb 100%); border: 1px solid #dcebb6; color: #1f3a0a; }
+.v4-dark.v4-ib .v4-card-head h3 { color: #1f3a0a; }
+.v4-dark.v4-ib .v4-count { color: #3b6122; }
+.v4-dark.v4-ib .v4-ib-yes { background: #5c9636; color: #fff; }
+.v4-dark.v4-ib .v4-ib-no { background: rgba(31,58,10,.08); color: #3b6122; }
+.v4-dark.v4-ib .v4-ib-row:hover { background: rgba(92,150,54,.10); }
+.v4-dark.v4-ib .v4-ib-check { background: #5c9636; color: #fff; box-shadow: 0 0 0 10px rgba(92,150,54,.14); }
+.v4-dark.v4-ib .v4-ib-empty b { color: #1f3a0a; }
+.v4-dark.v4-ib .v4-ib-empty small { color: #5f7349; }
+.v4-dark.v4-ib .v4-task-ico { background: #fff; color: #3b6122; box-shadow: 0 0 0 1px #dcebb6; }
+.v4-dark.v4-ib .text-white { color: #1f3a0a; }
+.v4-dark.v4-ib .text-white\/60 { color: #5f7349; }
+.v4-dark.v4-ib .v4-link { color: #3b6122 !important; }
+.v4-dark.v4-ib .sk-dark { background: linear-gradient(90deg, rgba(92,150,54,.08), rgba(92,150,54,.18), rgba(92,150,54,.08)); background-size: 200% 100%; }
+
+/* ── Thought for today (banner) ─────────────────────────────────────────────
+   Sits on the background image, right of the name. Minimal: a tiny label, the
+   line itself, an author. Motion: the label's rule draws in, then each word
+   drifts up out of a soft blur, then the quote mark breathes. A dark glow
+   behind it keeps it readable on any custom background. */
+.v4-quote { position: absolute; z-index: 1; right: 44px; top: 50%; transform: translateY(-58%); width: min(400px, 34%); margin: 0; text-align: right; pointer-events: none; isolation: isolate; }
+.v4-quote::before { content: ''; position: absolute; inset: -36px -44px; z-index: -1; border-radius: 999px;
+  background: radial-gradient(closest-side, rgba(14,10,38,.42), rgba(14,10,38,.18) 60%, transparent); }
+.v4-quote-label { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: #d9ec8f;
+  animation: v4qFade .6s .15s ease-out both; }
+.v4-quote-label::before { content: ''; width: 28px; height: 1.5px; border-radius: 2px; background: linear-gradient(90deg, transparent, #b2cd3a);
+  transform-origin: right; animation: v4qRule .7s .1s cubic-bezier(.2,.8,.2,1) both; }
+.v4-quote-text { position: relative; margin: 10px 0 0; font-size: 20px; font-weight: 500; line-height: 1.4; letter-spacing: -.01em; color: #fff;
+  text-shadow: 0 2px 16px rgba(0,0,0,.45); text-wrap: balance; }
+.v4-quote-mark { position: absolute; top: -26px; left: -6px; font-size: 64px; line-height: 1; font-family: Georgia, serif; color: #b2cd3a; opacity: .5;
+  animation: v4qFade .8s .2s ease-out both, v4qBreathe 5s 1.4s ease-in-out infinite; }
+.v4-quote-word { display: inline-block; white-space: pre; animation: v4qWord .7s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(.35s + var(--i) * 70ms); }
+.v4-quote-by { margin-top: 8px; font-size: 12px; font-weight: 600; color: rgba(255,255,255,.72); letter-spacing: .02em; animation: v4qFade .6s 1.2s ease-out both; }
+@keyframes v4qWord { from { opacity: 0; transform: translateY(10px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes v4qFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes v4qRule { from { transform: scaleX(0); } to { transform: none; } }
+@keyframes v4qBreathe { 0%, 100% { opacity: .5; transform: none; } 50% { opacity: .8; transform: translateY(-3px); } }
+/* not enough room beside the name on smaller screens: keep the banner clean */
+@media (max-width: 1180px) { .v4-quote { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .v4-quote-label, .v4-quote-label::before, .v4-quote-mark, .v4-quote-word, .v4-quote-by { animation: none !important; }
+}
+
+/* Video banner: fills the banner like a cover image and loops silently; the
+   shade, the quote and the profile row sit on top exactly as they do on a photo. */
+.v4-banner-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 45%; pointer-events: none; }

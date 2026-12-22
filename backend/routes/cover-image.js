@@ -29,6 +29,10 @@ const { serverError } = require('../utils/serverError');
 router.use(protect);
 
 const COVER_MAX_MB = 8;
+// Animated banners: a GIF, or a short video that loops silently on the banner.
+// Video stays under the frontend nginx's 25 MB body limit (frontend/nginx.conf).
+const GIF_MAX_MB = 10;
+const VIDEO_MAX_MB = 20;
 
 // Named so the key alone is readable in the database: "preset:dusk" says more
 // than an index would when somebody is looking at a row six months from now.
@@ -60,7 +64,27 @@ if (!fs.existsSync(coversDir)) fs.mkdirSync(coversDir, { recursive: true });
 // The same allowlist discipline the profile photo upload uses: the extension
 // written to disk comes from the allowlist, never from the uploaded name, so
 // "banner.jpg.php" cannot land as .php however a future proxy is configured.
-const ALLOWED = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+const VIDEO_EXT = new Set(['.mp4', '.webm']);
+const ALLOWED = new Set([...IMAGE_EXT, '.gif', ...VIDEO_EXT]);
+const maxMbFor = (ext) => (VIDEO_EXT.has(ext) ? VIDEO_MAX_MB : ext === '.gif' ? GIF_MAX_MB : COVER_MAX_MB);
+
+// GIF and video are new here, so their first bytes are checked against the
+// format they claim: a renamed file of anything else is refused, not stored.
+function looksLike(file, ext) {
+  if (IMAGE_EXT.has(ext)) return true; // unchanged behaviour for photos
+  let head;
+  try {
+    const fd = fs.openSync(file, 'r');
+    head = Buffer.alloc(12);
+    fs.readSync(fd, head, 0, 12, 0);
+    fs.closeSync(fd);
+  } catch { return false; }
+  if (ext === '.gif') return head.toString('ascii', 0, 4) === 'GIF8';
+  if (ext === '.mp4') return head.toString('ascii', 4, 8) === 'ftyp';
+  if (ext === '.webm') return head.readUInt32BE(0) === 0x1a45dfa3;
+  return false;
+}
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -71,7 +95,8 @@ const upload = multer({
       cb(null, `${req.user._id}-${crypto.randomBytes(8).toString('hex')}${ext}`);
     },
   }),
-  limits: { fileSize: COVER_MAX_MB * 1024 * 1024 },
+  // the largest allowed type; each type's own cap is checked after the upload
+  limits: { fileSize: VIDEO_MAX_MB * 1024 * 1024 },
   fileFilter: (req, file, cb) => cb(null, ALLOWED.has(path.extname(file.originalname).toLowerCase())),
 });
 
@@ -163,7 +188,7 @@ router.post('/upload', (req, res) => {
       return res.status(400).json({
         success: false,
         message: err.code === 'LIMIT_FILE_SIZE'
-          ? `That image is larger than ${COVER_MAX_MB}MB` : 'That file could not be accepted',
+          ? `That file is larger than ${VIDEO_MAX_MB}MB` : 'That file could not be accepted',
       });
     }
     if (err) return res.status(400).json({ success: false, message: 'That file could not be accepted' });
@@ -185,7 +210,19 @@ router.post('/upload', (req, res) => {
       if (!forOrg && !policy.allowCustomUpload) {
         return refuse('Uploading your own cover is switched off for this organization');
       }
-      if (!req.file) return res.status(400).json({ success: false, message: 'No image was sent' });
+      if (!req.file) return res.status(400).json({ success: false, message: 'Use a JPG, PNG, WebP, GIF, MP4 or WebM file' });
+
+      const ext = path.extname(req.file.filename).toLowerCase();
+      const capMb = maxMbFor(ext);
+      if (req.file.size > capMb * 1024 * 1024) {
+        fs.unlink(req.file.path, () => {});
+        const kind = VIDEO_EXT.has(ext) ? 'video' : ext === '.gif' ? 'GIF' : 'image';
+        return res.status(400).json({ success: false, message: `That ${kind} is larger than ${capMb}MB` });
+      }
+      if (!looksLike(req.file.path, ext)) {
+        fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ success: false, message: 'That file does not look like the format its name says' });
+      }
 
       if (forOrg) {
         const url = `/uploads/covers/${req.file.filename}`;

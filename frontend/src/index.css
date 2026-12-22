@@ -650,6 +650,15 @@ html.dark .bg-white.p-8          { background-color: #1f2937 !important; }
 .req-body input[type="date"] + span { font-size: 13.5px !important; color: #17113d; }
 .req-body textarea { padding-top: .6rem !important; padding-bottom: .6rem !important; border-radius: 12px !important; font-size: 13.5px !important; }
 .req-body input:focus, .req-body select:focus, .req-body textarea:focus { border-color: #a9a5c4 !important; box-shadow: 0 0 0 3px #ecebf3; outline: none; }
+/* Request dialog body: a thin, quiet scrollbar, with the same gutter reserved on
+   BOTH sides — so the fields sit centred whether or not the body scrolls,
+   instead of crowding the right edge against a full-size browser scrollbar. */
+.req-scroll { scrollbar-gutter: stable both-edges; scrollbar-width: thin; scrollbar-color: #dcd9ea transparent; }
+.req-scroll::-webkit-scrollbar { width: 6px; }
+.req-scroll::-webkit-scrollbar-track { background: transparent; }
+.req-scroll::-webkit-scrollbar-thumb { background: #dcd9ea; border-radius: 999px; }
+.req-scroll::-webkit-scrollbar-thumb:hover { background: #b9b4d6; }
+.req-scroll::-webkit-scrollbar-button { display: none; height: 0; }
 
 /* ═══════════════════════════════════════════════════════════════════════
  *  Global motion + polish layer (driven by components/layout/MotionLayer)
@@ -894,26 +903,37 @@ html.dark .nx-top-item:hover { background: #1f2937; color: #f1f5f9; }
 /* ── Icon rail (left menu: icon over a small label) ───────────────────── */
 .nx-rail { --nx-page: #f6f7fa; position: relative; height: 100%; display: flex; flex-direction: column; align-items: stretch;
   padding: 14px 0 40px 12px;
-  background: radial-gradient(200px 260px at 0% 0%, rgba(124,100,230,.35), transparent 70%), linear-gradient(180deg, #2f2670 0%, #231b5c 50%, #1a1448 100%); }
-.nx-rail-logo { align-self: center; margin-left: -12px; width: 80px; height: 46px; display: flex; align-items: center; justify-content: center;
-  border-radius: 12px; background: #fff; transition: transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .2s; }
-.nx-rail-logo:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(0,0,0,.22); }
+  /* soft lavender: a light tint of the brand purple, so the rail belongs to the
+     navy/purple identity and green stays reserved for actions + success.
+     Near-white at the top behind the logo, deepening gently to lavender. */
+  background:
+    radial-gradient(130% 26% at 0% 0%,    rgba(255,255,255,.75),  transparent 70%),
+    radial-gradient(120% 32% at 100% 30%, rgba(124,100,230,.18), transparent 72%),
+    radial-gradient(130% 36% at 0% 75%,   rgba(124,100,230,.24), transparent 72%),
+    linear-gradient(180deg, #efeafe 0%, #e6dffc 40%, #dcd2fa 75%, #d2c6f7 100%);
+  box-shadow: inset -1px 0 0 rgba(42,34,96,.10); }
+.nx-rail-logo { align-self: center; margin-left: -12px; width: 92px; height: 54px; display: flex; align-items: center; justify-content: center;
+  border-radius: 12px; background: transparent; transition: transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .2s; }
+.nx-rail-logo:hover { transform: translateY(-1px); }
 /* real AltiusNxt logo, in full color, on its own white tile so it reads clearly against the dark rail */
 /* nudged up: the wordmark sits in the lower half of the source file's own
    transparent frame (the small triangle mark above it reads as whitespace
    at this size), so centering the frame visually sinks the readable text */
-.nx-rail-logo img { width: 76px; height: auto; object-fit: contain; transform: translateY(-3px); }
-.nx-rail-close { position: absolute; right: 6px; top: 6px; width: 26px; height: 26px; border-radius: 8px; color: rgba(255,255,255,.7); display: flex; align-items: center; justify-content: center; }
+.nx-rail-logo img { width: 90px; height: auto; object-fit: contain; transform: translateY(-3px); }
+.nx-rail-close { position: absolute; right: 6px; top: 6px; width: 26px; height: 26px; border-radius: 8px; color: #4f4880; display: flex; align-items: center; justify-content: center; }
 .nx-rail-list { flex: 1; overflow-y: auto; overflow-x: visible; margin-top: 22px; display: flex; flex-direction: column; gap: 4px; padding: 22px 0; }
 .nx-rail-item { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
-  min-height: 62px; padding: 8px 12px 8px 0; border-radius: 20px 0 0 20px; color: rgba(255,255,255,.62);
+  min-height: 62px; padding: 8px 12px 8px 0; border-radius: 20px 0 0 20px; color: #34324b;
   font-size: 10.5px; font-weight: 600; letter-spacing: .01em; text-align: center; line-height: 1.15;
   transition: color .2s, background-color .25s; }
-.nx-rail-item svg { transition: transform .3s cubic-bezier(.2,.8,.2,1); }
-.nx-rail-item:hover { color: #fff; }
-.nx-rail-item:hover svg { transform: translateY(-2px); }
-.nx-rail-on, .nx-rail-on:hover { color: #2a2260; background: var(--nx-page); }
-.nx-rail-on svg { color: #5b3fd0; transform: none !important; }
+/* icons + labels in the app's soft black (ink-700, near-black tinted to the
+   brand navy) to match page headings; darker ink-900 on hover. The active item
+   keeps the brand purple icon as its one accent. */
+.nx-rail-item svg { color: #34324b; transition: transform .3s cubic-bezier(.2,.8,.2,1), color .2s; }
+.nx-rail-item:hover { color: #17113d; }
+.nx-rail-item:hover svg { color: #17113d; transform: translateY(-2px); }
+.nx-rail-on, .nx-rail-on:hover { color: #17113d; background: var(--nx-page); }
+.nx-rail-on svg, .nx-rail-on:hover svg { color: #5b3fd0; stroke-width: 2.4; transform: none !important; }
 /* the tab's curved joints into the page */
 .nx-rail-on::before, .nx-rail-on::after { content: ''; position: absolute; right: 0; width: 22px; height: 22px; background: transparent; pointer-events: none; }
 .nx-rail-on::before { top: -22px; border-bottom-right-radius: 22px; box-shadow: 8px 8px 0 8px var(--nx-page); }
@@ -1026,6 +1046,13 @@ html.dark .nx-rail { --nx-page: #0f141b; }
   animation-name: nxtTimer; animation-timing-function: linear; animation-fill-mode: forwards; }
 .nxt-toast:hover .nxt-timer { animation-play-state: paused; }
 @keyframes nxtTimer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+/* check-in: its own sunrise card — warm dawn fading into the app's lavender,
+   a sky behind the rising sun, and a headline that glows from amber to purple */
+.nxt-toast.nxt-k-checkin { background: linear-gradient(120deg, #fffaf0 0%, #fff2e2 42%, #f1ecfe 100%); border-color: #f3d9ae; }
+.nxt-k-checkin .nxt-art { background: linear-gradient(180deg, #ffcf8a 0%, #ffe6c2 55%, #fff8ec 100%); }
+.nxt-k-checkin .nxt-title { background: linear-gradient(90deg, #a3560a, #5b3fd0); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.nxt-k-checkin .nxt-body { color: #5a5470; }
 
 /* scene animations */
 .nxt-rise { animation: nxtRise .9s cubic-bezier(.2,.9,.3,1.2) both; }

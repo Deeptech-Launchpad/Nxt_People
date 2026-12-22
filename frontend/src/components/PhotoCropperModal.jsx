@@ -32,7 +32,7 @@ function loadImage(src) {
 }
 
 /** Draw the image rotated, then cut the chosen square out of it. */
-async function getCroppedBlob(src, area, rotation) {
+export async function getCroppedBlob(src, area, rotation) {
   const img = await loadImage(src);
   const r = rad(rotation);
   const w = Math.abs(Math.cos(r) * img.width) + Math.abs(Math.sin(r) * img.height);
@@ -107,7 +107,7 @@ export default function PhotoCropperModal({ src, uploading, onSave, onCancel }) 
 
   const handleSave = async () => {
     if (!src || !areaPixels) return;
-    try { onSave(await getCroppedBlob(src, areaPixels, rotation)); }
+    try { onSave(await getCroppedBlob(src, areaPixels, rotation), { area: areaPixels, rotation }); }
     catch { toast.error("Couldn't process this image. Please try a different photo."); }
   };
 

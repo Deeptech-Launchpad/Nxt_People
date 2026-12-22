@@ -43,13 +43,14 @@ const HOURS = Array.from({ length: 12 }, (_, i) => i + 1);          // 1..12
 const MINUTES = Array.from({ length: 60 }, (_, i) => i);            // 0..59
 const MERIDIEMS = ['AM', 'PM'];
 
-const ITEM_H = 30;          // one row
+const ITEM_H = 34;          // one row
 const VISIBLE = 5;          // rows on screen; odd so one is centred
 const PAD_ROWS = (VISIBLE - 1) / 2;
 const PANEL_H = ITEM_H * VISIBLE;
+const POPUP_H = PANEL_H + 40; // wheels + the hint/Done footer
 
 /** Anything a person might reasonably type -> "HH:MM", or null. */
-export function parseTimeInput(raw, { assumePm = null } = {}) {
+export function parseTimeInput(raw, { assumePm = null, after = null } = {}) {
   const text = String(raw || '').trim().toLowerCase();
   if (!text) return null;
 
@@ -78,10 +79,18 @@ export function parseTimeInput(raw, { assumePm = null } = {}) {
 
   if (suffix === 'p' && h < 12) h += 12;
   else if (suffix === 'a' && h === 12) h = 0;
-  /* No AM/PM typed and an hour that could be either: fall back to what the
-   * caller says is likely — an end time after a morning start is an afternoon
-   * far more often than a 1am finish. Without a hint, take it literally. */
-  else if (!suffix && assumePm === true && h < 12) h += 12;
+  /* No AM/PM typed and an hour that could be either (1-11). For an end time:
+   *   - with the start known (`after`, "HH:MM"), take the first of AM / PM
+   *     that comes after it: start 9:30, "11" -> 11:00 AM; "2" -> 2:00 PM
+   *   - without it, 1-7 read as afternoon (a 3am finish is rare) and 8-11
+   *     stay morning, so "11" is 11 AM, not 11 PM.
+   * Without the hint at all, take it literally. */
+  else if (!suffix && assumePm === true && h >= 1 && h < 12) {
+    const am = h * 60 + m;
+    const start = /^(\d{1,2}):(\d{2})/.exec(String(after || ''));
+    if (start) { if (am <= parseInt(start[1], 10) * 60 + parseInt(start[2], 10)) h += 12; }
+    else if (h <= 7) h += 12;
+  }
 
   if (h > 23) return null;
   return `${PAD(h)}:${PAD(m)}`;
@@ -164,8 +173,8 @@ function Wheel({ items, value, onPick, render, label, active, onActivate, stepRe
         else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); }
       }}
       onMouseDown={onActivate}
-      className={`scrollbar-none w-[58px] overflow-y-auto outline-none snap-y snap-mandatory
-        ${active ? 'bg-brand-50/40' : ''}`}
+      className={`scrollbar-none flex-1 min-w-[58px] overflow-y-auto outline-none snap-y snap-mandatory transition-colors
+        ${active ? 'bg-brand-50/50' : ''}`}
       style={{ height: PANEL_H, scrollBehavior: 'smooth' }}
     >
       {/* Half a panel of blank above and below, so the first and last items can
@@ -181,8 +190,8 @@ function Wheel({ items, value, onPick, render, label, active, onActivate, stepRe
           style={{ height: ITEM_H }}
           className={`snap-center w-full text-center tabular-nums transition-colors
             ${item === value
-              ? 'text-[14px] font-bold text-brand-800'
-              : 'text-[13px] text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}
+              ? 'text-[16px] font-bold text-brand-800'
+              : 'text-[13.5px] text-slate-500 hover:text-slate-900'}`}
         >
           {render(item)}
         </button>
@@ -203,6 +212,8 @@ export default function TimeInput({
   /* When the field is an END time, an unqualified "5" almost always means the
      afternoon. Set by the caller because only it knows the field's role. */
   assumePm = null,
+  /** With assumePm: the start time ("HH:MM") this end time must follow. */
+  after = null,
   /** Marks the field as wrong — the caller owns the message. */
   invalid = false,
 }) {
@@ -230,11 +241,11 @@ export default function TimeInput({
     setOpen(false);
     const text = draft.trim();
     if (text === '') { if (value) onChange(''); return; }
-    const parsed = parseTimeInput(text, { assumePm });
+    const parsed = parseTimeInput(text, { assumePm, after });
     // Unparseable input reverts rather than clearing — losing a value somebody
     // already set because the last keystroke was a typo is the worse outcome.
     if (parsed) onChange(parsed);
-  }, [draft, value, onChange, assumePm]);
+  }, [draft, value, onChange, assumePm, after]);
 
   const place = useCallback(() => {
     const el = inputRef.current;
@@ -245,7 +256,7 @@ export default function TimeInput({
     const below = window.innerHeight - r.bottom;
     setRect({
       left: r.left,
-      top: below < PANEL_H + 12 ? r.top - PANEL_H - 6 : r.bottom + 6,
+      top: below < POPUP_H + 12 ? r.top - POPUP_H - 6 : r.bottom + 6,
       width: r.width,
     });
   }, []);
@@ -322,7 +333,7 @@ export default function TimeInput({
               setActiveCol(cols[(i + (e.key === 'ArrowRight' ? 1 : -1) + cols.length) % cols.length]);
             }
           }}
-          className={`${className} ${invalid ? 'border-rose-300 focus:border-rose-400' : ''}`}
+          className={`${className} ${invalid ? '!border-rose-300 focus:!border-rose-400' : ''}`}
         />
         <Clock size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-300" />
       </div>
@@ -330,15 +341,20 @@ export default function TimeInput({
       {open && rect && createPortal(
         <div
           ref={panelRef}
-          style={{ position: 'fixed', left: rect.left, top: rect.top }}
-          className="z-[100] rounded-lg border border-slate-200 bg-white shadow-xl"
+          // as wide as the field (never narrower than the three wheels need)
+          style={{ position: 'fixed', left: rect.left, top: rect.top, width: Math.max(200, Math.min(rect.width, 320)), animation: 'ti-pop .16s ease-out both' }}
+          className="z-[1200] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_18px_40px_-16px_rgba(23,17,61,.35)]"
         >
-          <div className="relative flex">
+          <style>{'@keyframes ti-pop{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}'}</style>
+          <div className="relative flex px-1">
             {/* The band. Whatever sits inside it is the value. */}
             <div
-              className="pointer-events-none absolute inset-x-0 z-10 border-y-2 border-brand-500 bg-brand-500/10"
+              className="pointer-events-none absolute inset-x-2 z-10 rounded-lg bg-brand-500/10 ring-1 ring-brand-500/40"
               style={{ top: ITEM_H * PAD_ROWS, height: ITEM_H }}
             />
+            {/* soft fades so the wheel reads as rolling past the band */}
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-10 bg-gradient-to-b from-white to-transparent" />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-10 bg-gradient-to-t from-white to-transparent" />
             <Wheel label="Hour" items={HOURS} value={parts.hour12} render={PAD}
               onPick={h => set({ hour12: h })}
               active={activeCol === 'hour'} onActivate={() => setActiveCol('hour')}
@@ -352,13 +368,16 @@ export default function TimeInput({
               active={activeCol === 'meridiem'} onActivate={() => setActiveCol('meridiem')}
               stepRef={steppers.meridiem} />
           </div>
-          <button
-            type="button"
-            onMouseDown={e => { e.preventDefault(); commit(); }}
-            className="w-full border-t border-slate-100 py-1.5 text-[12px] font-medium text-brand-600 hover:bg-slate-50"
-          >
-            Done
-          </button>
+          <div className="flex items-center justify-between gap-2 border-t border-slate-100 py-1.5 pl-3 pr-1.5">
+            <span className="text-[11px] text-slate-400">Scroll to pick · or type 9:30 am</span>
+            <button
+              type="button"
+              onMouseDown={e => { e.preventDefault(); commit(); }}
+              className="rounded-md px-2.5 py-1 text-[12px] font-semibold text-brand-600 hover:bg-brand-50"
+            >
+              Done
+            </button>
+          </div>
         </div>,
         document.body
       )}

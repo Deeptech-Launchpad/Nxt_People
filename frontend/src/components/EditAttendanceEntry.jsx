@@ -99,7 +99,7 @@ export default function EditAttendanceEntry({ employee, date: initialDate, onClo
             </div>
             <div>
               <label className="block text-[13px] font-medium text-slate-600 mb-1.5">Check-out</label>
-              <TimeInput value={checkOut} onChange={setCheckOut} assumePm
+              <TimeInput value={checkOut} onChange={setCheckOut} assumePm after={checkIn}
                 disabled={loading} className={fieldClass} />
             </div>
           </div>

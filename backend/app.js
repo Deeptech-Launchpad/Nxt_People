@@ -114,7 +114,7 @@ if (process.env.NODE_ENV === 'production' && !process.env.CORS_ORIGIN) {
   process.exit(1);
 }
 const corsOrigin = process.env.CORS_ORIGIN || 'http://localhost:5173';
-app.use(cors({ origin: corsOrigin, credentials: true, methods: ['GET','POST','PUT','DELETE','OPTIONS'], allowedHeaders: ['Content-Type','Authorization'] }));
+app.use(cors({ origin: corsOrigin, credentials: true, methods: ['GET','POST','PUT','DELETE','OPTIONS'], allowedHeaders: ['Content-Type','Authorization'], exposedHeaders: ['X-Photo-Crop'] }));
 app.use(express.json({ limit: '10mb' }));
 // Structured request/response logger with a per-request UUID so log lines can be
 // correlated across DB queries, errors, and audit entries.
@@ -406,6 +406,12 @@ app.use('/api/support-tickets',  require('./routes/support-tickets'));
 
 // ── Health check ───────────────────────────────────────────────────────────────
 app.get('/api/health', (_req, res) => res.json({ status: 'OK', timestamp: new Date() }));
+
+// Local development only: opening the API port in a browser sends you to the
+// React app instead of a 404. Production serves the frontend via nginx.
+if (process.env.NODE_ENV === 'development') {
+  app.get('/', (_req, res) => res.redirect(process.env.FRONTEND_URL || 'http://localhost:5173'));
+}
 
 // ── 404 handler ────────────────────────────────────────────────────────────────
 app.use((req, res) => res.status(404).json({ success: false, message: `Route ${req.method} ${req.path} not found` }));

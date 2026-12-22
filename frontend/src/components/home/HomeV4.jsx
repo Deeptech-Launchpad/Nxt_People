@@ -2,8 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowUpRight, Play, Square, Timer, Leaf, Clock3, Heart, CalendarDays, Users, Building2, Home as HomeIcon,
-  ChevronDown, PartyPopper, Check, X, Hourglass, MessageSquare, ChevronLeft, ChevronRight, ImagePlus, Camera, Coffee,
+  ChevronDown, PartyPopper, Check, X, Hourglass, MessageSquare, ChevronLeft, ChevronRight, ImagePlus, Camera, Coffee, Sparkles,
 } from 'lucide-react';
+import { quoteForToday } from './dailyQuote';
+import { isVideoCover } from '../CoverImagePicker';
+import { useMyLeaves, BreakChip, LeaveMoments } from './LeaveMoments';
 import api from '../../utils/api';
 import CountUp from './CountUp';
 import useWorkRules, { clock as fmtClock } from './useWorkRules';
@@ -770,10 +773,28 @@ export function V4Banner({ user, cover, badge, joinedOn, location, actions, holi
   const initials = `${user?.firstName?.[0] || ''}${user?.lastName?.[0] || ''}`.toUpperCase();
   const h = new Date().getHours();
   const greet = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  const quote = quoteForToday();
+  // A video banner plays silently on a loop; a GIF animates as a normal image.
+  const video = isVideoCover(cover);
+  const still = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  // Phase 3: break countdown chip + approved stamp / welcome back moments
+  const myLeaves = useMyLeaves();
   return (
-    <section className="v4-banner" style={cover ? { '--v4-cover': `url("${cover}")` } : undefined}>
-      <span className="v4-banner-img" aria-hidden="true" />
+    <section className="v4-banner" style={cover && !video ? { '--v4-cover': `url("${cover}")` } : undefined}>
+      {video
+        ? <video key={cover} className="v4-banner-video" src={cover} autoPlay={!still} muted loop playsInline preload="auto" aria-hidden="true" />
+        : <span className="v4-banner-img" aria-hidden="true" />}
       <span className="v4-banner-shade" aria-hidden="true" />
+      <LeaveMoments user={user} leaves={myLeaves} />
+      {/* thought for today — sits on the background image, words drift in one by one */}
+      <figure className="v4-quote" key={quote.text}>
+        <span className="v4-quote-label"><Sparkles size={12} /> Thought for today</span>
+        <blockquote className="v4-quote-text">
+          <span className="v4-quote-mark" aria-hidden="true">“</span>
+          {quote.text.split(' ').map((w, i) => <span key={i} className="v4-quote-word" style={{ '--i': i }}>{w} </span>)}
+        </blockquote>
+        {quote.by && <figcaption className="v4-quote-by">— {quote.by}</figcaption>}
+      </figure>
       {actions.changeCover && (
         <button onClick={actions.changeCover} className="v4-banner-btn" title="Pick a background or upload your own image">
           <ImagePlus size={14} /> Change background
@@ -793,6 +814,7 @@ export function V4Banner({ user, cover, badge, joinedOn, location, actions, holi
           <h1 className="v4-banner-name">{user?.firstName} {user?.lastName}</h1>
           <p className="text-[13px] text-white/85 truncate">{user?.designation || 'Employee'}{user?.department ? ` · ${user.department}` : ''}</p>
           <div className="v4-banner-chips">
+            <BreakChip leaves={myLeaves} />
             {badge && <span className="v4-chip-hol">{badge}</span>}
             {user?.employeeId && <span>{user.employeeId}</span>}
             {location && <span>{location}</span>}

@@ -766,14 +766,47 @@ export default function Dashboard() {
       } catch (err) { toast.error(err.response?.data?.message || 'Could not remove the photo'); }
     };
 
+    // The photo dialog crops in place and hands over the square; resolves to
+    // the new URL (the dialog keeps the original for a later "Adjust"), or null.
+    const uploadDashPhoto = async (blob, extra = {}) => {
+      setPhotoUploading(true);
+      try {
+        const fd = new FormData();
+        fd.append('photo', blob, 'profile.jpg');
+        if (extra.original) fd.append('original', extra.original, 'original.jpg');
+        if (extra.keepOriginal) fd.append('keepOriginal', '1');
+        if (extra.crop) fd.append('crop', JSON.stringify(extra.crop));
+        const r = await api.post('/profile/photo', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+        const url = r.data?.photoUrl || null;
+        if (url) setUser(prev => prev ? { ...prev, photoUrl: url } : prev);
+        toast.success('Profile photo updated');
+        return url;
+      } catch (err) {
+        toast.error(err.response?.data?.message || 'Upload failed');
+        return null;
+      } finally {
+        setPhotoUploading(false);
+      }
+    };
+
     // Step 2 — cropper produced a cropped JPEG blob. Upload, patch the
     // cached user so every avatar re-renders, close both modals.
-    const handleDashCropSave = async (blob) => {
+    const handleDashCropSave = async (blob, meta) => {
       if (!blob) return;
       setPhotoUploading(true);
       try {
         const fd = new FormData();
         fd.append('photo', blob, 'profile.jpg');
+        // keep the uncropped picture too, so the photo dialog's Adjust can re-position it
+        if (meta?.area && cropSrc?.startsWith('data:')) {
+          try {
+            const original = await fetch(cropSrc).then(x => x.blob());
+            if (original.size <= 10 * 1024 * 1024 && /^image\/(jpeg|png|webp)$/.test(original.type)) {
+              fd.append('original', original, `original.${original.type.split('/')[1]}`);
+              fd.append('crop', JSON.stringify(meta));
+            }
+          } catch { /* the photo still uploads */ }
+        }
         const r = await api.post('/profile/photo', fd, {
           headers: { 'Content-Type': 'multipart/form-data' },
         });
@@ -2430,8 +2463,7 @@ export default function Dashboard() {
          user={user}
          uploading={photoUploading}
          onClose={() => setAvatarOpen(false)}
-         onPickFile={handlePhotoFile}
-         onPickDataUrl={setCropSrc}
+         onSave={uploadDashPhoto}
          onRemove={handleDashPhotoRemove}
        />
 

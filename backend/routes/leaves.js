@@ -765,8 +765,17 @@ router.post('/', [
 
       // Fire-and-forget by design: the leave is already committed, and a
       // workflow must never be able to fail or delay the request that raised it.
-      fire('leave', 'created', { recordId: ins.rows[0].id, actorId: subjectId });
-      res.status(201).json({ success: true, data: ins.rows[0], message: 'Leave applied successfully' });
+      fire('leave', 'created', { recordId: ins.rows[0]._id, actorId: subjectId });
+      /* Whether the applicant may withdraw this straight away, decided by the
+       * same canCancel() rule the cancel route enforces — so the Apply dialog's
+       * "Undo" is only offered when the organisation's cancellation policy
+       * would actually allow it. Soft: a failure here just hides Undo. */
+      let cancellable = false;
+      try {
+        const row = (await pool.query('SELECT * FROM leaves WHERE id = $1', [leaveId])).rows[0];
+        if (row) cancellable = !!(await canCancel({ user: req.user, leave: row, config: await loadConfig() })).allowed;
+      } catch (e) { logger.warn({ err: e.message }, '[leaves] cancellable check failed'); }
+      res.status(201).json({ success: true, data: { ...ins.rows[0], cancellable }, message: 'Leave applied successfully' });
     } catch (txErr) {
       await client.query('ROLLBACK').catch(() => {});
       throw txErr;

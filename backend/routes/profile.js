@@ -12,7 +12,7 @@ const { mergeRows } = require('../utils/mergeRows');
 const { serverError } = require('../utils/serverError');
 const { DEFAULT_TZ } = require('../utils/timezone');
 const { orgPolicy, mayUpdatePhoto, applyPrivacy } = require('../utils/orgPolicy');
-const { saveProfilePhoto, deleteProfilePhoto } = require('../utils/profilePhoto');
+const { saveProfilePhoto, deleteProfilePhoto, saveOriginalPhoto, loadOriginalPhoto } = require('../utils/profilePhoto');
 const { formatExperience } = require('../utils/experience');
 const { queueChange } = require('./record-approvals');
 const { logAudit } = require('../utils/audit');
@@ -413,8 +413,11 @@ router.patch('/privacy', async (req, res) => {
 // handleMulterError sits between multer and the route body so size/type
 // errors return a clean 413/400 instead of falling through to a 500.
 router.post('/photo', (req, res, next) => {
-  photoUpload.single('photo')(req, res, (err) => {
+  // `photo` is the cropped square; `original` (optional) the picture it was
+  // cropped from, with `crop` = {area, rotation} — kept so Adjust can move it later.
+  photoUpload.fields([{ name: 'photo', maxCount: 1 }, { name: 'original', maxCount: 1 }])(req, res, (err) => {
     if (err) return handleMulterError(err, req, res, next);
+    req.file = req.files?.photo?.[0];
     next();
   });
 }, async (req, res) => {
@@ -434,11 +437,34 @@ router.post('/photo', (req, res, next) => {
 
     const photoUrl = await saveProfilePhoto(pool, req.user._id, req.file.buffer, req.file.originalname);
 
-    res.json({ success: true, photoUrl });
+    // The original is a convenience: failing to keep it never fails the upload.
+    let adjustable = false;
+    try {
+      let crop = null;
+      try { crop = req.body?.crop ? JSON.parse(req.body.crop) : null; } catch { crop = null; }
+      const original = req.files?.original?.[0];
+      const mode = original ? 'replace' : req.body?.keepOriginal === '1' ? 'keep' : 'drop';
+      adjustable = await saveOriginalPhoto(pool, req.user._id, { mode, buffer: original?.buffer, crop, photoUrl });
+    } catch (e) { console.warn('[profile] could not keep original photo:', e.message); }
+
+    res.json({ success: true, photoUrl, adjustable });
   } catch (err) {
     if (err.userFacing) return res.status(400).json({ success: false, message: err.message });
     serverError(res, err);
   }
+});
+
+// GET /api/profile/photo/original — the caller's own uncropped photo, for
+// "Adjust position". The saved crop rides in the X-Photo-Crop header. Only
+// ever the caller's own (req.user), never by id. 404 when there is none.
+router.get('/photo/original', async (req, res) => {
+  try {
+    const o = await loadOriginalPhoto(pool, req.user._id);
+    if (!o) return res.status(404).json({ success: false, message: 'No original kept for this photo' });
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Photo-Crop', JSON.stringify(o.crop || {}));
+    res.sendFile(o.file, { dotfiles: 'deny' }, (err) => { if (err && !res.headersSent) res.status(404).end(); });
+  } catch (err) { serverError(res, err); }
 });
 
 // DELETE /api/profile/photo — remove the caller's profile picture (revert to initials).

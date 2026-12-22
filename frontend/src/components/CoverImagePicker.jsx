@@ -50,6 +50,18 @@ export const coverUrl = (cover, covers, ctx) => {
   return cover;
 };
 
+/** A banner that is a video (loops silently) rather than an image or GIF.
+ *  Saved uploads are known by extension; a local preview carries "#video",
+ *  because a blob: URL has no extension to go by. */
+export const isVideoCover = (u) => typeof u === 'string' && (/\.(mp4|webm)(\?|#|$)/i.test(u) || u.endsWith('#video'));
+
+const MB = 1024 * 1024;
+const UPLOAD_RULES = [
+  { test: /\.(jpe?g|png|webp)$/i, max: 8, kind: 'image' },
+  { test: /\.gif$/i, max: 10, kind: 'GIF' },
+  { test: /\.(mp4|webm)$/i, max: 20, kind: 'video' },
+];
+
 /** Short chip for a smart banner on a personal day (birthday, anniversary…). */
 export const coverBadge = (cover, ctx) => (isSmart(cover) ? resolveSmart(cover.slice(6) === 'photo' ? 'auto' : cover.slice(6), ctx || {}).badge : null);
 
@@ -110,7 +122,7 @@ export default function CoverImageDialog({ open, onClose, onChanged, onPreview, 
   useEffect(() => {
     if (!file) { setFileUrl(null); return undefined; }
     const u = URL.createObjectURL(file);
-    setFileUrl(u);
+    setFileUrl(/\.(mp4|webm)$/i.test(file.name) ? `${u}#video` : u);
     return () => URL.revokeObjectURL(u);
   }, [file]);
   useEffect(() => {
@@ -149,8 +161,9 @@ export default function CoverImageDialog({ open, onClose, onChanged, onPreview, 
 
   const takeFile = (f) => {
     if (!f) return;
-    if (!/\.(jpe?g|png|webp)$/i.test(f.name)) { toast.error('Use a JPG, PNG or WebP image'); return; }
-    if (f.size > 8 * 1024 * 1024) { toast.error('That image is over 8MB'); return; }
+    const rule = UPLOAD_RULES.find(r => r.test.test(f.name));
+    if (!rule) { toast.error('Use a JPG, PNG, WebP, GIF, MP4 or WebM file'); return; }
+    if (f.size > rule.max * MB) { toast.error(`That ${rule.kind} is over ${rule.max}MB`); return; }
     setFile(f);
     setPick(undefined);
   };
@@ -209,7 +222,7 @@ export default function CoverImageDialog({ open, onClose, onChanged, onPreview, 
         <div className="flex items-start justify-between px-6 pt-6 pb-4 border-b border-[#efeff4]">
           <div>
             <h3 className="text-[17px] font-semibold text-[#17113d] flex items-center gap-2"><Sparkles size={17} className="text-[#2a2260]" /> Customize banner</h3>
-            <p className="text-[12.5px] text-[#8a8a98] mt-0.5">Pick a design or upload a photo. Nothing changes until you apply.</p>
+            <p className="text-[12.5px] text-[#8a8a98] mt-0.5">Pick a design, or upload a photo, GIF or video. Nothing changes until you apply.</p>
           </div>
           <button onClick={onClose} aria-label="Close"
             className="w-8 h-8 rounded-lg flex items-center justify-center text-[#8a8a98] hover:bg-[#f4f4f8] hover:text-[#17113d] transition-colors"><X size={18} /></button>
@@ -292,8 +305,8 @@ export default function CoverImageDialog({ open, onClose, onChanged, onPreview, 
 
           {showUpload && (
             <div>
-              <p className="text-[11.5px] font-semibold uppercase tracking-[.12em] text-[#9a9aa8] mb-3">Your own photo</p>
-              <input ref={ownFile} type="file" accept=".jpg,.jpeg,.png,.webp" className="hidden"
+              <p className="text-[11.5px] font-semibold uppercase tracking-[.12em] text-[#9a9aa8] mb-3">Your own photo, GIF or video</p>
+              <input ref={ownFile} type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.mp4,.webm" className="hidden"
                 onChange={e => takeFile(e.target.files?.[0])} />
               <button type="button" onClick={() => ownFile.current?.click()} disabled={busy}
                 onDragOver={e => { e.preventDefault(); setDrag(true); }}
@@ -306,11 +319,11 @@ export default function CoverImageDialog({ open, onClose, onChanged, onPreview, 
                 </span>
                 <span className="min-w-0">
                   <span className="block text-[13.5px] font-semibold text-[#17113d] truncate">
-                    {file ? file.name : drag ? 'Drop the image here' : 'Drag a photo here, or click to browse'}
+                    {file ? file.name : drag ? 'Drop it here' : 'Drag a photo, GIF or video here, or click to browse'}
                   </span>
                   <span className="block text-[12px] text-[#8a8a98] mt-0.5">
-                    {file ? `${(file.size / 1024 / 1024).toFixed(1)} MB · previewed on your banner`
-                      : 'JPG, PNG or WebP · up to 8 MB · wide images (1600×400) look best'}
+                    {file ? `${(file.size / 1024 / 1024).toFixed(1)} MB · ${/\.(mp4|webm)$/i.test(file.name) ? 'loops silently on' : 'previewed on'} your banner`
+                      : 'Photo (JPG, PNG, WebP) up to 8 MB · GIF up to 10 MB · Video (MP4, WebM) up to 20 MB, plays on a silent loop · wide (1600×400) looks best'}
                   </span>
                 </span>
               </button>
