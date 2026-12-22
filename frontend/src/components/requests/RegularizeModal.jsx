@@ -208,7 +208,7 @@ export default function RegularizeModal({ date, employeeId, people = null, peopl
                   </label>
                   <label className="min-w-0">
                     <span className="block text-[11.5px] font-medium text-slate-500 mb-1">Check-out</span>
-                    <TimeInput value={row(d).checkOut} onChange={v => setRow(d, { checkOut: v })} assumePm />
+                    <TimeInput value={row(d).checkOut} onChange={v => setRow(d, { checkOut: v })} assumePm after={row(d).checkIn} />
                   </label>
                   <div className="min-w-0">
                     <span className="block text-[11.5px] font-medium text-slate-500 mb-1">Total</span>

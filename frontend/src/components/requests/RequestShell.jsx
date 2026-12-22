@@ -97,7 +97,9 @@ export function AttachmentField({ file, onChange, accept = '.pdf,.xls,.xlsx,.doc
   );
 }
 
-export default function RequestShell({ title, onClose, onSubmit, submitting, submitLabel = 'Submit', children, wide }) {
+/* `footer`, when given, replaces the Cancel / Submit pair — used once a request
+ * has gone through and the dialog is showing what happened next. */
+export default function RequestShell({ title, onClose, onSubmit, submitting, submitLabel = 'Submit', children, wide, footer }) {
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
     window.addEventListener('keydown', onKey);
@@ -108,7 +110,7 @@ export default function RequestShell({ title, onClose, onSubmit, submitting, sub
       onClick={e => { if (e.target === e.currentTarget) onClose?.(); }}>
       <div className={`bg-white rounded-2xl w-full ${wide ? 'max-w-2xl' : 'max-w-[560px]'} flex flex-col max-h-[90vh] shadow-[0_40px_80px_-30px_rgba(14,10,38,.55)]`}
         style={{ animation: 'hm-rise .3s cubic-bezier(.2,.8,.2,1) both' }}>
-        <div className="flex items-center justify-between px-6 pt-5 pb-3 flex-shrink-0">
+        <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-[#efeff4] flex-shrink-0">
           <h3 className="text-[17px] font-semibold text-[#17113d]">{title}</h3>
           <button onClick={onClose} aria-label="Close"
             className="w-8 h-8 flex items-center justify-center rounded-lg text-[#9a9aa8] hover:bg-[#f4f4f8] hover:text-[#17113d]">
@@ -116,8 +118,11 @@ export default function RequestShell({ title, onClose, onSubmit, submitting, sub
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 pb-5 pt-1 req-body">{children}</div>
+        <div className="flex-1 overflow-y-auto px-5 py-5 req-body req-scroll">{children}</div>
 
+        {footer ? (
+          <div className="flex items-center justify-end gap-2 px-6 py-3.5 border-t border-[#efeff4] bg-[#fafafc] rounded-b-2xl flex-shrink-0">{footer}</div>
+        ) : (
         <div className="flex items-center justify-end gap-2 px-6 py-3.5 border-t border-[#efeff4] bg-[#fafafc] rounded-b-2xl flex-shrink-0">
           <button onClick={onClose}
             className="h-10 px-4 rounded-xl text-[13.5px] font-semibold text-[#4a4a5a] hover:bg-[#f0f0f5]">
@@ -128,6 +133,7 @@ export default function RequestShell({ title, onClose, onSubmit, submitting, sub
             {submitting ? 'Submitting…' : submitLabel}
           </button>
         </div>
+        )}
       </div>
     </div>,
     document.body

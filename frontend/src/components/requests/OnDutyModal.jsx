@@ -135,7 +135,7 @@ export default function OnDutyModal({ date, employeeId, people = null, peopleLoa
         {unit === 'hours' && (
           <div className="grid grid-cols-2 gap-3">
             <Field label="From" required><TimeInput value={startTime} onChange={setStartTime} /></Field>
-            <Field label="To" required><TimeInput value={endTime} onChange={setEndTime} assumePm /></Field>
+            <Field label="To" required><TimeInput value={endTime} onChange={setEndTime} assumePm after={startTime} /></Field>
           </div>
         )}
 

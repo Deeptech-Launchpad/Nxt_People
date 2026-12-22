@@ -92,12 +92,90 @@ async function saveProfilePhoto(db, employeeUuid, buffer, originalName) {
   return url;
 }
 
+/* ── The uncropped original, for "Adjust position" later ────────────────
+ *
+ *   <ID>_Profile-Original.<ext>   the picture before cropping
+ *   <ID>_Profile-Original.crop    JSON { area:{x,y,width,height}, rotation, photoUrl }
+ *                                 (not .json: nodemon would restart on every save)
+ *
+ * Deliberately NOT the public photo name shape (isPhotoName), so
+ * servePublicPhoto never hands it out: only GET /api/profile/photo/original,
+ * for its owner, reads it. `photoUrl` ties it to the photo it was cropped
+ * into; once the photo changes some other way, the original is stale. */
+const ORIG = 'Profile-Original';
+const origPrefix = (employeeId) => `${idPart(employeeId)}_${ORIG}.`;
+
+function removeOriginals(dir, employeeId, { keepImage = false } = {}) {
+  const prefix = origPrefix(employeeId);
+  for (const f of fs.readdirSync(dir)) {
+    if (!f.startsWith(prefix)) continue;
+    if (keepImage && !f.endsWith('.crop')) continue;
+    try { fs.unlinkSync(path.join(dir, f)); } catch { /* already gone */ }
+  }
+}
+
+/** Only finite, non-negative numbers and quarter turns get stored. */
+function cleanCrop(crop) {
+  const a = crop && crop.area;
+  const n = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.round(Number(v) * 100) / 100 : null);
+  const area = a && { x: n(a.x), y: n(a.y), width: n(a.width), height: n(a.height) };
+  if (!area || Object.values(area).some(v => v === null) || !area.width || !area.height) return null;
+  const rotation = [0, 90, 180, 270].includes(Number(crop.rotation)) ? Number(crop.rotation) : 0;
+  return { area, rotation };
+}
+
+async function folderOf(db, employeeUuid) {
+  const emp = await loadEmployee(db, employeeUuid);
+  if (!emp || !emp.document_folder) return null;
+  const dir = path.join(EMPLOYEE_ROOT, emp.document_folder);
+  return fs.existsSync(dir) ? { emp, dir } : null;
+}
+
+/* After a photo save. mode:
+ *   'replace'  new original bytes + crop
+ *   'keep'     same original, new crop (an Adjust)
+ *   'drop'     the photo came from elsewhere, forget any original */
+async function saveOriginalPhoto(db, employeeUuid, { mode, buffer, crop, photoUrl }) {
+  const f = await folderOf(db, employeeUuid);
+  if (!f) return false;
+  const { emp, dir } = f;
+  const prefix = origPrefix(emp.employee_id);
+  const clean = cleanCrop(crop);
+  if (mode === 'drop' || !clean) { removeOriginals(dir, emp.employee_id); return false; }
+  if (mode === 'replace') {
+    const ext = extensionFor(buffer);
+    if (!ext || ext === '.gif') { removeOriginals(dir, emp.employee_id); return false; }
+    removeOriginals(dir, emp.employee_id);
+    const tmp = path.join(dir, `.${prefix}${process.pid}.${Date.now()}.tmp`);
+    fs.writeFileSync(tmp, buffer);
+    fs.renameSync(tmp, path.join(dir, `${prefix}${ext.slice(1)}`));
+  } else if (!fs.readdirSync(dir).some(x => x.startsWith(prefix) && !x.endsWith('.crop'))) {
+    return false; // 'keep' with nothing kept
+  }
+  fs.writeFileSync(path.join(dir, `${prefix}crop`), JSON.stringify({ ...clean, photoUrl }));
+  return true;
+}
+
+/** { file, crop } for the owner, or null when none / stale. */
+async function loadOriginalPhoto(db, employeeUuid) {
+  const f = await folderOf(db, employeeUuid);
+  if (!f) return null;
+  const { emp, dir } = f;
+  const prefix = origPrefix(emp.employee_id);
+  const image = fs.readdirSync(dir).find(x => x.startsWith(prefix) && /\.(jpg|png|webp)$/.test(x));
+  if (!image) return null;
+  let meta;
+  try { meta = JSON.parse(fs.readFileSync(path.join(dir, `${prefix}crop`), 'utf8')); } catch { return null; }
+  if (!meta || meta.photoUrl !== emp.photo_url) return null;
+  return { file: path.join(dir, image), crop: cleanCrop(meta) };
+}
+
 async function deleteProfilePhoto(db, employeeUuid) {
   const emp = await loadEmployee(db, employeeUuid);
   if (!emp) return;
   if (emp.document_folder) {
     const dir = path.join(EMPLOYEE_ROOT, emp.document_folder);
-    if (fs.existsSync(dir)) removeOtherPhotos(dir, null, emp.employee_id);
+    if (fs.existsSync(dir)) { removeOtherPhotos(dir, null, emp.employee_id); removeOriginals(dir, emp.employee_id); }
   }
   removeLegacyPhoto(emp.photo_url);
   await db.query('UPDATE employees SET photo_url = NULL, updated_at = NOW() WHERE id = $1', [emp.id]);
@@ -138,4 +216,5 @@ function servePublicPhoto(req, res) {
 module.exports = {
   photoNameFor, isPhotoName, extensionFor,
   saveProfilePhoto, deleteProfilePhoto, servePublicPhoto,
+  saveOriginalPhoto, loadOriginalPhoto,
 };

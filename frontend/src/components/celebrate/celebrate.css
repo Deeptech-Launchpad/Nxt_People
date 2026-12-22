@@ -660,4 +660,45 @@ html.dark .yd-head { background: #1f2937; }
 html.dark .yd-fact + .yd-fact { border-color: #334155; }
 @media (prefers-reduced-motion: reduce) { .nx-undo, .nx-undo-bar, .yd-ring, .yd-bar { animation: none !important; } }
 
+/* "Your day" — positive wrap-up: emoji pop, confetti, today's wins, send-off quote */
+.yd-head { overflow: hidden; background: radial-gradient(320px 170px at 50% 0%, #ece6fd, transparent 75%), radial-gradient(220px 140px at 90% 10%, rgba(178,205,58,.18), transparent 70%), linear-gradient(180deg, #faf9ff, #ffffff); }
+.yd-emoji { position: relative; z-index: 1; display: inline-flex; width: 52px; height: 52px; align-items: center; justify-content: center; font-size: 28px; border-radius: 18px;
+  background: #fff; box-shadow: 0 10px 24px -12px rgba(91,63,208,.55); animation: ydPop .7s .1s cubic-bezier(.2,1.6,.4,1) both, ydFloat 4s 1s ease-in-out infinite; }
+.yd-kicker { margin-top: 12px; font-size: 11.5px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: #8a83b8; animation: ydUp .5s .2s ease-out both; }
+.yd-title { margin-top: 2px; font-size: 21px; font-weight: 700; letter-spacing: -.01em; color: #17113d; animation: ydUp .5s .28s ease-out both; }
+.yd-line { margin-top: 2px; font-size: 13px; color: #6b6b7b; animation: ydUp .5s .36s ease-out both; }
+.yd-confetti { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+.yd-confetti i { position: absolute; top: -10px; left: var(--x); width: 7px; height: 11px; border-radius: 2px; background: var(--c); opacity: 0;
+  animation: ydConfetti 1.8s var(--d) cubic-bezier(.25,.6,.4,1) both; }
+.yd-confetti i:nth-child(3n) { width: 6px; height: 6px; border-radius: 999px; }
+.yd-wins-h { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: #17113d; }
+.yd-wins-h svg { color: #5b3fd0; }
+.yd-wins { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.yd-win { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 14px; font-size: 13px; color: #34324b; background: #f8f7fd;
+  animation: ydWin .5s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(.45s + var(--i) * 110ms); }
+.yd-win b { font-weight: 700; color: #17113d; }
+.yd-win-ico { width: 28px; height: 28px; flex-shrink: 0; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
+.yd-win.is-gold   .yd-win-ico { background: #fff3d6; color: #b7791f; }
+.yd-win.is-violet .yd-win-ico { background: #ece8fd; color: #5b3fd0; }
+.yd-win.is-orange .yd-win-ico { background: #ffe9db; color: #d0621b; }
+.yd-win.is-green  .yd-win-ico { background: #eaf5d3; color: #5c8a14; }
+.yd-win.is-pink   .yd-win-ico { background: #fde7ef; color: #c2407a; }
+.yd-quote { margin: 18px 0 0; padding: 12px 14px; border-radius: 14px; text-align: center; background: linear-gradient(120deg, #f4f1fe, #f6fbe9); animation: ydUp .6s 1s ease-out both; }
+.yd-quote figcaption { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #8a83b8; }
+.yd-quote blockquote { margin: 4px 0 0; font-size: 13px; font-style: italic; color: #34324b; line-height: 1.45; }
+.yd-quote blockquote span { font-style: normal; font-size: 12px; color: #8a8a98; }
+@keyframes ydPop { from { opacity: 0; transform: scale(.3) rotate(-20deg); } to { opacity: 1; transform: none; } }
+@keyframes ydFloat { 0%, 100% { transform: none; } 50% { transform: translateY(-4px); } }
+@keyframes ydUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes ydWin { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+@keyframes ydConfetti { 0% { opacity: 1; transform: translateY(0) rotate(0); } 100% { opacity: 0; transform: translateY(240px) rotate(calc(var(--r) + 360deg)); } }
+html.dark .yd-win { background: #273244; color: #cbd5e1; }
+html.dark .yd-win b, html.dark .yd-title, html.dark .yd-wins-h { color: #f1f5f9; }
+html.dark .yd-quote { background: #273244; }
+html.dark .yd-quote blockquote { color: #cbd5e1; }
+@media (prefers-reduced-motion: reduce) {
+  .yd-emoji, .yd-kicker, .yd-title, .yd-line, .yd-win, .yd-quote { animation: none !important; }
+  .yd-confetti { display: none; }
+}
+
 @keyframes bdBarUp { from { transform: scaleY(0); } to { transform: none; } }

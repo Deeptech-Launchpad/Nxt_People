@@ -5,6 +5,9 @@ import api from '../../utils/api';
 import { DateField, useFormat } from '../../utils/datetime';
 import TimeInput from '../TimeInput';
 import RequestShell, { Field, inputClass } from './RequestShell';
+import LeavePass, { UndoButton } from './LeavePass';
+import { useLeaveInsights, LeaveInsights } from './LeaveInsights';
+import { useAuth } from '../../context/AuthContext';
 
 /* Apply Leave, over the day you pressed.
  *
@@ -56,6 +59,12 @@ export default function ApplyLeaveModal({ date, mode = 'leave', existing = null,
   const [compWith, setCompWith] = useState('');
   const [saving, setSaving] = useState(false);
   const [permAvail, setPermAvail] = useState(null);  // hours remaining for the selected month
+  const { user } = useAuth();
+  // After a new request goes through, the dialog becomes its boarding pass.
+  const [sent, setSent] = useState(null);           // { created, pass }
+  const [undoing, setUndoing] = useState(false);
+  // Longer-break and team-overlap tips (not for Permission: a few hours is not "away").
+  const insights = useLeaveInsights(from, to, !!type && !/permission/i.test(type));
 
   useEffect(() => {
     api.get('/leave-types').then(r => {
@@ -206,7 +215,27 @@ export default function ApplyLeaveModal({ date, mode = 'leave', existing = null,
       } else {
         const r = await api.post('/leaves', { leaveType: type, ...common });
         created = r.data?.data || null;
-        toast.success('Leave applied');
+        /* Show the boarding pass instead of a toast. onDone still runs — when
+           the pass is closed (Done, ✕, Escape) — so every caller, including
+           the late-check-in flow, gets exactly what it got before. */
+        const minutes = isPermission
+          ? (([h1, m1], [h2, m2]) => (h2 * 60 + m2) - (h1 * 60 + m1))(startTime.split(':').map(Number), endTime.split(':').map(Number))
+          : 0;
+        setSent({
+          created,
+          pass: {
+            typeCode: type,
+            typeName: types.find(t => t.code === type)?.name || type,
+            from, to: isPermission ? from : to,
+            days: totalDays, half: isHalf,
+            isPermission, startTime, endTime, minutes,
+            balanceLeft: isPermission
+              ? (permAvail ? permAvail.available - minutes / 60 : null)
+              : (available !== null ? available - totalDays : null),
+            balanceUnit: isPermission ? 'hours' : 'days',
+          },
+        });
+        return;
       }
       // Callers that don't care (every existing one) simply ignore this —
       // onDone() was always called with no arguments before, so this is
@@ -218,6 +247,38 @@ export default function ApplyLeaveModal({ date, mode = 'leave', existing = null,
       toast.error(err.response?.data?.message || `Could not ${existing ? 'update' : 'apply'} that leave`);
     } finally { setSaving(false); }
   };
+
+  if (sent) {
+    const finish = () => onDone(sent.created);
+    const createdId = sent.created?._id || sent.created?.id;
+    // Offered only when the organisation's cancellation policy allows it (the
+    // server says so on the created row), and never in the late-check-in flow,
+    // which checks in on the strength of this Permission.
+    const canUndo = !!createdId && sent.created?.cancellable === true && mode !== 'permission';
+    const undo = async () => {
+      setUndoing(true);
+      try {
+        await api.put(`/leaves/${createdId}/cancel`, { reason: 'Withdrawn straight after applying (undo)' });
+        toast.success('Request withdrawn');
+        onDone(null);
+      } catch (err) {
+        toast.error(err.response?.data?.message || 'Could not withdraw that request');
+        setUndoing(false);
+      }
+    };
+    return (
+      <RequestShell title="Request sent" onClose={finish}
+        footer={<>
+          {canUndo && <UndoButton undoing={undoing} onUndo={undo} />}
+          <button onClick={finish} disabled={undoing}
+            className="h-10 px-6 rounded-xl text-[13.5px] font-semibold text-white bg-[#2a2260] hover:bg-[#1f184d] disabled:opacity-50">
+            Done
+          </button>
+        </>}>
+        <LeavePass pass={sent.pass} user={user} ins={insights} />
+      </RequestShell>
+    );
+  }
 
   return (
     <RequestShell
@@ -242,18 +303,18 @@ export default function ApplyLeaveModal({ date, mode = 'leave', existing = null,
             {shownTypes.map(t => <option key={t.code} value={t.code}>{t.name}</option>)}
           </select>
           {type && isPermission && (
-            <p className="text-[14px] text-slate-600 mt-1.5">
-              Available Permission{' '}
-              <span className="text-brand-600 font-medium">
-                {permAvail === null ? '—' : `${permAvail.available} Hours`}
+            <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#f4f4f8] px-2.5 py-0.5 text-[12.5px] text-slate-600">
+              Available permission
+              <span className="font-semibold text-[#2a2260]">
+                {permAvail === null ? '—' : `${permAvail.available} hours`}
               </span>
             </p>
           )}
           {type && !isPermission && (
-            <p className="text-[14px] text-slate-600 mt-1.5">
-              Available Leave{' '}
-              <span className="text-brand-600 font-medium">
-                {available === null ? '—' : `${available} Day(s)`}
+            <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#f4f4f8] px-2.5 py-0.5 text-[12.5px] text-slate-600">
+              Available leave
+              <span className="font-semibold text-[#2a2260]">
+                {available === null ? '—' : `${available} day(s)`}
               </span>
             </p>
           )}
@@ -264,14 +325,32 @@ export default function ApplyLeaveModal({ date, mode = 'leave', existing = null,
             <DateField value={from} onChange={setFrom} />
             <DateField value={to} onChange={setTo} min={from} />
           </div>
+          {!isPermission && <LeaveInsights ins={insights} />}
         </Field>
 
         {isPermission && (
           <div className="grid grid-cols-2 gap-3">
-            <Field label="From" required><TimeInput value={startTime} onChange={setStartTime} /></Field>
-            <Field label="To" required><TimeInput value={endTime} onChange={setEndTime} assumePm /></Field>
+            <Field label="From" required><TimeInput value={startTime} onChange={setStartTime} className={`${inputClass} pr-8`} placeholder="e.g. 9:30 AM" /></Field>
+            <Field label="To" required><TimeInput value={endTime} onChange={setEndTime} assumePm after={startTime} className={`${inputClass} pr-8`} placeholder="e.g. 11:00 AM" invalid={!!(startTime && endTime && endTime <= startTime)} /></Field>
           </div>
         )}
+        {/* the length of the permission, worked out as the times are set */}
+        {isPermission && startTime && endTime && (() => {
+          const mins = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+          const d = mins(endTime) - mins(startTime);
+          if (d <= 0) return <p className="-mt-2 text-[12.5px] text-rose-600">End time must be after the start time.</p>;
+          const left = permAvail ? permAvail.available - d / 60 : null;
+          return (
+            <p className="-mt-2 flex flex-wrap items-center gap-x-2 text-[12.5px] text-slate-600">
+              <span className="inline-flex items-center rounded-full bg-[#f1eefd] px-2.5 py-0.5 font-semibold text-[#4b3ca8]">
+                Duration {Math.floor(d / 60)}h {String(d % 60).padStart(2, '0')}m
+              </span>
+              {left !== null && (left >= 0
+                ? <span>{Math.round(left * 100) / 100} h of permission left after this</span>
+                : <span className="text-amber-700">More than the {permAvail.available} h available this month</span>)}
+            </p>
+          );
+        })()}
 
         {isCompOff && (
           <Field label="Compensated with" required>
@@ -349,11 +428,11 @@ export default function ApplyLeaveModal({ date, mode = 'leave', existing = null,
 
         <Field label="Team Email ID"
           hint="Copied on the notification, so your team knows you are away.">
-          <input className={inputClass} value={teamEmail} onChange={e => setTeamEmail(e.target.value)} />
+          <input className={inputClass} value={teamEmail} onChange={e => setTeamEmail(e.target.value)} placeholder="team@company.com" />
         </Field>
 
         <Field label="Reason for leave">
-          <textarea className={`${inputClass} h-24 resize-none`} value={reason}
+          <textarea className={`${inputClass} h-20 resize-none`} value={reason} placeholder="A short note for your approver (optional)"
             onChange={e => setReason(e.target.value)} />
         </Field>
 

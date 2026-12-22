@@ -221,18 +221,83 @@ export default function LeaveSummary() {
     if (el && railRef.current) railRef.current.scrollTo({ left: el.offsetLeft - 16, behavior: 'smooth' });
   }, [holidays]);
   const scrollRail = (dir) => railRef.current?.scrollBy({ left: dir * 300, behavior: 'smooth' });
+
+  // the next leave as a countdown, when it is within a month
+  const breakIn = nextLeave ? daysAway(nextLeave.date) : null;
+  const showBreak = !!nextLeave && breakIn != null && breakIn >= 0 && breakIn <= 30;
+  const fmtRange = (l) => {
+    const a = d0(l.startDate), b = d0(l.endDate || l.startDate);
+    const f = (d) => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+    const n = +l.totalDays > 0 ? `${+l.totalDays} day${+l.totalDays !== 1 ? 's' : ''}` : formatHoursDuration(l.hours || 0);
+    return `${f(a)}${b > a ? ` – ${f(b)}` : ''} · ${n}`;
+  };
+
+  /* Year at a glance: every day of the year, coloured by what it is for you. */
+  const glance = React.useMemo(() => {
+    const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const hol = {};
+    holidays.filter(h => h.type !== 'working_day').forEach(h => { hol[String(h.date).slice(0, 10)] = h.name; });
+    const lv = {};
+    leaves.filter(l => ['approved', 'pending'].includes(l.status) && l.leaveType !== 'permission').forEach(l => {
+      for (let d = d0(l.startDate), e = d0(l.endDate || l.startDate); d <= e; d.setDate(d.getDate() + 1)) {
+        const k = ymd(d);
+        if (lv[k] !== 'approved') lv[k] = l.status;
+      }
+    });
+    const todayK = ymd(new Date());
+    let leaveDays = 0;
+    const months = Array.from({ length: 12 }, (_, m) => {
+      const first = new Date(year, m, 1);
+      const count = new Date(year, m + 1, 0).getDate();
+      const days = Array.from({ length: count }, (_, i) => {
+        const d = new Date(year, m, i + 1);
+        const k = ymd(d);
+        const wk = d.getDay() === 0 || d.getDay() === 6;
+        const parts = [];
+        let title = '';
+        if (lv[k]) { parts.push(lv[k] === 'approved' ? 'is-leave' : 'is-pend'); if (!wk && !hol[k]) leaveDays++; title = `${lv[k] === 'approved' ? 'Leave' : 'Leave (pending)'} · ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`; }
+        else if (hol[k]) { parts.push('is-hol'); title = `${hol[k]} · ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`; }
+        else if (wk) parts.push('is-wk');
+        if (k === todayK) parts.push('is-today');
+        if (k < todayK) parts.push('is-past');
+        return { n: i + 1, cls: parts.join(' '), title };
+      });
+      return { name: first.toLocaleDateString('en-US', { month: 'short' }), offset: first.getDay(), days, current: todayK.slice(0, 7) === ymd(first).slice(0, 7) };
+    });
+    return { months, leaveDays };
+  }, [holidays, leaves, year]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="ls-page">
 
-      {/* ── Hero: balance + next festival ── */}
+      {/* ── Hero: what is next for you + the year at a glance ── */}
       <section className="ls-hero">
         <div className="ls-hero-left">
           <span className="ls-eyebrow"><Sparkles size={13} /> Your time off · {year}</span>
-          <p className="ls-big">
-            <b>{loading ? '…' : <CountUp value={+num(totalAvail) || 0} decimals={totalAvail % 1 ? 1 : 0} />}</b>
-            <span>days available</span>
-          </p>
+          {showBreak ? (
+            <>
+              <p className="ls-big">
+                <b>{breakIn === 0 ? 'Today' : <CountUp value={breakIn} />}</b>
+                <span>{breakIn === 0 ? 'your break starts 🌴' : `day${breakIn === 1 ? '' : 's'} to your break 🌴`}</span>
+              </p>
+              <button className="ls-break" onClick={() => setDetailLeave(nextLeave.leave)}>
+                <span className="ls-break-ico" style={{ background: (TYPE[nextLeave.leave.leaveType] || TYPE.unpaid).bg, color: (TYPE[nextLeave.leave.leaveType] || TYPE.unpaid).fg }}>
+                  {React.createElement((TYPE[nextLeave.leave.leaveType] || TYPE.unpaid).icon, { size: 15 })}
+                </span>
+                <span className="min-w-0">
+                  <b>{nextLeave.title}</b>
+                  <small>{fmtRange(nextLeave.leave)}</small>
+                </span>
+                <em className={`st-${nextLeave.leave.status}`}>{(STAT[nextLeave.leave.status] || STAT.pending).label}</em>
+              </button>
+            </>
+          ) : (
+            <p className="ls-big">
+              <b>{loading ? '…' : <CountUp value={+num(totalAvail) || 0} decimals={totalAvail % 1 ? 1 : 0} />}</b>
+              <span>day{+num(totalAvail) === 1 ? '' : 's'} available to take</span>
+            </p>
+          )}
           <div className="ls-facts">
+            {showBreak && <span><i style={{ background: '#2f8f4e' }} /><b>{num(totalAvail)}</b> day{+num(totalAvail) === 1 ? '' : 's'} available</span>}
             <span><i style={{ background: '#e3a21a' }} /><b>{summary.bookedDays || 0}</b> day{(summary.bookedDays || 0) === 1 ? '' : 's'} booked</span>
             {!!summary.bookedHours && <span><i style={{ background: '#6a48c9' }} /><b>{summary.bookedHours}h</b> permission</span>}
             <span><i style={{ background: '#d64545' }} /><b>{summary.absentDays ?? 0}</b> absent</span>
@@ -246,36 +311,48 @@ export default function LeaveSummary() {
               <button onClick={() => setDateRange(p => ({ year: p.year + 1, label: '' }))} aria-label="Next year"><ChevronRight size={15} /></button>
             </div>
           </div>
-          {nextLeave && (
-            <button className="ls-nextleave" onClick={() => setDetailLeave(nextLeave.leave)}>
-              <Calendar size={14} /> Your next leave: <b>{nextLeave.title}</b> · {fmtDateLong(nextLeave.date)}
-              <em className={`st-${nextLeave.leave.status}`}>{(STAT[nextLeave.leave.status] || STAT.pending).label}</em>
-            </button>
-          )}
         </div>
 
-        {nextHol ? (
-          <div key={nextHol.name} className="ls-feature">
-            <Photo name={nextHol.name} className="ls-feature-img" />
-            <span className="ls-feature-shade" />
-            <div className="ls-feature-top"><span><PartyPopper size={13} /> Next holiday</span></div>
-            <div className="ls-feature-body">
-              <div className="min-w-0">
-                <h3>{nextHol.name}</h3>
-                <p className="ls-feature-date">{fmtDateLong(String(nextHol.date).slice(0, 10))}</p>
-                <p className="ls-feature-about">{nextHol.info.about}</p>
-              </div>
-              <div className="ls-count">
-                {(() => { const n = daysAway(String(nextHol.date).slice(0, 10)); return n === 0 ? <b>Today!</b> : <><b><CountUp value={n} /></b><small>{n === 1 ? 'day to go' : 'days to go'}</small></>; })()}
-              </div>
+        {/* the whole year as twelve small months: your leave, holidays, today */}
+        <div className="ls-glance">
+          <div className="ls-glance-head">
+            <div>
+              <h2>Your {year} at a glance</h2>
+              <p>{glance.leaveDays} leave day{glance.leaveDays === 1 ? '' : 's'} · {yearHols.length} holiday{yearHols.length === 1 ? '' : 's'}</p>
+            </div>
+            <div className="ls-legend">
+              <span><i className="is-leave" />Leave</span>
+              <span><i className="is-pend" />Pending</span>
+              <span><i className="is-hol" />Holiday</span>
+              <span><i className="is-today" />Today</span>
             </div>
           </div>
-        ) : (
-          <div className="ls-feature ls-feature-empty"><PartyPopper size={26} /><p>No more holidays in {year}.</p></div>
-        )}
+          <div className="ls-months">
+            {glance.months.map((m, mi) => (
+              <div key={mi} className={`ls-month ${m.current ? 'is-current' : ''}`} style={{ '--i': mi }}>
+                <p>{m.name}</p>
+                <div className="ls-mgrid">
+                  {Array.from({ length: m.offset }, (_, k) => <span key={`o${k}`} className="is-blank" />)}
+                  {m.days.map(d => <span key={d.n} className={d.cls} title={d.title || undefined} />)}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="ls-glance-foot">
+            {nextHol ? (
+              <>
+                <Photo name={nextHol.name} className="ls-glance-thumb" />
+                <span className="min-w-0"><small>Next holiday</small><b>{nextHol.name}</b></span>
+                <em>{(() => { const n = daysAway(String(nextHol.date).slice(0, 10)); return n === 0 ? 'Today!' : n === 1 ? 'Tomorrow' : `in ${n} days`; })()}</em>
+              </>
+            ) : (
+              <span className="ls-glance-none"><PartyPopper size={14} /> No more company holidays in {year}{holidays.length ? '' : ' (none set up yet)'}</span>
+            )}
+          </div>
+        </div>
       </section>
 
-      {/* ── Balances ── */}
+      {/* ── Balances: one number, one bar ── */}
       {loading ? (
         <div className="ls-bal">{[1, 2, 3, 4].map(i => <div key={i} className="ls-bal-card ls-sk" />)}</div>
       ) : (
@@ -287,29 +364,28 @@ export default function LeaveSummary() {
             const unlimited = c.available == null;
             const total = perm ? (c.monthlyLimit || (+c.available + +c.booked)) : Math.max(+c.granted || 0, (+c.available || 0) + (+c.booked || 0));
             const used = +c.booked || 0;
-            const pct = total > 0 ? Math.min(1, (+c.available || 0) / total) : 0;
-            const R = 26, C = 2 * Math.PI * R;
+            const left = +c.available || 0;
+            const pct = total > 0 ? Math.min(100, (left / total) * 100) : 0;
+            const canApply = unlimited || left > 0;
             return (
-              <div key={c.code} className="ls-bal-card" style={{ '--c': t.fg, '--s': t.bg, '--i': i }}>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <span className="ls-bal-ico"><Icon size={17} /></span>
+              <div key={c.code} className={`ls-bal-card ${!unlimited && left <= 0 ? 'is-empty' : ''}`} style={{ '--c': t.fg, '--s': t.bg, '--i': i }}>
+                <div className="ls-bal-top">
+                  <span className="ls-bal-ico"><Icon size={17} /></span>
+                  <span className="min-w-0">
                     <p className="ls-bal-name">{c.name}</p>
-                    <p className="ls-bal-sub">{perm ? 'Resets every month' : unlimited ? 'No fixed allowance' : `${num(total)} days this year`}</p>
-                  </div>
-                  {unlimited ? (
-                    <span className="ls-bal-taken"><b><CountUp value={used} decimals={used % 1 ? 1 : 0} /></b><small>taken</small></span>
-                  ) : (
-                    <span className="ls-ring">
-                      <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r={R} className="bg" /><circle cx="32" cy="32" r={R} className="fg" style={{ strokeDasharray: C, strokeDashoffset: C * (1 - pct), '--C': C }} /></svg>
-                      <span><b>{perm ? formatHoursDuration(c.available) : num(c.available)}</b><small>left</small></span>
-                    </span>
-                  )}
+                    <p className="ls-bal-sub">{perm ? 'Resets every month' : unlimited ? 'No fixed allowance' : `${num(total)} day${+num(total) === 1 ? '' : 's'} this year`}</p>
+                  </span>
                 </div>
-                {!unlimited && <div className="ls-meter"><i style={{ width: `${total ? Math.min(100, (used / total) * 100) : 0}%` }} /></div>}
+                <p className="ls-bal-num">
+                  {unlimited
+                    ? <><b><CountUp value={used} decimals={used % 1 ? 1 : 0} /></b><span>taken</span></>
+                    : <><b>{perm ? formatHoursDuration(left) : <CountUp value={left} decimals={left % 1 ? 1 : 0} />}</b><span>/ {perm ? formatHoursDuration(total) : num(total)} left</span></>}
+                </p>
+                {!unlimited && <div className="ls-meter"><i style={{ width: `${pct}%` }} /></div>}
                 <div className="ls-bal-foot">
                   <span>{perm ? 'Used this month ' : 'Taken '}<b>{perm ? formatHoursDuration(used) : num(used)}{perm ? '' : ` day${used === 1 ? '' : 's'}`}</b></span>
-                  {(unlimited || (+c.available || 0) > 0) && <button onClick={() => setShowApply(true)}><Plus size={13} /> Apply</button>}
+                  {canApply ? <button onClick={() => setShowApply(true)}><Plus size={13} /> Apply</button>
+                    : <span className="ls-bal-out">All used</span>}
                 </div>
               </div>
             );

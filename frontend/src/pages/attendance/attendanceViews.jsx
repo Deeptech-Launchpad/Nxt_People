@@ -288,7 +288,7 @@ function TimelineRowBar({ day, timeFormat, state }) {
   return (
     <div className={`relative h-9 ${state === 'upcoming' ? 'opacity-50' : ''}`}>
       <TrackGrid />
-      {state === 'absent' && <div className="absolute inset-0 rounded-lg bg-[#fdf3f3] border border-[#f6d9d9]" />}
+      {state === 'absent' && <div className="absolute inset-0 rounded-lg bg-[#fdf3f3] border border-[#f6d9d9] flex items-center justify-center text-[12px] font-semibold text-[#c43b3b] z-[1]">No check-in recorded</div>}
       {sessions.map((s, i) => {
         const sPct = pctOfDay(istMinutesOfInstant(s.checkIn));
         const open = isToday && i === sessions.length - 1 && !s.checkOut;
@@ -357,81 +357,55 @@ export function AttendanceTimelineList({ days, timeFormat, onAddRequest, onRowCl
         const checkInStr = fmtT(ci, timeFormat);
         const lastSession = r?.sessions?.length ? r.sessions[r.sessions.length - 1] : null;
         const co = lastSession ? lastSession.checkOut : r?.checkOut;
+        const coStr = fmtT(co, timeFormat);
+        const lateMin = Number(r?.lateMinutes) || 0;
+        const lateStr = lateMin >= 60 ? `${Math.floor(lateMin / 60)}h ${lateMin % 60}m` : `${lateMin}m`;
+        const muted = ['weekend', 'holiday', 'upcoming', 'unknown'].includes(state);
         return (
           <div key={day.date} data-testid="attendance-timeline-row" data-date={day.date}
-            className={`group flex items-center gap-5 px-5 py-3 border-b border-[#f3f3f7] last:border-0 transition-colors ${onRowClick ? 'cursor-pointer' : ''}
+            className={`group relative flex items-center gap-5 px-5 py-3 border-b border-[#f3f3f7] last:border-0 transition-colors ${onRowClick ? 'cursor-pointer' : ''}
               ${day.isToday ? 'bg-[#f7f6fd]' : 'hover:bg-[#fafafd]'}`}
             onClick={() => onRowClick && onRowClick(day.date)}>
-            <div className="w-[64px] flex-shrink-0 flex items-center gap-2">
-              {day.isToday ? (
-                <div className="flex flex-col items-center">
-                  <span className="text-[12px] font-semibold text-slate-600">Today</span>
-                  <div className="w-7 h-7 rounded bg-blue-600 text-white flex items-center justify-center text-[15px] font-bold mt-1">{dayNum}</div>
-                </div>
-              ) : (
-                <div className="flex flex-col items-center">
-                  <span className={`text-[12px] font-medium ${day.off ? 'text-slate-400' : 'text-slate-500'}`}>{dayName}</span>
-                  <span className={`text-[15px] font-semibold mt-0.5 ${day.off ? 'text-slate-400' : 'text-slate-700'}`}>{dayNum}</span>
-                </div>
-              )}
-            </div>
+            {day.isToday && <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-[#2a2260]" />}
 
-            <div className="w-[80px] flex-shrink-0">
-              <span className="text-[14px] text-slate-700 font-medium">
-                {checkInStr || (day.off ? <span className="text-slate-300 text-[13px]">{day.off.label}</span>
-                  : (leaveSuppressesAbsent(day) && day.leave) ? <span className="text-orange-600 text-[13px] font-semibold">{day.leave.label}</span>
-                  : isTrueAbsent(day) ? <span className="text-rose-600 text-[13px] font-semibold">Absent</span>
-                  : '')}
+            {/* Day */}
+            <div className="w-[56px] flex-shrink-0 flex flex-col items-center leading-none">
+              <span className={`text-[11px] font-semibold uppercase tracking-[.06em] ${day.isToday ? 'text-[#2a2260]' : muted ? 'text-[#b4b4c0]' : 'text-[#8a8a98]'}`}>
+                {day.isToday ? 'Today' : dayName}
               </span>
-              {day.record?.lateMinutes > 0 && (
-                <div className="text-[12px] font-semibold" style={{ color: '#F5A623' }}>Late by {fmtHM(day.record.lateMinutes / 60)}</div>
-              )}
-              {day.permission && (
-                <div className="text-[11px] font-semibold text-orange-600 mt-0.5">Permission</div>
-              )}
-              {day.halfDayLeave && (
-                <div className="text-[11px] font-semibold text-orange-600 mt-0.5">Half Day Leave</div>
+              <span className={`mt-1.5 w-8 h-8 rounded-[10px] flex items-center justify-center text-[15px] font-bold tabular-nums
+                ${day.isToday ? 'bg-[#2a2260] text-white shadow-[0_4px_10px_-4px_rgba(42,34,96,.6)]' : muted ? 'text-[#b4b4c0]' : 'text-[#17113d]'}`}>
+                {dayNum}
+              </span>
+            </div>
+
+            {/* Status: one pill, then the punch times, then any notes */}
+            <div className="w-[170px] flex-shrink-0 min-w-0">
+              <span className={`inline-flex items-center gap-1.5 px-2 py-[3px] rounded-full text-[11.5px] font-semibold ${pill.cls}`}>
+                {state === 'live' && <i className="w-1.5 h-1.5 rounded-full bg-[#2563c9] animate-pulse" />}
+                {pill.label}
+              </span>
+              {checkInStr ? (
+                <p className="mt-1 text-[12.5px] text-[#34324b] tabular-nums whitespace-nowrap">
+                  {checkInStr}<span className="mx-1 text-[#b4b4c0]">→</span>
+                  {coStr || (state === 'live' ? <span className="text-[#2563c9] font-medium">now</span> : <span className="text-[#b4b4c0]">—</span>)}
+                </p>
+              ) : (day.off?.label && day.off.label !== pill.label) || (state === 'leave' && day.leave?.label) ? (
+                <p className="mt-1 text-[12px] text-[#8a8a98] truncate">{day.off?.label || day.leave?.label}</p>
+              ) : null}
+              {(lateMin > 0 || day.permission || day.halfDayLeave) && (
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {lateMin > 0 && <span className="px-1.5 py-[1px] rounded text-[10.5px] font-semibold bg-[#fdf1e4] text-[#b4610f]">Late {lateStr}</span>}
+                  {day.permission && <span className="px-1.5 py-[1px] rounded text-[10.5px] font-semibold bg-orange-50 text-orange-600">Permission</span>}
+                  {day.halfDayLeave && <span className="px-1.5 py-[1px] rounded text-[10.5px] font-semibold bg-orange-50 text-orange-600">Half-day leave</span>}
+                </div>
               )}
             </div>
 
-            <div className="flex-1 min-w-0 relative">
-              {day.off ? (
-                <div className="flex-1 flex items-center relative h-6">
-                  <div className={`absolute left-[3%] right-[3%] h-[2px] ${day.off.kind === 'holiday' ? 'bg-cyan-300' : 'bg-amber-300'}`} style={{ top: '50%', transform: 'translateY(-50%)' }} />
-                  <div className={`absolute left-[3%] w-2.5 h-2.5 rounded-full ${day.off.kind === 'holiday' ? 'bg-cyan-300' : 'bg-amber-300'}`} style={{ top: '50%', transform: 'translate(-50%,-50%)' }} />
-                  <div className={`absolute right-[3%] w-2.5 h-2.5 rounded-full ${day.off.kind === 'holiday' ? 'bg-cyan-300' : 'bg-amber-300'}`} style={{ top: '50%', transform: 'translate(50%,-50%)' }} />
-                  <div className={`absolute left-1/2 -translate-x-1/2 border rounded px-2 py-0.5 text-[12px] font-semibold z-10 ${
-                    day.off.kind === 'holiday' ? 'bg-cyan-50 border-cyan-200 text-cyan-700' : 'bg-amber-50 border-amber-200 text-amber-700'}`}>
-                    {day.off.label}
-                  </div>
-                </div>
-              ) : (leaveSuppressesAbsent(day) && day.leave) ? (
-                <div className="flex-1 flex items-center relative h-6">
-                  <div className="absolute left-[3%] right-[3%] h-[2px] bg-orange-300" style={{ top: '50%', transform: 'translateY(-50%)' }} />
-                  <div className="absolute left-[3%] w-2.5 h-2.5 rounded-full bg-orange-300" style={{ top: '50%', transform: 'translate(-50%,-50%)' }} />
-                  <div className="absolute right-[3%] w-2.5 h-2.5 rounded-full bg-orange-300" style={{ top: '50%', transform: 'translate(50%,-50%)' }} />
-                  <div className="absolute left-1/2 -translate-x-1/2 border rounded px-2 py-0.5 text-[12px] font-semibold z-10 bg-orange-50 border-orange-200 text-orange-700">
-                    {day.leave.label}
-                  </div>
-                </div>
-              ) : isTrueAbsent(day) ? (
-                <div className="flex-1 flex items-center relative h-6">
-                  <div className="absolute left-[3%] right-[3%] h-[2px] bg-rose-300" style={{ top: '50%', transform: 'translateY(-50%)' }} />
-                  <div className="absolute left-[3%] w-2.5 h-2.5 rounded-full bg-rose-300" style={{ top: '50%', transform: 'translate(-50%,-50%)' }} />
-                  <div className="absolute right-[3%] w-2.5 h-2.5 rounded-full bg-rose-300" style={{ top: '50%', transform: 'translate(50%,-50%)' }} />
-                  <div className="absolute left-1/2 -translate-x-1/2 border rounded px-2 py-0.5 text-[12px] font-semibold z-10 bg-rose-50 border-rose-200 text-rose-700">
-                    Absent
-                  </div>
-                </div>
-              ) : <TimelineRowBar day={day} timeFormat={timeFormat} />}
-            </div>
-
-            <div className="w-[100px] flex-shrink-0 text-right">
-              {!day.off && !(leaveSuppressesAbsent(day) && day.leave) && !isTrueAbsent(day) && <TimelineHours day={day} />}
-            </div>
-
+            {/* One bar on the shared hour axis */}
             <div className="flex-1 min-w-0"><TimelineRowBar day={day} timeFormat={timeFormat} state={state} /></div>
 
+            {/* Worked */}
             <div className="w-[96px] flex-shrink-0 text-right"><TimelineHours day={day} state={state} /></div>
 
             {onAddRequest && (

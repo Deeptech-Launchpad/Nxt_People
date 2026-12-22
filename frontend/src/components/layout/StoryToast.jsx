@@ -49,6 +49,33 @@ function pick(t, text) {
   return SCENES.find(s => s.test.test(text)) || { key: 'sparkle', title: 'Done', tone: 'green' };
 }
 
+/* Your own check-in gets a warm, positive greeting instead of the server's
+ * plain line ("Checked in successfully!", "Late by 1h 46m"). The day still
+ * records any lateness; the greeting just starts the day on a good note.
+ * Only these exact self check-in messages are rewritten, so a message about
+ * someone else (an admin marking attendance) keeps its own words. */
+const SELF_CHECKIN = /^(checked in successfully!?|late by \d+h \d+m|re-?checked in successfully)$/i;
+const CHECKIN_LINES = [
+  'Make today count — you’ve got this.',
+  'Small steps add up. Have a great day!',
+  'Fresh day, fresh start. Let’s go!',
+  'Your team is glad you’re here.',
+  'One focused hour at a time.',
+  'Bring your best — and enjoy it.',
+  'Good things are coming. Let’s begin.',
+];
+function checkinGreeting(text) {
+  if (!SELF_CHECKIN.test(text.trim())) return null;
+  const now = new Date();
+  const h = now.getHours();
+  const again = /re-?checked/i.test(text);
+  const title = again ? 'Welcome back!' : h < 12 ? 'Good morning — you’re in ☀️' : h < 17 ? 'Good afternoon — you’re in' : 'Good evening — you’re in';
+  const at = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const day = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 864e5);
+  const line = again ? 'Picking up right where you left off.' : CHECKIN_LINES[day % CHECKIN_LINES.length];
+  return { title, body: `In at ${at} · ${line}` };
+}
+
 
 /* ── Where did the person just act? ─────────────────────────────────────
  * A message should appear next to the thing you pressed — the Check in
@@ -205,9 +232,11 @@ function Art({ k, tone }) {
 
 export default function StoryToast({ t }) {
   const text = String(typeof t.message === 'string' ? t.message : '') ;
-  const s = pick(t, text);
+  const picked = pick(t, text);
+  const greeting = picked.key === 'checkin' && t.type !== 'error' ? checkinGreeting(text) : null;
+  const s = greeting ? { ...picked, title: greeting.title } : picked;
   const c = TONES[s.tone];
-  const body = resolveValue(t.message, t);
+  const body = greeting ? greeting.body : resolveValue(t.message, t);
   const showBody = !(typeof body === 'string' && body.replace(/[!.✓\s]/g, '').toLowerCase() === s.title.replace(/[—’'!.\s]/g, '').toLowerCase());
   const celebrate = t.type !== 'loading' && t.type !== 'error';
   const [anchor] = useState(recentAnchor); // decided once, when the toast appears
@@ -221,7 +250,7 @@ export default function StoryToast({ t }) {
   const vars = { '--nxt-a': c.a, '--nxt-b': c.b, '--nxt-ink': c.ink, '--nxt-bar': c.bar };
   const card = (
     <div role={t.type === 'error' ? 'alert' : 'status'} aria-live={t.type === 'error' ? 'assertive' : 'polite'}
-      className={`nxt-toast ${anchor ? (t.visible ? 'nxt-pin' : 'nxt-pout') : (t.visible ? 'nxt-in' : 'nxt-out')}`}
+      className={`nxt-toast nxt-k-${s.key} ${anchor ? (t.visible ? 'nxt-pin' : 'nxt-pout') : (t.visible ? 'nxt-in' : 'nxt-out')}`}
       style={anchor ? { width: CARD_W } : vars}>
       <span className="nxt-artwrap">
         {celebrate && <span className="nxt-ring" aria-hidden="true" />}
