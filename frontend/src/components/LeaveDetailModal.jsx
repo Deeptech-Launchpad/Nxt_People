@@ -18,7 +18,7 @@
  */
 import React, { useState } from 'react';
 import { X, CheckCircle, CheckCheck, XCircle, Calendar, Clock, FileText, User, Hash, LogIn, LogOut, Eye, ArrowLeft, MessageSquare, Scissors, Pencil } from 'lucide-react';
-import ApprovalTimeline from './ApprovalTimeline';
+import ApprovalTimeline, { actionNote } from './ApprovalTimeline';
 import { useFormat } from '../utils/datetime';
 
 const TYPE_LABEL = { casual: 'Casual Leave', comp_off: 'Compensatory Off', unpaid: 'Leave Without Pay', permission: 'Permission', sick: 'Sick Leave', earned: 'Earned Leave' };
@@ -139,6 +139,12 @@ export default function LeaveDetailModal({ leave, kind, balance, onClose, canAct
   const showBalance = !!balanceCards && status === 'pending' && !isReg && !isOnDuty && !isCompOff;
   const noteText = leave.rejectionReason;                    // doubles as approver comment
   const noteLabel = status === 'rejected' ? 'Rejection Reason' : 'Comment';
+  // Same fact the Approvals list row already flags next to a request
+  // ("Approved by X on your behalf") — surfaced here too, in the plain
+  // details view, not only inside the Approval Timeline.
+  const behalfLevel = Array.isArray(leave.approvalLevels)
+    ? leave.approvalLevels.find(l => (l.status === 'approved' || l.status === 'rejected') && (l.onBehalf || l.byHr))
+    : null;
   const showActions = canAct && (onApprove || onReject);
   // Approved leave is cancellable too — that is the case the Leave Tracker
   // cancellation rules are written for ("leave from today onwards", "past
@@ -283,6 +289,11 @@ export default function LeaveDetailModal({ leave, kind, balance, onClose, canAct
 
                 <DetailRow icon={FileText} label="Reason"><span className="text-slate-600">{leave.reason || '—'}</span></DetailRow>
                 {leave.createdAt && <DetailRow icon={Calendar} label="Requested On">{fmtDate(leave.createdAt)}</DetailRow>}
+                {behalfLevel && (
+                  <DetailRow icon={User} label="Approval Note">
+                    <span className="text-amber-700">{actionNote(behalfLevel)}</span>
+                  </DetailRow>
+                )}
                 {noteText && (
                   <DetailRow icon={MessageSquare} label={noteLabel}>
                     <span className={status === 'rejected' ? 'text-rose-600' : 'text-slate-600'}>{noteText}</span>
