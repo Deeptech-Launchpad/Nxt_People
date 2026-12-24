@@ -867,8 +867,8 @@ export default function Approvals({ embedded = false }) {
       </div>
       <div className="hidden lg:block w-[130px] flex-shrink-0"><Levels levels={levels} status={status} /></div>
       <div className="flex items-center gap-2 flex-shrink-0" onClick={e => e.stopPropagation()}>
-        {actions}
         <button onClick={onView} className="att-icon-btn" title="View details"><Eye size={15} /></button>
+        {actions}
       </div>
     </div>
   );

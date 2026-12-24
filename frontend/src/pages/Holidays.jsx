@@ -337,7 +337,7 @@ export default function Holidays({ mode = 'holiday' }) {
 
       {/* Body — list (table) OR calendar (12-month grid) depending on viewMode */}
       {viewMode === 'cards' ? null : viewMode === 'calendar' ? (
-        <div className="bg-white rounded-2xl border border-[#ececf2] overflow-hidden"><CalendarYearGrid year={year} holidays={holidays} parseLocalDate={parseLocalDate} /></div>
+        <div className="bg-white rounded-2xl border border-[#ececf2] overflow-hidden"><CalendarYearGrid year={year} holidays={allHolidays} parseLocalDate={parseLocalDate} /></div>
       ) : (
       <div className="overflow-x-auto bg-white rounded-2xl border border-[#ececf2]">
         <table className="w-full text-left border-collapse">
@@ -629,19 +629,27 @@ export default function Holidays({ mode = 'holiday' }) {
 }
 
 /* ─ Calendar view: 12 mini-month boxes in a 4x3 grid ─
- * Days that have an entry get a red background + tooltip with the name.
+ * Colour legend:
+ *   green  — a company/national/restricted holiday landing on an ordinary
+ *            working day (Mon–Fri)
+ *   orange — an exception working day (`type: 'working_day'`) — a weekend
+ *            the company is working this once
+ *   blue   — the 2nd/4th/5th Saturday of the month: a standing mandatory
+ *            working Saturday, every month, holiday or not
+ *   amber  — every Sunday, and the 1st/3rd Saturday: the usual weekly off
  * Pure read-only — clicking a day does nothing right now (add later if
  * the team wants click-to-edit behaviour). */
 function CalendarYearGrid({ year, holidays, parseLocalDate }) {
-  // Build a map of day-of-year keys ("Y-M-D") to every holiday name landing
+  // Build a map of day-of-year keys ("Y-M-D") to every holiday entry landing
   // on that day, so two holidays sharing a date both surface in the tooltip
-  // instead of the second one silently disappearing.
+  // instead of the second one silently disappearing, and so we can tell a
+  // real holiday apart from an exception working day on the same key.
   const map = {};
   for (const h of holidays) {
     const d = parseLocalDate(h.date);
     const k = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
     if (!map[k]) map[k] = [];
-    map[k].push(h.name);
+    map[k].push(h);
   }
 
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -668,20 +676,31 @@ function CalendarYearGrid({ year, holidays, parseLocalDate }) {
               {cells.map((day, idx) => {
                 if (day === null) return <div key={idx} className="h-6" />;
                 const k = `${year}-${mIdx}-${day}`;
-                const names = map[k];
-                const isWeekendCol = idx % 7 === 0 || idx % 7 === 6;
+                const entries = map[k];
+                const isException = entries?.some(h => h.type === 'working_day');
+                const isHoliday = entries?.some(h => h.type !== 'working_day');
+                const isSunday = idx % 7 === 0;
+                const isSaturday = idx % 7 === 6;
+                // Saturdays repeat every 7 days, so this count gives the
+                // "1st/2nd/3rd…" occurrence regardless of where the month starts.
+                const satOccurrence = isSaturday ? Math.floor((day - 1) / 7) + 1 : null;
+                const isMandatorySat = isSaturday && [2, 4, 5].includes(satOccurrence);
+
+                let cls;
+                if (isException) cls = 'bg-orange-100 text-orange-700 font-bold cursor-help';
+                else if (isHoliday) cls = (isSunday || isSaturday) ? 'bg-red-100 text-red-700 font-bold cursor-help' : 'bg-green-100 text-green-700 font-bold cursor-help';
+                else if (isMandatorySat) cls = 'bg-blue-50 text-blue-700';
+                else if (isSunday || isSaturday) cls = 'bg-amber-50 text-amber-700';
+                else cls = 'text-slate-600';
+
                 return (
                   <div
                     key={idx}
-                    title={names ? names.map(n => `${day} ${mName}: ${n}`).join('\n') : ''}
-                    className={`relative h-6 flex items-center justify-center text-[13px] rounded ${
-                      names
-                        ? 'bg-red-100 text-red-700 font-bold cursor-help'
-                        : isWeekendCol ? 'bg-amber-50 text-amber-700' : 'text-slate-600'
-                    }`}
+                    title={entries ? entries.map(h => `${day} ${mName}: ${h.name}`).join('\n') : ''}
+                    className={`relative h-6 flex items-center justify-center text-[13px] rounded ${cls}`}
                   >
                     {day}
-                    {names && names.length > 1 && (
+                    {entries && entries.length > 1 && (
                       <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-red-500" />
                     )}
                   </div>
