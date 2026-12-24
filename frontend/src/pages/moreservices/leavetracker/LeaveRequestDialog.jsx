@@ -39,6 +39,13 @@ const TYPE_LABEL = {
   unpaid: 'Leave Without Pay', permission: 'Permission',
 };
 
+// Contract employees lose Casual Leave and Permission from this date — only
+// Leave Without Pay and Compensatory Off remain for them. Mirrors the same
+// cutoff backend/routes/leaves.js enforces on the actual submit, so a
+// Contract employee never sees a tile here that the server would refuse.
+const CONTRACT_LEAVE_RESTRICTION_FROM = '2027-01-01';
+const CONTRACT_RESTRICTED_LEAVE_TYPES = new Set(['casual', 'permission']);
+
 const STATUS = {
   pending:   { text: 'Pending',   cls: 'text-amber-600',   Icon: Hourglass },
   approved:  { text: 'Approved',  cls: 'text-emerald-600', Icon: CheckCircle2 },
@@ -263,6 +270,20 @@ export default function LeaveRequestDialog({
   /* The caller passes the types; when it has none yet (Home before its balance
      cards load), fall back to the balance list this dialog already fetched. */
   const typeList = types.length ? types : (balances || []).filter(x => x.code).map(x => ({ code: x.code, name: x.name || TYPE_LABEL[x.code] || x.code }));
+  // Only meaningful for the on-behalf picker (`who`) — self-service callers
+  // don't pass `people`, so this simply has nothing to hide there and the
+  // server has the final say regardless.
+  const isContractRestricted = (code) => CONTRACT_RESTRICTED_LEAVE_TYPES.has(code)
+    && who?.employmentType === 'Contract'
+    && (startDate || todayStr) >= CONTRACT_LEAVE_RESTRICTION_FROM;
+  const visibleTypeList = typeList.filter(t => !isContractRestricted(t.code));
+
+  // Clears a selection the employee/date combination just made restricted —
+  // e.g. switching the on-behalf picker to a Contract employee while Casual
+  // Leave was already highlighted.
+  useEffect(() => {
+    if (mode === 'apply' && leaveType && isContractRestricted(leaveType)) setLeaveType('');
+  }, [employeeId, startDate, leaveType, mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const tomorrowStr = (() => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toLocaleDateString('en-CA'); })();
   const setDay = (d) => { setStartDate(d); setEndDate(d); };
   const REASONS = isPermission ? ['Personal work', 'Doctor appointment', 'Bank work', 'Commute delay'] : ['Personal work', 'Not feeling well', 'Family function', 'Travel', 'Medical appointment'];
@@ -318,7 +339,7 @@ export default function LeaveRequestDialog({
                 {editable && mode === 'apply' ? (
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {typeList.length === 0 && <p className="col-span-full text-[12.5px] text-[#9a9aa8]">Loading leave types…</p>}
-                    {typeList.map(t => {
+                    {visibleTypeList.map(t => {
                       const [I, bg, fg] = lookOf(t.code);
                       const b = balOf(t.code);
                       const left = !b ? null : (b.available === null || b.available === undefined) ? 'No limit' : `${r2(b.available)} ${t.code === 'permission' ? 'hrs' : 'days'} left`;

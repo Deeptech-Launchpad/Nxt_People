@@ -1286,9 +1286,9 @@ export default function Employees() {
         </div>
       )}
 
-      {viewEmpId && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl">
+      {viewEmpId && createPortal(
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-start justify-center overflow-y-auto p-4 sm:py-10">
+          <div className="bg-white rounded-2xl w-full max-w-4xl max-h-[90vh] my-auto flex flex-col shadow-2xl">
             <div className="flex items-center justify-between p-6 border-b border-slate-100 flex-shrink-0">
               <div>
                 <h3 className="font-display font-semibold text-slate-800 text-xl">Employee Details</h3>
@@ -1436,7 +1436,8 @@ export default function Employees() {
               <button onClick={() => { setViewEmpId(null); setViewEmpData(null); }} className="px-6 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium rounded-xl text-base transition-colors">Close</button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ── Zoho sync result modal ─────────────────────────────────── */}

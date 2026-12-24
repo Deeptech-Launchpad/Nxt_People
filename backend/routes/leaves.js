@@ -63,6 +63,23 @@ router.use(protect);
 
 const VALID_LEAVE_TYPES = ['casual', 'unpaid', 'permission', 'comp_off'];
 
+// Contract employees lose Casual Leave and Permission from this date — only
+// Leave Without Pay and Compensatory Off remain for them. Gated on the
+// leave's own date, never on today's, so a request filed now for a 2027
+// date is already caught and nothing already on the books before the
+// cutover is touched; no migration or admin action is needed when the date
+// arrives.
+const CONTRACT_LEAVE_RESTRICTION_FROM = '2027-01-01';
+const CONTRACT_RESTRICTED_LEAVE_TYPES = new Set(['casual', 'permission']);
+async function contractLeaveBlockReason(dbClient, employeeId, leaveType, dateStr) {
+  if (!CONTRACT_RESTRICTED_LEAVE_TYPES.has(leaveType)) return null;
+  if (String(dateStr).slice(0, 10) < CONTRACT_LEAVE_RESTRICTION_FROM) return null;
+  const emp = await dbClient.query('SELECT employment_type FROM employees WHERE id = $1', [employeeId]);
+  if (emp.rows[0]?.employment_type !== 'Contract') return null;
+  const label = leaveType === 'permission' ? 'Permission' : 'Casual Leave';
+  return `Contract employees do not have ${label} from 01 Jan 2027 — only Leave Without Pay and Compensatory Off are available.`;
+}
+
 // A single permission request is capped tighter than the monthly allowance
 // itself (Leave Policy's accrualAmount, 4h by default) — nobody may spend the
 // whole month's balance in one sitting. Independent of that policy figure on
@@ -328,6 +345,9 @@ router.post('/', [
     if (!startDate || !endDate) {
       return res.status(400).json({ success: false, message: 'Start date and end date are required' });
     }
+
+    const contractBlock = await contractLeaveBlockReason(pool, subjectId, leaveType, startDate);
+    if (contractBlock) return res.status(400).json({ success: false, message: contractBlock });
 
     /* Waiting period: some leave types open only after N days of service
      * (leave_types.eligible_after_days; blank = none). HR filing for somebody
@@ -1126,6 +1146,12 @@ router.put('/:id', async (req, res) => {
     if (start > end) {
       await client.query('ROLLBACK');
       return res.status(400).json({ success: false, message: 'Start date cannot be after end date' });
+    }
+
+    const contractBlock = await contractLeaveBlockReason(client, cur.employee_id, cur.leave_type, startDate);
+    if (contractBlock) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ success: false, message: contractBlock });
     }
 
     /* Both ends are checked: moving a day OUT of a paid month changes that
