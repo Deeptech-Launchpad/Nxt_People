@@ -19,13 +19,18 @@ import { useAuth } from './AuthContext';
 const ChatContext = createContext(null);
 
 // Build the WebSocket URL using the same origin as the page. Falls back to
-// localhost during dev when window.location.host points at Vite (5173).
+// localhost during dev when the page is served by Vite's dev server.
 // In dev the Vite proxy doesn't forward WS by default, so we point straight
 // at the backend on 5000 — adjust the env var if your local backend is elsewhere.
 function buildWsUrl(token) {
   if (typeof window === 'undefined') return null;
   const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-  const isDev = window.location.port === '5173';
+  // import.meta.env.DEV is true for every `vite dev` run regardless of which
+  // port it's bound to. A literal "port === 5173" check broke the moment
+  // this project's dev server started running on 3006 instead — the chat
+  // socket silently tried to reach itself on the frontend's own port, which
+  // has no WebSocket endpoint, so it never connected.
+  const isDev = !!import.meta.env.DEV;
   const host  = isDev
     ? (import.meta.env.VITE_BACKEND_WS_HOST || 'localhost:5000')
     : window.location.host;
