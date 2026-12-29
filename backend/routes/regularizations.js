@@ -723,16 +723,32 @@ router.put('/:id/action', authorize('admin', 'director', 'hr_admin', 'manager', 
             );
           }
         } else if (exists.rows.length > 0) {
+          /* Checkout measures hours from session_started_at, not from
+           * check_in (see attendance.js's /checkout — session_started_at is
+           * the live /checkin route's own anchor, moved there specifically so
+           * a re-check-in after a break doesn't double-count the first
+           * stretch). A regularization that corrects check_in on a day still
+           * open must move that same anchor, or the correction changes what
+           * the day *shows* without changing what checkout actually counts —
+           * exactly the gap that let an approved Permission lower the
+           * requirement while an approved Regularization silently failed to
+           * credit the time it was meant to add back.
+           * Scoped to a day that stays open after this update (no check_out,
+           * neither supplied here nor already on the row): a day this
+           * request closes needs no anchor, since the next real check-in
+           * overwrites it anyway, exactly like the live route already does. */
+          const staysOpen = !reg.check_out && !exists.rows[0].check_out;
           await client.query(
             `UPDATE attendance
              SET check_in = CASE WHEN $1::time IS NOT NULL THEN (($2::date + $1::time) AT TIME ZONE '${DEFAULT_TZ}' AT TIME ZONE 'UTC') ELSE check_in END,
                  check_out = CASE WHEN $3::time IS NOT NULL THEN (($2::date + $3::time) AT TIME ZONE '${DEFAULT_TZ}' AT TIME ZONE 'UTC') ELSE check_out END,
+                 session_started_at = CASE WHEN $1::time IS NOT NULL AND $8 THEN (($2::date + $1::time) AT TIME ZONE '${DEFAULT_TZ}' AT TIME ZONE 'UTC') ELSE session_started_at END,
                  working_hours = CASE WHEN $5::numeric IS NOT NULL THEN $5 ELSE working_hours END,
                  status = $6,
                  late_minutes = $7,
                  updated_at = NOW()
              WHERE employee_id=$4 AND date=$2`,
-            [reg.check_in, reg.date, reg.check_out, reg.employee_id, workingHours, newStatus, newLateMinutes]
+            [reg.check_in, reg.date, reg.check_out, reg.employee_id, workingHours, newStatus, newLateMinutes, staysOpen]
           );
         } else {
           await client.query(
