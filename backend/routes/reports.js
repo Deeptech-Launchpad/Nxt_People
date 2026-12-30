@@ -2208,7 +2208,7 @@ const EMP_IDENTITY_SQL = `e.email,
 // leave reads identically in both report families.
 const ATT_LEAVE_CODE = { casual: 'CL', comp_off: 'CO', unpaid: 'LWP', permission: 'PM' };
 const ATT_STATUS_LABEL = {
-  present: 'Present', onDuty: 'On Duty', paidLeave: 'Paid Leave',
+  present: 'Present', onDuty: 'On Duty', paidLeave: 'Paid Leave', permission: 'Permission',
   absent: 'Absent', unpaidLeave: 'Unpaid Leave', holiday: 'Holidays', weekend: 'Weekend',
 };
 
@@ -2625,7 +2625,7 @@ router.get('/attendance/daily-status', authorize('admin', 'director', 'hr_admin'
     const isToday = date === todayStr;
     const statusFilter = [].concat(req.query.status || []).filter(Boolean);
 
-    const counts = { present: 0, onDuty: 0, paidLeave: 0, absent: 0, unpaidLeave: 0, holiday: 0, weekend: 0 };
+    const counts = { present: 0, onDuty: 0, paidLeave: 0, permission: 0, absent: 0, unpaidLeave: 0, holiday: 0, weekend: 0 };
     const presence = { in: 0, out: 0, yetToCheckIn: 0, notTracked: 0 };
     /* Where the people who ARE working are working from.
      *
@@ -2704,7 +2704,14 @@ router.get('/attendance/daily-status', authorize('admin', 'director', 'hr_admin'
       const kind = cls.kind === 'absent' && isToday
         ? (!att?.checkIn ? 'pending' : (att?.checkOut ? 'absent' : 'present'))
         : cls.kind;
-      if (kind !== 'future' && kind !== 'pending') counts[kind] = (counts[kind] || 0) + 1;
+      // A permission-only day classifies as 'paidLeave' (see resolveDayLeave's
+      // comment) but is really its own, separate bucket for this report's
+      // pie/legend/filter — not a day off, just a few hours out of a worked
+      // day. `kind` itself stays 'paidLeave' below, unchanged, because the
+      // workMode check further down keys off that exact value.
+      const isPermissionOnly = kind === 'paidLeave' && dayLeave?.leaveType === 'permission';
+      const bucketKind = isPermissionOnly ? 'permission' : kind;
+      if (bucketKind !== 'future' && bucketKind !== 'pending') counts[bucketKind] = (counts[bucketKind] || 0) + 1;
 
       /* `notTracked` covers the whole donut for these people, not just the
        * yet-to-check-in slice: a housekeeper HR has marked present did not
@@ -2759,7 +2766,6 @@ router.get('/attendance/daily-status', authorize('admin', 'director', 'hr_admin'
        * reintroduces a small, now-understood gap between the two totals
        * rather than erasing these people from the "where did people work"
        * picture. */
-      const isPermissionOnly = kind === 'paidLeave' && dayLeave?.leaveType === 'permission';
       if (att?.checkIn && !managed && (kind === 'present' || isPermissionOnly)) {
         const m = att.workMode;
         workMode[m === 'office' ? 'office'
@@ -2777,12 +2783,12 @@ router.get('/attendance/daily-status', authorize('admin', 'director', 'hr_admin'
         employeeCode: emp.employeeCode, department: emp.department, exitDate: emp.exitDate,
         firstIn: att?.checkIn || null, lastOut: att?.checkOut || null,
         totalHours: hoursApply ? workedHoursOf(att, cfg) : null,
-        statusKey: kind,
+        statusKey: bucketKind,
         // The column names the actual leave records when there are any, and
         // falls back to the bucket label otherwise.
         status: dayLeaves.length ? leaveStatusText(dayLeaves)
           : pendingLeaves.length ? leaveStatusText(pendingLeaves, { pending: true })
-          : (ATT_STATUS_LABEL[kind] || null),
+          : (ATT_STATUS_LABEL[bucketKind] || null),
         presenceKey, shiftName: emp.shiftName || null,
         /* On the row too, so the list and the export can say where each
          * person worked rather than only how many did. Passed through

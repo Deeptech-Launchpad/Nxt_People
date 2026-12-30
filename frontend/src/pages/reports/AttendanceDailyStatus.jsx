@@ -37,7 +37,7 @@ const fmtHrs = h => (h === null || h === undefined
 // categories stays readable, with the two "something is wrong" states (unpaid
 // leave, absent) the only saturated ones.
 const STATUS_COLOR = {
-  present: '#a9d5a2', onDuty: '#b9a5dd', paidLeave: '#e8871e', absent: '#f4a3a3',
+  present: '#a9d5a2', onDuty: '#b9a5dd', paidLeave: '#e8871e', permission: '#f0ca5c', absent: '#f4a3a3',
   unpaidLeave: '#ef3f5f', holiday: '#7fc4e8', weekend: '#f7e08a',
 };
 const TOTAL_COLOR = '#c9c9c9';
