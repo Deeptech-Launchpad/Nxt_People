@@ -8,6 +8,7 @@ import api from '../../../utils/api';
 import useEmployeeList, { labelOf } from '../leavetracker/useEmployeeList';
 import RegularizeModal from '../../../components/requests/RegularizeModal';
 import OnDutyModal from '../../../components/requests/OnDutyModal';
+import MarkPresentModal from '../../../components/requests/MarkPresentModal';
 import useSortable from '../../../components/table/useSortable';
 import SortableTh from '../../../components/table/SortableTh';
 import { useLocaleFormat, formatTime } from '../../../utils/datetime';
@@ -406,7 +407,7 @@ function AttendanceSummaryTab({ employee, onGoTo, canManage = true }) {
   const [calendar, setCalendar] = useState([]);
   const [leaveEventsByDate, setLeaveEventsByDate] = useState({});
   const [view, setView] = useState('timeline');
-  const [request, setRequest] = useState(null);   // { type: 'regularization' | 'onduty', date }
+  const [request, setRequest] = useState(null);   // { type: 'regularization' | 'onduty' | 'markPresent', date }
   const [showAudit, setShowAudit] = useState(false);
   const [reload, setReload] = useState(0);
   const [detailDay, setDetailDay] = useState(null);
@@ -624,6 +625,11 @@ function AttendanceSummaryTab({ employee, onGoTo, canManage = true }) {
           onClose={() => setRequest(null)}
           onDone={() => { setRequest(null); setReload(n => n + 1); }} />
       )}
+      {request?.type === 'markPresent' && (
+        <MarkPresentModal date={request.date} employeeId={employee._id}
+          onClose={() => setRequest(null)}
+          onDone={() => { setRequest(null); setReload(n => n + 1); }} />
+      )}
       {showAudit && <AuditDialog employee={employee} onClose={() => setShowAudit(false)} />}
     </div>
   );
@@ -657,7 +663,7 @@ function RowRequestPopup({ buttonRect, onClose, onPick }) {
   return (
     <div ref={ref} className="fixed z-50 bg-white rounded-xl shadow-[0_10px_40px_rgba(0,0,0,0.12)] border border-slate-100 w-48 py-1"
       style={{ left: pos.left, top: pos.top, opacity: pos.ready ? 1 : 0 }}>
-      {[['regularization', 'Regularization'], ['onduty', 'On Duty']].map(([id, label]) => (
+      {[['regularization', 'Regularization'], ['onduty', 'On Duty'], ['markPresent', 'Mark Present']].map(([id, label]) => (
         <button key={id} onClick={() => onPick(id)}
           className="w-full px-3.5 py-2 text-[14px] text-slate-600 hover:bg-slate-50 text-left">
           {label}
@@ -685,7 +691,7 @@ function RequestMenu({ onPick }) {
       </button>
       {open && (
         <div className="absolute right-0 mt-1 w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-30">
-          {[['regularization', 'Regularization'], ['onduty', 'On Duty']].map(([id, label]) => (
+          {[['regularization', 'Regularization'], ['onduty', 'On Duty'], ['markPresent', 'Mark Present']].map(([id, label]) => (
             <button key={id} onClick={() => { setOpen(false); onPick(id); }}
               className="w-full px-3.5 py-2 text-[14px] text-slate-600 hover:bg-slate-50 text-left">
               {label}
