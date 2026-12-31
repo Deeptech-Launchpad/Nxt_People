@@ -314,6 +314,25 @@ router.get('/reportees', approvers, async (req, res) => {
         ORDER BY e.first_name ASC, e.last_name ASC`,
       params
     );
+
+    // Casual Leave balance is a per-employee computed figure (see
+    // utils/leaveBalance.js), not something this one SQL query can carry, so
+    // it is only fetched when the caller actually shows it (the Leave
+    // Tracker's Team → Reportees screen) — the Attendance team screens never
+    // ask for it and stay on the cheaper query above.
+    if (String(req.query.casualBalance) === '1') {
+      const { availableFor } = require('../utils/leaveBalance');
+      const year = new Date(date).getFullYear();
+      await Promise.all(r.rows.map(async (row) => {
+        try {
+          const { available } = await availableFor(pool, row.id, 'casual', year);
+          row.casualLeaveBalance = available;
+        } catch {
+          row.casualLeaveBalance = null;
+        }
+      }));
+    }
+
     res.json({ success: true, data: r.rows });
   } catch (err) { serverError(res, err, 'team'); }
 });

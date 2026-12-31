@@ -11,6 +11,8 @@ import api from '../../utils/api';
 import CountUp from './CountUp';
 import useWorkRules, { clock as fmtClock } from './useWorkRules';
 import { TYPES, toItem, REQUEST_SOURCES } from '../requests/requestItems';
+import { leaveChipText } from '../../pages/moreservices/shift/shiftGrid';
+import { useLocaleFormat } from '../../utils/datetime';
 import './HomeV4.css';
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -700,6 +702,25 @@ function PunchButton({ att, state }) {
   );
 }
 
+/* Mirrors Dashboard.jsx's PresenceLabel, kept local here since this list
+ * renders the same deptMembers rows inline — without the "View all" click
+ * the Department Members modal used to require to see them. */
+const TEAM_PRESENCE_LABEL = { in: 'Checked In', out: 'Checked Out', onLeave: 'On Leave', yetToCheckIn: 'Yet to check-in' };
+const TEAM_PRESENCE_CLASS = { in: 'v4-presence-in', out: 'v4-presence-out', onLeave: 'v4-presence-leave', yetToCheckIn: 'v4-presence-wait' };
+function TeamMemberStatus({ person }) {
+  const { timeFormat } = useLocaleFormat();
+  const p = person?.presence || (person?.isCheckedIn ? 'in' : 'yetToCheckIn');
+  if (!p) return null;
+  const detail = person?.leaveType ? leaveChipText(person, timeFormat) : null;
+  const label = (p === 'onLeave' || p === 'yetToCheckIn') && detail && person.leaveType !== 'permission' ? detail : TEAM_PRESENCE_LABEL[p];
+  return (
+    <small className={`block text-[10.5px] truncate ${TEAM_PRESENCE_CLASS[p] || ''}`}>
+      {label}
+      {person?.leaveType === 'permission' && detail && <span className="v4-presence-perm"> · {detail}</span>}
+    </small>
+  );
+}
+
 /* ── Left panel: me, today's punch, my manager, my team ─────────────────── */
 export function V4MePanel({ user, att, shift, manager, members, workMode, actions }) {
   const initials = `${user?.firstName?.[0] || ''}${user?.lastName?.[0] || ''}`.toUpperCase();
@@ -750,7 +771,7 @@ export function V4MePanel({ user, att, shift, manager, members, workMode, action
                   <span className="v4-mini !w-8 !h-8">{ini(m)}</span>
                   <span className="min-w-0 flex-1 text-left">
                     <b className="block text-[12.5px] text-[#17113d] truncate">{nm(m)}</b>
-                    <small className="block text-[10.5px] text-[#8a8a98] truncate">{m.designation || m.employeeId}</small>
+                    <TeamMemberStatus person={m} />
                   </span>
                 </button>
               </li>

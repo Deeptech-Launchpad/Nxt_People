@@ -38,8 +38,10 @@ export default function Reportees({ showLeaveBooked = false, embedded = false, o
   useEffect(() => {
     let live = true;
     setLoading(true);
+    const scoped = withScope('/team/reportees', scope);
+    const reporteesUrl = scoped + (showLeaveBooked ? `${scoped.includes('?') ? '&' : '?'}casualBalance=1` : '');
     Promise.all([
-      api.get(withScope('/team/reportees', scope)),
+      api.get(reporteesUrl),
       scope.scope === 'all' ? api.get('/team/reportees') : null,
     ])
       .then(([r, direct]) => {
@@ -154,7 +156,7 @@ export default function Reportees({ showLeaveBooked = false, embedded = false, o
                     <PresenceBadge person={p} />
                   </div>
 
-                  <div className="mt-3.5 grid grid-cols-2 gap-2">
+                  <div className={`mt-3.5 grid ${showLeaveBooked ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
                     <div className="rounded-xl bg-[#f8f8fb] px-3 py-2">
                       <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[#9a9aa8]">Shift</p>
                       <p className={`text-[12.5px] mt-0.5 truncate ${p.shift?.name ? 'text-[#17113d] font-medium' : 'text-[#9a9aa8]'}`}>
@@ -169,6 +171,16 @@ export default function Reportees({ showLeaveBooked = false, embedded = false, o
                           : p.checkIn ? `In ${fmtTime(p.checkIn, timeFormat)}${p.checkOut ? ` · Out ${fmtTime(p.checkOut, timeFormat)}` : ''}` : <span className="text-[#9a9aa8] font-normal">No punch yet</span>}
                       </p>
                     </div>
+                    {showLeaveBooked && (
+                      <div className="rounded-xl bg-[#f8f8fb] px-3 py-2">
+                        <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[#9a9aa8]">Casual leave</p>
+                        <p className="text-[12.5px] mt-0.5 truncate text-[#17113d] font-medium">
+                          {p.casualLeaveBalance === null || p.casualLeaveBalance === undefined
+                            ? <span className="text-[#9a9aa8] font-normal">—</span>
+                            : `${Number(p.casualLeaveBalance)} day${Number(p.casualLeaveBalance) === 1 ? '' : 's'} left`}
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   <div className="mt-3 flex items-center gap-2" onClick={e => e.stopPropagation()}>

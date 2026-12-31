@@ -210,6 +210,11 @@ button.v4-ev:not(:disabled):hover { transform: translateY(-2px); cursor: pointer
 .v4-me-btn-out { color: #fff; background: #221a5c; box-shadow: 0 12px 24px -12px rgba(34,26,92,.8); }
 .v4-me-person { width: 100%; display: flex; align-items: center; gap: 9px; padding: 5px; border-radius: 12px; transition: background-color .2s; }
 .v4-me-person:hover { background: #f6f9ec; }
+.v4-presence-in { color: #059669; font-weight: 500; }
+.v4-presence-out { color: #64748b; font-weight: 500; }
+.v4-presence-leave { color: #7c3aed; font-weight: 500; }
+.v4-presence-wait { color: #d97706; font-weight: 500; }
+.v4-presence-perm { color: #7c3aed; }
 
 /* ── full-width profile banner ── */
 .v4-banner { position: relative; overflow: hidden; border-radius: 26px; min-height: 210px; margin-bottom: 16px; display: flex; align-items: flex-end;
