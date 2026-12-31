@@ -142,7 +142,16 @@ function employeeIdClause(req, alias, paramIndex) {
 // reason to be left out: a person WITH a login who is not expected to check
 // in at all (the Founder, a Super Admin) — still staff, still paid, just not
 // something an attendance report should ever flag as late or absent.
-const trackedOnly = alias => ` AND ${alias}.is_user = TRUE AND ${alias}.attendance_tracked = TRUE`;
+//
+// opts.includeUntracked keeps those is_user=true/attendance_tracked=false
+// people IN the result (a true Employee Profile, is_user=false, is still
+// dropped either way) — for the one report that wants them in its headcount
+// while handling them specially itself, rather than have the shared loader
+// drop them from every report silently. No other caller sets this, so
+// trackedOnly(alias) is unchanged for them.
+const trackedOnly = (alias, includeUntracked) => includeUntracked
+  ? ` AND ${alias}.is_user = TRUE`
+  : ` AND ${alias}.is_user = TRUE AND ${alias}.attendance_tracked = TRUE`;
 
 function standardEmployeeFilters(req, alias, startIndex, opts = {}) {
   let idx = startIndex;
@@ -152,7 +161,7 @@ function standardEmployeeFilters(req, alias, startIndex, opts = {}) {
   const scope = reportsScope(req.user, alias, idx); idx += scope.params.length;
   return {
     clause: `${employeeStatusClause(req, alias)}${extra.clause}${directReports.clause}${employeeId.clause}${scope.clause}`
-      + (opts.trackedOnly ? trackedOnly(alias) : ''),
+      + (opts.trackedOnly ? trackedOnly(alias, opts.includeUntracked) : ''),
     params: [...extra.params, ...directReports.params, ...employeeId.params, ...scope.params],
     nextIndex: idx,
   };
@@ -2210,6 +2219,7 @@ const ATT_LEAVE_CODE = { casual: 'CL', comp_off: 'CO', unpaid: 'LWP', permission
 const ATT_STATUS_LABEL = {
   present: 'Present', onDuty: 'On Duty', paidLeave: 'Paid Leave', permission: 'Permission',
   absent: 'Absent', unpaidLeave: 'Unpaid Leave', holiday: 'Holidays', weekend: 'Weekend',
+  notTracked: 'Not Tracked',
 };
 
 // Full leave names for the Status column. The bucket label ("Paid Leave") is
@@ -2341,6 +2351,7 @@ async function loadAttendanceContext(req, start, end, opts = {}) {
     pool.query(
       `SELECT e.id AS "_id", e.first_name AS "firstName", e.last_name AS "lastName", e.department,
               e.employee_id AS "employeeCode", e.exit_date AS "exitDate", e.work_location_id AS "workLocationId", e.shift_id AS "shiftId", e.joining_date AS "joiningDate",
+              e.attendance_tracked AS "attendanceTracked",
               ${EMP_IDENTITY_SQL},
               s.name AS "shiftName", s.start_time AS "shiftStart", s.end_time AS "shiftEnd"
          FROM employees e
@@ -2614,7 +2625,14 @@ function totalHoursMatches(query, hours) {
 router.get('/attendance/daily-status', authorize('admin', 'director', 'hr_admin', 'manager'), async (req, res) => {
   try {
     const date = req.query.date || new Date().toLocaleDateString('en-CA');
-    const [ctx, cfg] = await Promise.all([loadAttendanceContext(req, date, date, { trackedOnly: true }), orgConfig()]);
+    // includeUntracked: this one report's headcount should match the rest of
+    // the app (e.g. Home's employee count) — someone like the Founder, who
+    // has a login but is deliberately never expected to punch, is still staff
+    // and belongs in "Total Users". They're handled as their own `untracked`
+    // case below: kept out of the Present/Absent pie and presence donut
+    // (there is no "late" or "absent" for a day nobody asked them to work),
+    // but still counted and still listed.
+    const [ctx, cfg] = await Promise.all([loadAttendanceContext(req, date, date, { trackedOnly: true, includeUntracked: true }), orgConfig()]);
     const day = new Date(date);
     // Compare calendar dates as strings, not Date objects. `new Date('2026-08-13')`
     // is UTC midnight while ctx.today is local midnight, so east of Greenwich the
@@ -2710,8 +2728,16 @@ router.get('/attendance/daily-status', authorize('admin', 'director', 'hr_admin'
       // day. `kind` itself stays 'paidLeave' below, unchanged, because the
       // workMode check further down keys off that exact value.
       const isPermissionOnly = kind === 'paidLeave' && dayLeave?.leaveType === 'permission';
-      const bucketKind = isPermissionOnly ? 'permission' : kind;
-      if (bucketKind !== 'future' && bucketKind !== 'pending') counts[bucketKind] = (counts[bucketKind] || 0) + 1;
+      // includeUntracked (above) keeps someone like the Founder in this
+      // report at all, but they still have no shift and no expectation to
+      // punch — every single day would otherwise resolve to 'absent' here,
+      // which is exactly the wrong number this report must never show for
+      // them. Their own bucket, excluded from the pie the same way
+      // 'pending'/'future' already are, so they're counted in Total Users
+      // without ever being flagged late or absent.
+      const untracked = emp.attendanceTracked === false;
+      const bucketKind = untracked ? 'notTracked' : isPermissionOnly ? 'permission' : kind;
+      if (bucketKind !== 'future' && bucketKind !== 'pending' && bucketKind !== 'notTracked') counts[bucketKind] = (counts[bucketKind] || 0) + 1;
 
       /* `notTracked` covers the whole donut for these people, not just the
        * yet-to-check-in slice: a housekeeper HR has marked present did not
@@ -2738,7 +2764,7 @@ router.get('/attendance/daily-status', authorize('admin', 'director', 'hr_admin'
       // still owe a punch.
       const dayOff = !notAWorkingDay
         && [...dayLeaves, ...pendingLeaves].some(l => l.leaveType !== 'permission');
-      const presenceKey = managed ? 'notTracked'
+      const presenceKey = (managed || untracked) ? 'notTracked'
         : att?.checkIn && !att?.checkOut ? 'in'
         : att?.checkIn ? 'out'
         : dayOff ? 'out'
@@ -2766,7 +2792,7 @@ router.get('/attendance/daily-status', authorize('admin', 'director', 'hr_admin'
        * reintroduces a small, now-understood gap between the two totals
        * rather than erasing these people from the "where did people work"
        * picture. */
-      if (att?.checkIn && !managed && (kind === 'present' || isPermissionOnly)) {
+      if (att?.checkIn && !managed && !untracked && (kind === 'present' || isPermissionOnly)) {
         const m = att.workMode;
         workMode[m === 'office' ? 'office'
           : m === 'wfh' ? 'wfh'
@@ -2775,8 +2801,9 @@ router.get('/attendance/daily-status', authorize('admin', 'director', 'hr_admin'
       }
 
       // Hours are N/A, not zero, on a day nobody was expected to work and
-      // nothing was punched — a full day of leave, a holiday or a weekend.
-      const hoursApply = !!att || kind === 'present' || kind === 'absent' || kind === 'pending';
+      // nothing was punched — a full day of leave, a holiday, a weekend, or
+      // (same reasoning) someone whose attendance isn't tracked at all.
+      const hoursApply = !untracked && (!!att || kind === 'present' || kind === 'absent' || kind === 'pending');
 
       employees.push({
         _id: emp._id, firstName: emp.firstName, lastName: emp.lastName,
