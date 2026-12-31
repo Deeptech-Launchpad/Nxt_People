@@ -2009,23 +2009,53 @@ router.get('/leave/lop', authorize('admin', 'director', 'hr_admin', 'manager'), 
 
     const filters = standardEmployeeFilters(req, 'e', 1);
     const empRes = await pool.query(
-      `SELECT id AS "_id", first_name AS "firstName", last_name AS "lastName", department, employee_id AS "employeeCode", exit_date AS "exitDate", email
+      `SELECT id AS "_id", first_name AS "firstName", last_name AS "lastName", department, employee_id AS "employeeCode", exit_date AS "exitDate", email,
+              joining_date AS "joiningDate", attendance_tracked AS "attendanceTracked"
          FROM employees e WHERE 1=1${filters.clause} ORDER BY first_name`,
       filters.params
     );
 
     const data = [];
     for (const emp of empRes.rows) {
-      const rawLop = await lopDaysForRange(emp._id, startDate, endDate, holMap, rules, pool);
+      // Clamp the range to this employee's own on-rolls window — the same
+      // joining/exit clamp computeDraftPayslip() already applies before
+      // calling lopDaysForRange for the real payroll run. This report called
+      // these functions with the raw report range for every employee, so
+      // someone who joined mid-range had every working day BEFORE they
+      // joined (when they could not possibly have punched, applied for leave,
+      // or been on duty) counted as Unmarked Absence.
+      const joining = emp.joiningDate ? new Date(emp.joiningDate) : null;
+      const exit = emp.exitDate ? new Date(emp.exitDate) : null;
+      let empStart = startDate, empEnd = endDate;
+      if (joining && joining > empStart) empStart = joining;
+      if (exit && exit < empEnd) empEnd = exit;
+
+      // Someone whose attendance isn't tracked at all (a Founder/Super Admin
+      // style account) was never expected to punch, apply for leave, or be
+      // on duty — every single day reading as Unmarked Absence for them is
+      // the wrong number, not a real figure. Skip the computation entirely
+      // rather than ask functions built around "a missing punch means
+      // something" to answer for someone they were never meant to judge.
+      if (emp.attendanceTracked === false) {
+        data.push({ ...emp,
+          previousPeriodBalance: canCarry ? 0 : null, booked: 0, total: 0, waivedOff: 0,
+          carryOver: canCarry ? 0 : null, expired: null,
+          reason: 'Attendance not tracked for this account', lopDays: 0, lopHours: 0,
+          absentDays: 0, unregularizedDays: 0, totalUnpayable: 0,
+          lopRanges: [], absentRanges: [] });
+        continue;
+      }
+
+      const rawLop = await lopDaysForRange(emp._id, empStart, empEnd, holMap, rules, pool);
       // Unpaid leave and unmarked absence are both unpaid, and the reference
       // reports them in separate columns rather than choosing between them.
       // Reporting only the first is why this report said nobody lost pay while
       // the Muster Roll showed the same people with unpayable days.
-      const absentDays = await absentDaysForRange(emp._id, startDate, endDate, holMap, rules, pool);
+      const absentDays = await absentDaysForRange(emp._id, empStart, empEnd, holMap, rules, pool);
       // Of those absences, the ones whose regularization window has already
       // shut. A subset of absentDays, never added to it — the same day shown
       // twice in a total is how a figure gets double counted downstream.
-      const unregularizedDays = await unregularizedDaysForRange(emp._id, startDate, endDate);
+      const unregularizedDays = await unregularizedDaysForRange(emp._id, empStart, empEnd);
 
       // The actual applications behind rawLop, and the actual dates behind
       // absentDays — for the export's LOP/Absent detail sheets, which exist
@@ -2052,7 +2082,7 @@ router.get('/leave/lop', authorize('admin', 'director', 'hr_admin', 'manager'), 
         start: r.s, end: r.e, days: Number(r.d) || 0,
         isHalfDay: !!r.half && r.s === r.e, halfDayType: r.half_type || null,
       }));
-      const absentRanges = collapseDateRuns(await absentDatesForRange(emp._id, startDate, endDate, holMap, rules, pool));
+      const absentRanges = collapseDateRuns(await absentDatesForRange(emp._id, empStart, empEnd, holMap, rules, pool));
 
       // "The maximum number of LOP allowed per pay period". Blank means no cap
       // — which is not the same as a cap of zero, so the check is on null
